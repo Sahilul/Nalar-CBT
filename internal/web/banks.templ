@@ -1,0 +1,165 @@
+package web
+
+import "fmt"
+
+// BankFormView adalah data form bank soal.
+type BankFormView struct {
+	ID          string
+	Code        string
+	Name        string
+	SubjectID   string
+	Sequence    int32
+	Description string
+	Limits      []BankLimitView
+	AuthorID    string
+	Flash       string
+	// Owners adalah pilihan pemilik baru (hanya diisi saat edit).
+	Owners []SelectOption
+}
+
+// BankLimitView adalah satu baris komposisi soal per tipe.
+type BankLimitView struct {
+	QuestionType int16
+	TypeName     string
+	MaxQuestions int32
+	Weight       string
+}
+
+// BankLimitOption adalah opsi tipe soal untuk form komposisi.
+type BankLimitOption struct {
+	QuestionType int16
+	TypeName     string
+	MaxQuestions int32
+	Weight       string
+}
+
+templ BankListPage(sess SessionView, groups []NavGroup, can CanFunc, cfg TableConfig) {
+	@AdminLayout("Bank Soal", sess, groups, can, DataTable(cfg, can))
+}
+
+templ BankFormPage(sess SessionView, groups []NavGroup, can CanFunc, b *BankFormView, subjects []SelectOption, limitOptions []BankLimitOption, errMsg string, csrf string) {
+	@AdminLayout(bankFormTitle(b), sess, groups, can, bankFormBody(b, subjects, limitOptions, errMsg, csrf))
+}
+
+templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []BankLimitOption, errMsg string, csrf string) {
+	<div class="mx-auto max-w-4xl">
+		<div class="mb-4 flex items-center justify-between">
+			<h1 class="page-title">{ bankFormTitle(b) }</h1>
+			<a href="/adm/banksoal" class="text-sm text-brand-600 hover:underline">Kembali</a>
+		</div>
+		if errMsg != "" {
+			<div class="alert alert-err mb-4">{ errMsg }</div>
+		}
+		if b != nil && b.Flash != "" {
+			<div class="alert alert-ok mb-4">{ b.Flash }</div>
+		}
+		<form method="post" action={ templ.SafeURL(bankFormAction(b)) } class="card p-6 space-y-4">
+			@csrfField(csrf)
+			<div class="grid gap-4 sm:grid-cols-2">
+				<label class="block">
+					<span class="mb-1 block text-sm font-medium text-slate-700">Kode</span>
+					<input name="code" value={ bankCode(b) } required class="field w-full"/>
+				</label>
+				<label class="block">
+					<span class="mb-1 block text-sm font-medium text-slate-700">Nama</span>
+					<input name="name" value={ bankName(b) } required class="field w-full"/>
+				</label>
+				<label class="block">
+					<span class="mb-1 block text-sm font-medium text-slate-700">Mata Pelajaran</span>
+					<select name="subject_id" required class="field w-full">
+						<option value="">— pilih —</option>
+						for _, s := range subjects {
+							<option value={ s.Value } selected?={ s.Selected }>{ s.Label }</option>
+						}
+					</select>
+				</label>
+				<label class="block">
+					<span class="mb-1 block text-sm font-medium text-slate-700">Urutan</span>
+					<input name="sequence" type="number" value={ fmt.Sprintf("%d", b.Sequence) } class="field w-full"/>
+				</label>
+			</div>
+			<label class="block">
+				<span class="mb-1 block text-sm font-medium text-slate-700">Keterangan</span>
+				<textarea name="description" rows="2" class="field w-full">{ b.Description }</textarea>
+			</label>
+			<div>
+				<h2 class="mb-2 text-sm font-semibold text-slate-700">Komposisi Soal per Tipe</h2>
+				<p class="mb-3 text-xs text-slate-500">Isi jumlah maksimal soal dan bobot persentase. Kosongkan bila tidak dipakai.</p>
+				<div class="overflow-x-auto">
+					<table class="w-full text-sm">
+						<thead class="bg-slate-50 text-left text-xs uppercase text-slate-500">
+							<tr>
+								<th class="px-3 py-2">Tipe Soal</th>
+								<th class="px-3 py-2 w-32">Maks Soal</th>
+								<th class="px-3 py-2 w-32">Bobot %</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, o := range limitOptions {
+								<tr class="border-t border-slate-100">
+									<td class="px-3 py-2">{ o.TypeName }</td>
+									<td class="px-3 py-2">
+										<input name={ fmt.Sprintf("max_%d", o.QuestionType) } type="number" min="0" value={ o.MaxQuestions } class="field field-sm w-24"/>
+									</td>
+									<td class="px-3 py-2">
+										<input name={ fmt.Sprintf("weight_%d", o.QuestionType) } type="number" step="0.01" min="0" value={ o.Weight } class="field field-sm w-24"/>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</div>
+			<div class="flex gap-2 pt-2">
+				<button type="submit" class="btn btn-primary">Simpan</button>
+				<a href="/adm/banksoal" class="btn btn-secondary">Batal</a>
+			</div>
+		</form>
+		if b != nil && b.ID != "" && len(b.Owners) > 0 {
+			<form method="post" action={ templ.SafeURL("/adm/banksoal/" + b.ID + "/transfer") } class="card mt-4 p-6" data-confirm="Pindahkan kepemilikan bank soal ini?">
+				@csrfField(csrf)
+				<h2 class="text-base font-bold text-slate-900">Transfer pemilik</h2>
+				<p class="mb-3 text-sm text-slate-500">Bank soal akan berpindah ke pengguna yang dipilih.</p>
+				<div class="flex flex-wrap items-end gap-2">
+					<label class="block min-w-64 flex-1">
+						<span class="mb-1 block text-sm font-medium text-slate-700">Pemilik</span>
+						<select name="author_id" required class="field w-full">
+							for _, o := range b.Owners {
+								<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+							}
+						</select>
+					</label>
+					<button type="submit" class="btn btn-primary">Pindahkan</button>
+				</div>
+			</form>
+		}
+	</div>
+}
+
+func bankFormTitle(b *BankFormView) string {
+	if b.ID == "" {
+		return "Bank Soal Baru"
+	}
+	return "Ubah Bank Soal"
+}
+
+func bankFormAction(b *BankFormView) string {
+	if b.ID == "" {
+		return "/adm/banksoal/baru"
+	}
+	return "/adm/banksoal/" + b.ID + "/edit"
+}
+
+func bankCode(b *BankFormView) string {
+	if b == nil {
+		return ""
+	}
+	return b.Code
+}
+
+func bankName(b *BankFormView) string {
+	if b == nil {
+		return ""
+	}
+	return b.Name
+}

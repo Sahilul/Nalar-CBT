@@ -1,0 +1,159 @@
+package web
+
+// PrintCardRow adalah satu kartu peserta.
+type PrintCardRow struct {
+	ExamNo      string
+	StudentName string
+	MajorName   string
+	RoomName    string
+	SessionName string
+	EventName   string
+	Schedule    string
+	SeatNo      int32
+}
+
+// PrintAttendanceRow adalah satu baris daftar hadir.
+type PrintAttendanceRow struct {
+	Number      int
+	ExamNo      string
+	StudentName string
+	MajorName   string
+	RoomName    string
+	SeatNo      int32
+}
+
+// PrintCards adalah data halaman kartu peserta.
+type PrintCards struct {
+	EventID   string
+	EventName string
+	Rows      []PrintCardRow
+}
+
+// PrintAttendance adalah data halaman daftar hadir.
+type PrintAttendance struct {
+	EventID   string
+	EventName string
+	RoomName  string
+	Rows      []PrintAttendanceRow
+}
+
+templ PrintCardsPage(p PrintCards) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ "Kartu Peserta " + p.EventName }</title>
+			<style>
+				@page { size: A4; margin: 12mm; }
+				body { font-family: system-ui, sans-serif; font-size: 11pt; color: #111; margin: 0; }
+				.sheet { max-width: 186mm; margin: 0 auto; padding: 6mm 0; }
+				.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+				.card { border: 1px solid #333; border-radius: 3mm; padding: 4mm; page-break-inside: avoid; }
+				.card h2 { font-size: 11pt; margin: 0 0 1mm; }
+				.card .sub { font-size: 9pt; color: #555; margin-bottom: 3mm; }
+				.card dl { display: grid; grid-template-columns: 26mm 1fr; gap: 1mm 2mm; font-size: 10pt; margin: 0; }
+				.card dt { color: #555; }
+				.card dd { margin: 0; font-weight: 600; }
+				.toolbar { position: fixed; top: 8px; right: 8px; display: flex; gap: 8px; }
+				.toolbar a, .toolbar button { font-size: 12px; padding: 6px 12px; border-radius: 4px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; text-decoration: none; color: #0f172a; }
+				@media print { .toolbar { display: none; } }
+			</style>
+		</head>
+		<body>
+			<div class="toolbar">
+				<button type="button" onclick="window.print()">Cetak</button>
+				<a href={ templ.SafeURL("/adm/event/" + p.EventID) }>Kembali</a>
+			</div>
+			<div class="sheet">
+				<div class="cards">
+					for _, r := range p.Rows {
+						<div class="card">
+							<h2>{ r.EventName }</h2>
+							<div class="sub">Kartu Peserta Ujian</div>
+							<dl>
+								<dt>No ujian</dt>
+								<dd>{ r.ExamNo }</dd>
+								<dt>Nama</dt>
+								<dd>{ r.StudentName }</dd>
+								<dt>Jurusan</dt>
+								<dd>{ r.MajorName }</dd>
+								<dt>Ruang</dt>
+								<dd>{ r.RoomName }</dd>
+								<dt>Sesi</dt>
+								<dd>{ r.SessionName }</dd>
+								<dt>Jadwal</dt>
+								<dd>{ r.Schedule }</dd>
+							</dl>
+						</div>
+					}
+				</div>
+			</div>
+		</body>
+	</html>
+}
+
+templ PrintAttendancePage(p PrintAttendance) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ "Daftar Hadir " + p.EventName }</title>
+			<style>
+				@page { size: A4; margin: 14mm; }
+				body { font-family: system-ui, sans-serif; font-size: 11pt; color: #111; margin: 0; }
+				.sheet { max-width: 182mm; margin: 0 auto; padding: 6mm 0; }
+				h1 { font-size: 13pt; margin: 0 0 1mm; text-align: center; }
+				.meta { text-align: center; font-size: 10pt; color: #555; margin-bottom: 5mm; }
+				table { border-collapse: collapse; width: 100%; font-size: 10pt; }
+				th, td { border: 1px solid #666; padding: 1.5mm 2mm; text-align: left; }
+				th { background: #f1f5f9; }
+				td.num { text-align: right; width: 10mm; }
+				td.sign { width: 40mm; }
+				.toolbar { position: fixed; top: 8px; right: 8px; display: flex; gap: 8px; }
+				.toolbar a, .toolbar button { font-size: 12px; padding: 6px 12px; border-radius: 4px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; text-decoration: none; color: #0f172a; }
+				@media print { .toolbar { display: none; } }
+			</style>
+		</head>
+		<body>
+			<div class="toolbar">
+				<button type="button" onclick="window.print()">Cetak</button>
+				<a href={ templ.SafeURL("/adm/event/" + p.EventID) }>Kembali</a>
+			</div>
+			<div class="sheet">
+				<h1>Daftar Hadir Peserta</h1>
+				<div class="meta">
+					<span>{ p.EventName }</span>
+					if p.RoomName != "" {
+						<span> | Ruang: { p.RoomName }</span>
+					}
+				</div>
+				<table>
+					<thead>
+						<tr>
+							<th class="num">No</th>
+							<th>No ujian</th>
+							<th>Nama</th>
+							<th>Jurusan</th>
+							<th>Ruang</th>
+							<th class="sign">Tanda tangan</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, r := range p.Rows {
+							<tr>
+								<td class="num">{ fmtInt(r.Number) }</td>
+								<td>{ r.ExamNo }</td>
+								<td>{ r.StudentName }</td>
+								<td>{ r.MajorName }</td>
+								<td>{ r.RoomName }</td>
+								<td class="sign"></td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</body>
+	</html>
+}

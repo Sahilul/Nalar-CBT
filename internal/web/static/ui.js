@@ -1,0 +1,467 @@
+// ui.js: dropdown kustom pengganti <select> bawaan browser.
+// Select asli tetap ada (tersembunyi) agar submit form dan event change tetap jalan.
+(function () {
+  "use strict";
+
+  var openDD = null;
+  var chevron = '<svg class="dd-chev" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clip-rule="evenodd"/></svg>';
+  var check = '<svg class="dd-check" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.7 5.3a1 1 0 0 1 0 1.4l-8 8a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4L8 12.6l7.3-7.3a1 1 0 0 1 1.4 0Z" clip-rule="evenodd"/></svg>';
+
+  function closeOpen() {
+    if (!openDD) return;
+    openDD.wrap.classList.remove("dd-open");
+    openDD.btn.setAttribute("aria-expanded", "false");
+    openDD = null;
+  }
+
+  function labelOf(sel) {
+    if (sel.multiple) {
+      var picked = Array.prototype.filter.call(sel.options, function (o) { return o.selected; });
+      if (!picked.length) return "";
+      if (picked.length <= 2) return picked.map(function (o) { return o.text; }).join(", ");
+      return picked.length + " dipilih";
+    }
+    var o = sel.options[sel.selectedIndex];
+    return o ? o.text : "";
+  }
+
+  function enhance(sel) {
+    if (sel.dataset.ddReady || sel.dataset.native !== undefined) return;
+    sel.dataset.ddReady = "1";
+
+    // Kelas field* ke tombol; kelas tata letak (w-, mt-, col-span) ke pembungkus.
+    var cls = (sel.className || "").split(/\s+/).filter(Boolean);
+    var fieldCls = cls.filter(function (c) { return c.indexOf("field") === 0; });
+    var layoutCls = cls.filter(function (c) { return c.indexOf("field") !== 0; });
+    var wrap = document.createElement("div");
+    wrap.className = "dd " + layoutCls.join(" ");
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "dd-btn " + (fieldCls.length ? fieldCls.join(" ") : "field");
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    if (sel.id) btn.id = sel.id + "-dd";
+    var lbl = document.createElement("span");
+    lbl.className = "dd-label";
+    btn.appendChild(lbl);
+    btn.insertAdjacentHTML("beforeend", chevron);
+
+    var pop = document.createElement("div");
+    pop.className = "dd-pop";
+    pop.setAttribute("role", "listbox");
+    var search = document.createElement("input");
+    search.type = "text";
+    search.className = "dd-search";
+    search.placeholder = "Cari...";
+    search.autocomplete = "off";
+    var list = document.createElement("div");
+    list.className = "dd-list";
+    pop.appendChild(search);
+    pop.appendChild(list);
+
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);
+    wrap.appendChild(btn);
+    wrap.appendChild(pop);
+    sel.classList.add("dd-native");
+    sel.tabIndex = -1;
+    sel.setAttribute("aria-hidden", "true");
+
+    var dd = { wrap: wrap, btn: btn, sel: sel, active: -1 };
+
+    function syncLabel() {
+      var t = labelOf(sel);
+      lbl.textContent = t || "Pilih...";
+      lbl.classList.toggle("dd-ph", !t || (sel.value === "" && !sel.multiple));
+      btn.disabled = sel.disabled;
+    }
+
+    function items() { return Array.prototype.slice.call(list.querySelectorAll(".dd-opt:not(.dd-hide)")); }
+
+    function setActive(i) {
+      var its = items();
+      its.forEach(function (el) { el.classList.remove("dd-active"); });
+      if (!its.length) { dd.active = -1; return; }
+      dd.active = Math.max(0, Math.min(i, its.length - 1));
+      its[dd.active].classList.add("dd-active");
+      its[dd.active].scrollIntoView({ block: "nearest" });
+    }
+
+    function build() {
+      list.innerHTML = "";
+      var n = 0;
+      Array.prototype.forEach.call(sel.children, function (node) {
+        if (node.tagName === "OPTGROUP") {
+          var g = document.createElement("div");
+          g.className = "dd-group";
+          g.textContent = node.label;
+          list.appendChild(g);
+          Array.prototype.forEach.call(node.children, addOpt);
+        } else if (node.tagName === "OPTION") {
+          addOpt(node);
+        }
+      });
+      function addOpt(o) {
+        if (o.hidden) return;
+        n++;
+        var el = document.createElement("div");
+        el.className = "dd-opt" + (o.selected ? " dd-sel" : "") + (o.disabled ? " dd-dis" : "");
+        el.setAttribute("role", "option");
+        el.setAttribute("aria-selected", o.selected ? "true" : "false");
+        el.dataset.value = o.value;
+        var s = document.createElement("span");
+        s.textContent = o.text;
+        el.appendChild(s);
+        el.insertAdjacentHTML("beforeend", check);
+        el._opt = o;
+        list.appendChild(el);
+      }
+      search.style.display = n > 8 ? "" : "none";
+      syncLabel();
+    }
+
+    function choose(el) {
+      var o = el._opt;
+      if (!o || o.disabled) return;
+      if (sel.multiple) {
+        o.selected = !o.selected;
+        el.classList.toggle("dd-sel", o.selected);
+      } else {
+        sel.value = o.value;
+        closeOpen();
+        btn.focus();
+      }
+      syncLabel();
+      sel.dispatchEvent(new Event("input", { bubbles: true }));
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      if (!sel.multiple) build();
+    }
+
+    function open() {
+      if (sel.disabled) return;
+      if (openDD && openDD !== dd) closeOpen();
+      build();
+      search.value = "";
+      filter("");
+      wrap.classList.add("dd-open");
+      btn.setAttribute("aria-expanded", "true");
+      var r = btn.getBoundingClientRect();
+      wrap.classList.toggle("dd-up", window.innerHeight - r.bottom < 260 && r.top > 260);
+      openDD = dd;
+      var its = items();
+      var si = its.findIndex(function (el) { return el.classList.contains("dd-sel"); });
+      setActive(si < 0 ? 0 : si);
+      if (search.style.display !== "none") search.focus();
+    }
+
+    function filter(q) {
+      q = q.toLowerCase();
+      list.querySelectorAll(".dd-opt").forEach(function (el) {
+        el.classList.toggle("dd-hide", q !== "" && el.textContent.toLowerCase().indexOf(q) < 0);
+      });
+      setActive(0);
+    }
+
+    btn.addEventListener("click", function () {
+      if (wrap.classList.contains("dd-open")) closeOpen(); else open();
+    });
+    list.addEventListener("mousedown", function (e) { e.preventDefault(); });
+    list.addEventListener("click", function (e) {
+      var el = e.target.closest(".dd-opt");
+      if (el) choose(el);
+    });
+    search.addEventListener("input", function () { filter(search.value); });
+
+    function onKey(e) {
+      var isOpen = wrap.classList.contains("dd-open");
+      if (!isOpen && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") && e.target === btn) {
+        e.preventDefault();
+        open();
+        return;
+      }
+      if (!isOpen) return;
+      if (e.key === "ArrowDown") { e.preventDefault(); setActive(dd.active + 1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); setActive(dd.active - 1); }
+      else if (e.key === "Enter") { e.preventDefault(); var its = items(); if (its[dd.active]) choose(its[dd.active]); }
+      else if (e.key === "Escape") { e.preventDefault(); closeOpen(); btn.focus(); }
+      else if (e.key === "Tab") { closeOpen(); }
+    }
+    btn.addEventListener("keydown", onKey);
+    search.addEventListener("keydown", onKey);
+
+    sel.addEventListener("change", syncLabel);
+    new MutationObserver(build).observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+    var form = sel.form;
+    if (form) form.addEventListener("reset", function () { setTimeout(build, 0); });
+    sel._ddRefresh = build;
+    build();
+  }
+
+  function scan(root) {
+    if (root.tagName === "SELECT") { enhance(root); return; }
+    if (root.querySelectorAll) root.querySelectorAll("select").forEach(enhance);
+  }
+
+  document.addEventListener("click", function (e) {
+    if (openDD && !openDD.wrap.contains(e.target)) closeOpen();
+  });
+  window.addEventListener("resize", closeOpen);
+
+  // Dialog pengganti confirm()/prompt() bawaan browser. Mengembalikan Promise.
+  function dialog(opts) {
+    return new Promise(function (resolve) {
+      var ov = document.createElement("div");
+      ov.className = "modal";
+      ov.style.alignItems = "center";
+      var card = document.createElement("div");
+      card.className = "card modal-card p-5";
+      card.style.maxWidth = "26rem";
+      card.setAttribute("role", "dialog");
+      card.setAttribute("aria-modal", "true");
+      var h = document.createElement("p");
+      h.className = "text-sm font-semibold text-slate-900";
+      h.textContent = opts.message;
+      card.appendChild(h);
+      if (opts.detail) {
+        var d = document.createElement("div");
+        d.className = "mt-2 max-h-60 overflow-auto whitespace-pre-line text-xs text-slate-600";
+        d.textContent = opts.detail;
+        card.appendChild(d);
+      }
+      var input = null;
+      if (opts.prompt) {
+        input = document.createElement("input");
+        input.className = "field mt-3 w-full";
+        input.type = opts.type || "text";
+        input.value = opts.value == null ? "" : opts.value;
+        card.appendChild(input);
+      }
+      var row = document.createElement("div");
+      row.className = "mt-5 flex justify-end gap-2";
+      var no = document.createElement("button");
+      no.type = "button";
+      no.className = "btn btn-secondary btn-sm";
+      no.textContent = opts.cancelText || "Batal";
+      var yes = document.createElement("button");
+      yes.type = "button";
+      yes.className = "btn btn-sm " + (opts.danger ? "btn-danger" : "btn-primary");
+      yes.textContent = opts.okText || "Ya";
+      if (!opts.alert) row.appendChild(no);
+      row.appendChild(yes);
+      card.appendChild(row);
+      ov.appendChild(card);
+      document.body.appendChild(ov);
+      function done(v) {
+        document.removeEventListener("keydown", onKey, true);
+        ov.remove();
+        resolve(v);
+      }
+      function ok() { done(opts.prompt ? input.value : true); }
+      function cancel() { done(opts.prompt ? null : false); }
+      function onKey(e) {
+        if (e.key === "Escape") { e.preventDefault(); cancel(); }
+        else if (e.key === "Enter" && (input ? document.activeElement === input : true)) { e.preventDefault(); ok(); }
+      }
+      document.addEventListener("keydown", onKey, true);
+      yes.addEventListener("click", ok);
+      no.addEventListener("click", cancel);
+      ov.addEventListener("click", function (e) { if (e.target === ov) cancel(); });
+      (input || yes).focus();
+      if (input) input.select();
+    });
+  }
+
+  window.NalarUI = {
+    enhance: scan,
+    refresh: function (sel) { if (sel && sel._ddRefresh) sel._ddRefresh(); },
+    confirm: function (message, o) { o = o || {}; o.message = message; return dialog(o); },
+    alert: function (message, o) { o = o || {}; o.message = message; o.alert = true; o.okText = o.okText || "Tutup"; return dialog(o); },
+    prompt: function (message, value, o) { o = o || {}; o.message = message; o.prompt = true; o.value = value; o.okText = o.okText || "Simpan"; return dialog(o); }
+  };
+
+  // Form dengan data-confirm meminta konfirmasi lewat dialog kustom.
+  document.addEventListener("submit", function (e) {
+    var f = e.target;
+    if (!f.matches || !f.matches("form[data-confirm]") || f._confirmed) return;
+    e.preventDefault();
+    window.NalarUI.confirm(f.getAttribute("data-confirm"), { danger: true, okText: "Ya, lanjutkan" }).then(function (ok) {
+      if (!ok) return;
+      f._confirmed = true;
+      if (f.requestSubmit) f.requestSubmit(); else f.submit();
+    });
+  }, true);
+
+  // Tombol submit dengan data-confirm (mis. aksi massal berbahaya) meminta konfirmasi; formaction tombol tetap dipakai.
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("button[type=submit][data-confirm]");
+    if (!b || b._confirmed) return;
+    var f = b.form;
+    if (!f) return;
+    e.preventDefault();
+    window.NalarUI.confirm(b.getAttribute("data-confirm"), { danger: true, okText: "Ya, hapus" }).then(function (ok) {
+      if (!ok) return;
+      if (f.requestSubmit) f.requestSubmit(b); else { b._confirmed = true; b.click(); }
+    });
+  }, true);
+
+  // Kirim berkas (multipart, field "file") lalu tampilkan respons JSON {ok, summary, errors[], error} lewat dialog kustom.
+  function sendUpload(url, file, csrf, redirect, okMsg) {
+    var fd = new FormData();
+    fd.append("file", file);
+    return fetch(url, {
+      method: "POST",
+      body: fd,
+      credentials: "same-origin",
+      headers: { "X-CSRF-Token": csrf || "" }
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: "Respons server tidak valid (HTTP " + r.status + ")" }; });
+    }).then(function (j) {
+      var errs = (j.errors || []).map(function (x) { return "Baris " + (x.Row || x.row) + ": " + (x.Message || x.message); });
+      var msg = j.ok ? (j.summary || okMsg || "Berhasil diunggah.") : (j.error || "Unggah gagal.");
+      return window.NalarUI.alert(msg, { detail: errs.join("\n") }).then(function () {
+        if (!j.ok) return j;
+        if (redirect) { location.href = redirect.replace("{bank_id}", j.bank_id || ""); } else { location.reload(); }
+        return j;
+      });
+    }).catch(function () {
+      return window.NalarUI.alert("Koneksi gagal.");
+    });
+  }
+
+  // Input file dengan data-upload-url langsung diunggah.
+  document.addEventListener("change", function (e) {
+    var inp = e.target;
+    if (!inp.matches || !inp.matches("input[type=file][data-upload-url]") || !inp.files.length) return;
+    var lbl = inp.closest("label");
+    if (lbl) lbl.classList.add("opacity-60", "pointer-events-none");
+    sendUpload(inp.getAttribute("data-upload-url"), inp.files[0], inp.getAttribute("data-csrf"),
+      inp.getAttribute("data-upload-redirect"), inp.getAttribute("data-upload-ok")).then(function () {
+      inp.value = "";
+      if (lbl) lbl.classList.remove("opacity-60", "pointer-events-none");
+    });
+  });
+
+  // Dialog import: satu tombol membuka modal berisi unduh template + form unggah.
+  function importModal(el) { var w = el.closest("[data-import]"); return w && w.querySelector("[data-import-modal]"); }
+  function closeImport(m) {
+    m.classList.add("hidden");
+    var f = m.querySelector("[data-import-form]");
+    if (f) { f.reset(); syncImport(f); }
+  }
+  function syncImport(f) {
+    var inp = f.querySelector("input[type=file]"), name = f.querySelector("[data-import-name]");
+    var has = inp.files && inp.files.length;
+    if (!name._def) name._def = name.textContent;
+    name.textContent = has ? inp.files[0].name : name._def;
+    f.querySelector("[data-import-submit]").disabled = !has;
+  }
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest && e.target.closest("[data-import-open],[data-import-close],[data-import-modal]");
+    if (!t) return;
+    if (t.hasAttribute("data-import-open")) { importModal(t).classList.remove("hidden"); return; }
+    if (t.hasAttribute("data-import-close")) { closeImport(importModal(t)); return; }
+    if (e.target === t) closeImport(t);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    var m = document.querySelector("[data-import-modal]:not(.hidden)");
+    if (m) closeImport(m);
+  });
+  document.addEventListener("change", function (e) {
+    var f = e.target.closest && e.target.closest("[data-import-form]");
+    if (f) syncImport(f);
+  });
+  document.addEventListener("submit", function (e) {
+    var f = e.target;
+    if (!f.matches || !f.matches("[data-import-form]")) return;
+    e.preventDefault();
+    var inp = f.querySelector("input[type=file]");
+    if (!inp.files.length) return;
+    var btn = f.querySelector("[data-import-submit]");
+    btn.disabled = true;
+    btn.textContent = "Mengunggah...";
+    sendUpload(f.getAttribute("action"), inp.files[0], f.getAttribute("data-csrf"), f.getAttribute("data-upload-redirect")).then(function () {
+      btn.textContent = "Import";
+      syncImport(f);
+    });
+  });
+
+  // Pencarian otomatis: form GET dengan data-autosearch dimuat ulang tanpa tombol Cari.
+  // Konten <main> diganti dari respons server; fokus & kursor kotak cari dipertahankan.
+  var asTimer, asCtrl;
+  function autoSearch(f) {
+    var url = new URL(f.getAttribute("action") || location.pathname, location.href);
+    url.search = new URLSearchParams(new FormData(f)).toString();
+    var active = document.activeElement, keepName = active && active.form === f ? active.name : null;
+    var caret = keepName && active.selectionStart != null ? active.selectionStart : null;
+    if (asCtrl) asCtrl.abort();
+    asCtrl = window.AbortController ? new AbortController() : null;
+    var main = document.querySelector("main");
+    if (main) main.setAttribute("aria-busy", "true");
+    fetch(url.toString(), { credentials: "same-origin", signal: asCtrl && asCtrl.signal }).then(function (r) {
+      return r.text();
+    }).then(function (html) {
+      var doc = new DOMParser().parseFromString(html, "text/html");
+      var nm = doc.querySelector("main");
+      if (!main || !nm) { location.href = url.toString(); return; }
+      main.innerHTML = nm.innerHTML;
+      main.removeAttribute("aria-busy");
+      if (window.NalarEditor) main.querySelectorAll("[data-rte-view]").forEach(window.NalarEditor.renderMath);
+      history.replaceState(null, "", url.toString());
+      if (keepName) {
+        var nf = main.querySelector("form[data-autosearch]");
+        var el = nf && nf.elements[keepName];
+        if (el && el.focus) {
+          el.focus();
+          if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret);
+        }
+      }
+    }).catch(function (err) {
+      if (err && err.name === "AbortError") return;
+      if (main) main.removeAttribute("aria-busy");
+    });
+  }
+  document.addEventListener("input", function (e) {
+    var f = e.target.form;
+    if (!f || !f.hasAttribute("data-autosearch") || e.target.tagName === "SELECT") return;
+    clearTimeout(asTimer);
+    asTimer = setTimeout(function () { autoSearch(f); }, 350);
+  });
+  document.addEventListener("change", function (e) {
+    var t = e.target, f = t.form;
+    if (!f || !f.hasAttribute("data-autosearch") || (t.tagName !== "SELECT" && t.type !== "date")) return;
+    clearTimeout(asTimer);
+    autoSearch(f);
+  });
+  document.addEventListener("submit", function (e) {
+    var f = e.target;
+    if (!f.matches || !f.matches("form[data-autosearch]")) return;
+    e.preventDefault();
+    clearTimeout(asTimer);
+    autoSearch(f);
+  });
+
+  // Form soal: tampilkan blok isian sesuai tipe yang dipilih; blok lain
+  // disabled agar field-nya tidak ikut terkirim.
+  function syncQType(sel) {
+    var form = sel.form; if (!form) return;
+    var v = sel.value;
+    form.querySelectorAll("fieldset[data-qtypes]").forEach(function (fs) {
+      var on = fs.getAttribute("data-qtypes").split(" ").indexOf(v) >= 0;
+      fs.hidden = !on; fs.disabled = !on;
+    });
+  }
+  document.addEventListener("change", function (e) {
+    if (e.target.matches && e.target.matches("select[data-qtype-select]")) syncQType(e.target);
+  });
+
+  function init() {
+    scan(document);
+    new MutationObserver(function (muts) {
+      muts.forEach(function (m) {
+        m.addedNodes.forEach(function (n) { if (n.nodeType === 1) scan(n); });
+      });
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})();

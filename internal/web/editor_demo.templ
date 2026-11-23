@@ -1,0 +1,36 @@
+package web
+
+// EditorDemoPage adalah halaman uji komponen RichTextEditor.
+templ EditorDemoPage(sess SessionView, groups []NavGroup, can CanFunc, csrf, value, flash, errMsg string) {
+	@AdminLayout("Editor", sess, groups, can, editorDemoBody(csrf, value, flash, errMsg))
+}
+
+templ editorDemoBody(csrf, value, flash, errMsg string) {
+	<div class="space-y-4">
+		<div class="flex items-center justify-between">
+			<h1 class="page-title">Editor Rich Text</h1>
+			<a href="/adm/media" class="text-sm text-brand-600 hover:underline">Buka Media</a>
+		</div>
+		if flash != "" {
+			<div class="alert alert-ok">{ flash }</div>
+		}
+		if errMsg != "" {
+			<div class="alert alert-err">{ errMsg }</div>
+		}
+		<form method="post" action="/adm/editor" class="card p-6 space-y-3">
+			@csrfField(csrf)
+			<label class="label">Isi soal</label>
+			@RichTextEditor("content", value, `Tulis pertanyaan di sini. Rumus: $x^2+1$ atau $$\frac{a}{b}$$`, "/adm/media")
+			<div class="flex items-center gap-2">
+				<button type="submit" class="btn btn-primary">Simpan</button>
+				<span class="text-xs text-slate-500">Rumus ditulis di antara $...$ (inline) atau $$...$$ (blok).</span>
+			</div>
+		</form>
+		if value != "" {
+			<div class="card p-6">
+				<p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Hasil tersimpan</p>
+				@RichTextView(value)
+			</div>
+		}
+	</div>
+}

@@ -1,0 +1,92 @@
+package importer
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"nalar/internal/excel"
+	"nalar/internal/service"
+)
+
+// StudentResult merangkum hasil import peserta.
+type StudentResult struct {
+	Created int
+	Errors  []excel.RowError
+}
+
+// StudentImporter mengimpor peserta dari berkas Excel.
+type StudentImporter struct {
+	students *service.StudentService
+}
+
+// NewStudentImporter membuat StudentImporter.
+func NewStudentImporter(students *service.StudentService) *StudentImporter {
+	return &StudentImporter{students: students}
+}
+
+// Import membaca berkas Excel dan membuat peserta baru.
+// cols adalah definisi kolom yang sama dengan template yang diunduh pengguna.
+func (s *StudentImporter) Import(ctx context.Context, data []byte, cols []excel.Column) (StudentResult, error) {
+	var res StudentResult
+	rep, err := excel.ParseBytes(data, cols)
+	if err != nil {
+		return res, err
+	}
+	res.Errors = append(res.Errors, rep.Errors...)
+
+	majors, err := s.students.MajorLookup(ctx)
+	if err != nil {
+		return res, err
+	}
+	religions, err := s.students.ReligionLookup(ctx)
+	if err != nil {
+		return res, err
+	}
+
+	for _, row := range rep.Rows {
+		examNo := strings.TrimSpace(row.Get("exam_no"))
+		name := strings.TrimSpace(row.Get("nama"))
+		if examNo == "" || name == "" {
+			res.Errors = append(res.Errors, excel.RowError{Row: row.Number, Message: "no ujian dan nama wajib diisi"})
+			continue
+		}
+		in := service.StudentInput{
+			ExamNo:     examNo,
+			Name:       name,
+			MajorID:    lookupCode(majors, row.Get("major")),
+			ReligionID: lookupReligion(religions, row.Get("agama")),
+			Password:   strings.TrimSpace(row.Get("password")),
+			IsActive:   true,
+		}
+		if _, _, err := s.students.Create(ctx, in); err != nil {
+			res.Errors = append(res.Errors, excel.RowError{Row: row.Number, Message: err.Error()})
+			continue
+		}
+		res.Created++
+	}
+	return res, nil
+}
+
+// lookupCode mencari ID jurusan berdasarkan kode atau nama.
+func lookupCode(m map[string]string, v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	return m[strings.ToUpper(v)]
+}
+
+// lookupReligion mencari ID agama berdasarkan nama atau kode.
+func lookupReligion(m map[string]int16, v string) int16 {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	return m[strings.ToUpper(v)]
+}
+
+// Summary mengembalikan ringkasan hasil import dalam satu baris.
+func (r StudentResult) Summary() string {
+	return fmt.Sprintf("peserta dibuat=%d galat=%d", r.Created, len(r.Errors))
+}

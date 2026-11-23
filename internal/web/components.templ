@@ -1,0 +1,98 @@
+package web
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// pager merender navigasi halaman sederhana.
+templ pager(page int, total int64, perPage int, base string) {
+	<div class="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+		<span>{ pagerInfo(page, total, perPage) }</span>
+		if pageCount(total, perPage) > 1 {
+			<nav class="flex items-center gap-1.5" aria-label="Halaman">
+				if page > 1 {
+					<a href={ templ.SafeURL(pageURL(base, page-1)) } class="pg" aria-label="Sebelumnya">
+						@templ.Raw(iconSVG("chevron", "size-4 rotate-180"))
+					</a>
+				}
+				for _, p := range pageWindow(page, pageCount(total, perPage)) {
+					if p == 0 {
+						<span class="px-1 text-slate-400">...</span>
+					} else {
+						<a href={ templ.SafeURL(pageURL(base, p)) } class={ "pg", templ.KV("pg-on", p == page) }>{ fmtInt(p) }</a>
+					}
+				}
+				if int64(page*perPage) < total {
+					<a href={ templ.SafeURL(pageURL(base, page+1)) } class="pg" aria-label="Berikutnya">
+						@templ.Raw(iconSVG("chevron", "size-4"))
+					</a>
+				}
+			</nav>
+		}
+	</div>
+}
+
+func pageCount(total int64, perPage int) int {
+	if perPage <= 0 || total <= 0 {
+		return 1
+	}
+	return int((total + int64(perPage) - 1) / int64(perPage))
+}
+
+func pagerInfo(page int, total int64, perPage int) string {
+	if total <= 0 {
+		return "Tidak ada data"
+	}
+	if perPage <= 0 {
+		perPage = int(total)
+	}
+	from := int64((page-1)*perPage) + 1
+	to := int64(page * perPage)
+	if to > total {
+		to = total
+	}
+	return fmt.Sprintf("Menampilkan %d sampai %d dari %d", from, to, total)
+}
+
+// pageWindow mengembalikan nomor halaman yang ditampilkan; 0 = elipsis.
+func pageWindow(cur, n int) []int {
+	if n <= 7 {
+		out := make([]int, n)
+		for i := range out {
+			out[i] = i + 1
+		}
+		return out
+	}
+	out := []int{1}
+	lo, hi := cur-1, cur+1
+	if lo < 2 {
+		lo, hi = 2, 4
+	}
+	if hi > n-1 {
+		lo, hi = n-3, n-1
+	}
+	if lo > 2 {
+		out = append(out, 0)
+	}
+	for p := lo; p <= hi; p++ {
+		out = append(out, p)
+	}
+	if hi < n-1 {
+		out = append(out, 0)
+	}
+	return append(out, n)
+}
+
+func pageURL(base string, page int) string {
+	switch {
+	case strings.HasSuffix(base, "?") || strings.HasSuffix(base, "&"):
+		return base + "page=" + strconv.Itoa(page)
+	case strings.Contains(base, "?"):
+		return base + "&page=" + strconv.Itoa(page)
+	}
+	return base + "?page=" + strconv.Itoa(page)
+}
+
+func fmtInt(n int) string { return fmt.Sprintf("%d", n) }

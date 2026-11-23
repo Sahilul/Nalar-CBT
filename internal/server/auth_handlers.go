@@ -1,0 +1,108 @@
+package server
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/gofiber/fiber/v2"
+
+	"nalar/internal/auth"
+	"nalar/internal/http/authmw"
+	"nalar/internal/service"
+	"nalar/internal/web"
+)
+
+// loginCSRFCookie menyimpan token CSRF untuk form login (belum ada sesi).
+const loginCSRFCookie = "nalar_login_csrf"
+
+func (a *App) registerAuthRoutes(f *fiber.App) {
+	f.Get("/login", a.handleLoginForm)
+	f.Post("/login", a.handleLoginSubmit)
+	f.Post("/logout", a.handleLogout)
+	f.Get("/logout", a.handleLogout)
+}
+
+func (a *App) handleLoginForm(c *fiber.Ctx) error {
+	csrf := c.Cookies(loginCSRFCookie)
+	if csrf == "" {
+		id, err := auth.NewID()
+		if err != nil {
+			return err
+		}
+		csrf = id
+		c.Cookie(&fiber.Cookie{
+			Name:     loginCSRFCookie,
+			Value:    csrf,
+			HTTPOnly: true,
+			SameSite: fiber.CookieSameSiteLaxMode,
+			Path:     "/",
+			MaxAge:   600,
+		})
+	}
+
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.LoginPage("", "", csrf))
+}
+
+func (a *App) handleLoginSubmit(c *fiber.Ctx) error {
+	csrfCookie := c.Cookies(loginCSRFCookie)
+	csrfForm := c.FormValue(authmw.CSRFFormField)
+	if csrfCookie == "" || csrfForm == "" || csrfCookie != csrfForm {
+		return a.renderLoginError(c, "", "Sesi form kedaluwarsa, silakan coba lagi.")
+	}
+
+	username := strings.TrimSpace(c.FormValue("username"))
+	password := c.FormValue("password")
+	if username == "" || password == "" {
+		return a.renderLoginError(c, username, "Username dan password wajib diisi.")
+	}
+
+	sessionID, sess, err := a.auth.Login(c.UserContext(), username, password, c.IP())
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrTooManyAttempts):
+			return a.renderLoginError(c, username, "Terlalu banyak percobaan. Coba lagi beberapa menit lagi.")
+		case errors.Is(err, service.ErrInvalidCredentials):
+			return a.renderLoginError(c, username, "Username atau password salah.")
+		case errors.Is(err, service.ErrUserInactive):
+			return a.renderLoginError(c, username, "Akun ini dinonaktifkan.")
+		default:
+			a.log.Error("login gagal", "err", err)
+			return a.renderLoginError(c, username, "Terjadi kesalahan pada server.")
+		}
+	}
+
+	c.Cookie(&fiber.Cookie{
+		Name:     authmw.CookieName,
+		Value:    sessionID,
+		HTTPOnly: true,
+		Secure:   a.cfg.IsProduction(),
+		SameSite: fiber.CookieSameSiteLaxMode,
+		Path:     "/",
+		MaxAge:   int(a.auth.SessionTTL().Seconds()),
+	})
+	c.Cookie(&fiber.Cookie{Name: loginCSRFCookie, Value: "", MaxAge: -1, Path: "/"})
+
+	a.log.Info("login berhasil", "username", sess.Username, "role", sess.RoleCode, "ip", c.IP())
+	a.auditAs(c, sess.UserID, sess.Username, "auth.login", "users", sess.UserID, map[string]any{"role": sess.RoleCode})
+	return c.Redirect("/adm/", fiber.StatusFound)
+}
+
+func (a *App) renderLoginError(c *fiber.Ctx, username, msg string) error {
+	csrf := c.Cookies(loginCSRFCookie)
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	c.Status(fiber.StatusUnauthorized)
+	return renderHTML(c, web.LoginPage(username, msg, csrf))
+}
+
+func (a *App) handleLogout(c *fiber.Ctx) error {
+	id := c.Cookies(authmw.CookieName)
+	if id != "" {
+		if err := a.auth.Logout(c.UserContext(), id); err != nil {
+			a.log.Error("logout gagal", "err", err)
+		}
+	}
+	a.audit(c, "auth.logout", "", nil)
+	c.Cookie(&fiber.Cookie{Name: authmw.CookieName, Value: "", MaxAge: -1, Path: "/"})
+	return c.Redirect("/login", fiber.StatusFound)
+}

@@ -1,0 +1,678 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
+
+	"nalar/internal/domain/attempt"
+	"nalar/internal/exam"
+	"nalar/internal/service"
+)
+
+// pesertaCookie menyimpan token sesi peserta ujian.
+const pesertaCookie = "nalar_peserta"
+
+// paketTTL adalah masa simpan paket soal di Redis.
+const paketTTL = 6 * time.Hour
+
+// invalidatePaket menghapus cache paket soal untuk bank yang berubah.
+func (a *App) invalidatePaket(c *fiber.Ctx, bankID uuid.UUID) {
+	if err := a.exams.InvalidatePaketByBank(c.UserContext(), bankID); err != nil {
+		a.log.Warn("invalidasi paket gagal", "err", err, "bank", bankID)
+	}
+}
+
+// registerPesertaRoutes mendaftarkan API aplikasi peserta.
+func (a *App) registerPesertaRoutes(f *fiber.App) {
+	g := f.Group("/api/peserta")
+
+	g.Get("/config", a.handleExamConfig)
+	g.Post("/login", a.handlePesertaLogin)
+	g.Post("/logout", a.handlePesertaLogout)
+	g.Get("/jadwal", a.handlePesertaSchedules)
+	g.Post("/token", a.handlePesertaValidateToken)
+	g.Post("/mulai", a.handlePesertaStart)
+	g.Get("/soal", a.handlePesertaPaket)
+	g.Post("/jawab", a.handlePesertaAnswer)
+	g.Get("/jawaban", a.handlePesertaAnswers)
+	g.Post("/ragu", a.handlePesertaDoubtful)
+	g.Post("/part", a.handlePesertaNextPart)
+	g.Post("/blur", a.handlePesertaBlur)
+	g.Post("/selesai", a.handlePesertaFinish)
+	g.Get("/status", a.handlePesertaStatus)
+	g.Get("/media/:id", a.handlePesertaMedia)
+	g.Post("/upload", a.handlePesertaUpload)
+}
+
+// pesertaSession adalah sesi peserta yang tersimpan di Redis.
+type pesertaSession struct {
+	AttemptID  string `json:"attempt_id"`
+	ScheduleID string `json:"schedule_id"`
+	StudentID  string `json:"student_id"`
+	ExamNo     string `json:"exam_no"`
+	Name       string `json:"name"`
+}
+
+func (a *App) pesertaFromCookie(c *fiber.Ctx) (pesertaSession, bool) {
+	token := c.Cookies(pesertaCookie)
+	if token == "" {
+		return pesertaSession{}, false
+	}
+	sess, err := a.examStore.GetSession(c.UserContext(), token)
+	if err != nil {
+		return pesertaSession{}, false
+	}
+	return pesertaSession{
+		AttemptID:  sess.AttemptID,
+		ScheduleID: sess.ScheduleID,
+		StudentID:  sess.StudentID,
+		ExamNo:     sess.ExamNo,
+		Name:       sess.Name,
+	}, true
+}
+
+func (a *App) setPesertaCookie(c *fiber.Ctx, token string) {
+	c.Cookie(&fiber.Cookie{
+		Name:     pesertaCookie,
+		Value:    token,
+		HTTPOnly: true,
+		Secure:   a.cfg.IsProduction(),
+		SameSite: fiber.CookieSameSiteLaxMode,
+		Path:     "/",
+		MaxAge:   int((8 * time.Hour).Seconds()),
+	})
+}
+
+func apiErr(c *fiber.Ctx, status int, code, msg string) error {
+	return c.Status(status).JSON(fiber.Map{"ok": false, "code": code, "error": msg})
+}
+
+func apiOK(c *fiber.Ctx, data fiber.Map) error {
+	if data == nil {
+		data = fiber.Map{}
+	}
+	data["ok"] = true
+	return c.JSON(data)
+}
+
+// handlePesertaLogin memproses login peserta.
+func (a *App) handlePesertaLogin(c *fiber.Ctx) error {
+	var in struct {
+		ExamNo     string `json:"exam_no"`
+		Password   string `json:"password"`
+		DeviceID   string `json:"device_id"`
+		DeviceOS   string `json:"device_os"`
+		DeviceName string `json:"device_name"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Permintaan tidak valid")
+	}
+	if !a.browserAllowed(c) {
+		return apiErr(c, fiber.StatusForbidden, "BROWSER_DENIED", "Browser ini tidak diizinkan untuk ujian")
+	}
+	if err := a.loginGate.Wait(c.UserContext()); err != nil {
+		return apiErr(c, fiber.StatusServiceUnavailable, "BUSY", "Server sibuk, coba lagi")
+	}
+	p, err := a.exams.LoginParticipant(c.UserContext(), in.ExamNo, in.Password)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInactive):
+			return apiErr(c, fiber.StatusForbidden, "INACTIVE", "Peserta tidak aktif")
+		default:
+			return apiErr(c, fiber.StatusUnauthorized, "LOGIN_FAILED", "Nomor ujian atau password salah")
+		}
+	}
+	ctx := c.UserContext()
+	in.DeviceID = strings.TrimSpace(in.DeviceID)
+	if in.DeviceID != "" {
+		if _, err := a.devices.Register(ctx, p.ID, in.DeviceID, in.DeviceOS, in.DeviceName, c.IP()); err != nil {
+			a.log.Warn("registrasi perangkat gagal", "err", err)
+		}
+	}
+	if a.settings.GetBool(ctx, "security.verify_device") {
+		ok := false
+		if in.DeviceID != "" {
+			ok, _ = a.devices.IsVerified(ctx, p.ID, in.DeviceID)
+		}
+		if !ok {
+			return apiErr(c, fiber.StatusForbidden, "DEVICE_UNVERIFIED", "Perangkat belum diverifikasi. Minta pengawas memverifikasi perangkat ini.")
+		}
+	}
+	if a.settings.GetBool(ctx, "security.login_once") {
+		if active, err := a.examStore.HasActiveSession(ctx, p.ID.String()); err == nil && active {
+			return apiErr(c, fiber.StatusConflict, "ALREADY_LOGGED_IN", "Akun ini sedang login di perangkat lain. Minta pengawas melakukan reset login.")
+		}
+	}
+	token, err := a.examStore.NewToken()
+	if err != nil {
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal membuat sesi")
+	}
+	if err := a.examStore.SaveSession(ctx, token, exam.Session{
+		StudentID: p.ID.String(),
+		ExamNo:    p.ExamNo,
+		Name:      p.Name,
+		IssuedAt:  time.Now(),
+	}, 8*time.Hour); err != nil {
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyimpan sesi")
+	}
+	a.setPesertaCookie(c, token)
+	return apiOK(c, fiber.Map{
+		"exam_no": p.ExamNo,
+		"name":    p.Name,
+	})
+}
+
+// handlePesertaLogout menghapus sesi peserta.
+func (a *App) handlePesertaLogout(c *fiber.Ctx) error {
+	var in struct {
+		Code string `json:"code"`
+	}
+	_ = c.BodyParser(&in)
+	token := c.Cookies(pesertaCookie)
+	if code, _ := a.settings.Get(c.UserContext(), "security.logout_code"); code != "" && token != "" {
+		if strings.TrimSpace(in.Code) != code {
+			return apiErr(c, fiber.StatusForbidden, "LOGOUT_CODE", "Kode logout salah")
+		}
+	}
+	if token != "" {
+		_ = a.examStore.DeleteSession(c.UserContext(), token)
+	}
+	c.Cookie(&fiber.Cookie{Name: pesertaCookie, Value: "", MaxAge: -1, Path: "/"})
+	return apiOK(c, nil)
+}
+
+// handlePesertaSchedules mengembalikan jadwal peserta hari ini.
+func (a *App) handlePesertaSchedules(c *fiber.Ctx) error {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	studentID, err := uuid.Parse(sess.StudentID)
+	if err != nil {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid")
+	}
+	rows, err := a.exams.ListTodaySchedules(c.UserContext(), studentID)
+	if err != nil {
+		a.log.Error("daftar jadwal peserta gagal", "err", err)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jadwal")
+	}
+	items := make([]fiber.Map, 0, len(rows))
+	for _, r := range rows {
+		item := fiber.Map{
+			"id":             r.ID.String(),
+			"name":           r.Name,
+			"event_name":     r.EventName,
+			"session_name":   r.SessionName,
+			"room_name":      r.RoomName,
+			"duration_min":   r.DurationMin,
+			"min_submit_min": r.MinSubmitMin,
+			"use_token":      r.UseToken,
+			"is_active":      r.IsActive,
+			"show_result":    r.ShowResult,
+			"part_count":     r.PartCount,
+			"opens_at":       r.OpensAt,
+			"closes_at":      r.ClosesAt,
+			"status":         "not_started",
+		}
+		if r.Attempt != nil {
+			item["status"] = string(r.Attempt.Status)
+			item["attempt_id"] = r.Attempt.ID.String()
+		}
+		items = append(items, item)
+	}
+	return apiOK(c, fiber.Map{"schedules": items, "server_time": time.Now()})
+}
+
+// handlePesertaValidateToken memvalidasi token jadwal.
+func (a *App) handlePesertaValidateToken(c *fiber.Ctx) error {
+	if _, ok := a.pesertaFromCookie(c); !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	var in struct {
+		ScheduleID string `json:"schedule_id"`
+		Token      string `json:"token"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Permintaan tidak valid")
+	}
+	scheduleID, err := uuid.Parse(in.ScheduleID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Jadwal tidak valid")
+	}
+	if err := a.exams.ValidateToken(c.UserContext(), scheduleID, in.Token); err != nil {
+		switch {
+		case errors.Is(err, service.ErrTokenExpired):
+			return apiErr(c, fiber.StatusForbidden, "TOKEN_EXPIRED", "Token kedaluwarsa")
+		default:
+			return apiErr(c, fiber.StatusForbidden, "TOKEN_INVALID", "Token tidak valid")
+		}
+	}
+	return apiOK(c, nil)
+}
+
+// handlePesertaStart memulai attempt peserta.
+func (a *App) handlePesertaStart(c *fiber.Ctx) error {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	var in struct {
+		ScheduleID string `json:"schedule_id"`
+		Token      string `json:"token"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Permintaan tidak valid")
+	}
+	scheduleID, err := uuid.Parse(in.ScheduleID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Jadwal tidak valid")
+	}
+	studentID, err := uuid.Parse(sess.StudentID)
+	if err != nil {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid")
+	}
+	cfg, err := a.exams.GetScheduleConfig(c.UserContext(), scheduleID)
+	if err != nil {
+		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
+	}
+	if !cfg.IsActive {
+		return apiErr(c, fiber.StatusForbidden, "INACTIVE", "Jadwal tidak aktif")
+	}
+	if err := a.exams.ValidateToken(c.UserContext(), scheduleID, in.Token); err != nil {
+		switch {
+		case errors.Is(err, service.ErrTokenExpired):
+			return apiErr(c, fiber.StatusForbidden, "TOKEN_EXPIRED", "Token kedaluwarsa")
+		default:
+			return apiErr(c, fiber.StatusForbidden, "TOKEN_INVALID", "Token tidak valid")
+		}
+	}
+	att, err := a.exams.EnsureAttempt(c.UserContext(), scheduleID, studentID)
+	if err != nil {
+		a.log.Error("buat attempt gagal", "err", err)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memulai ujian")
+	}
+	if att.Status == attempt.StatusNotStarted {
+		// Peserta baru tidak boleh mulai saat jadwal dijeda; yang sudah
+		// berjalan tetap boleh masuk kembali dan melihat layar jeda.
+		if a.schedulePaused(c, scheduleID.String()) {
+			return apiErr(c, fiber.StatusConflict, "PAUSED", "Ujian sedang dijeda pengawas. Tunggu sebentar.")
+		}
+		now := time.Now()
+		if cfg.OpensAt != nil && now.Before(*cfg.OpensAt) {
+			return apiErr(c, fiber.StatusConflict, "NOT_YET",
+				"Belum waktunya. Ujian dibuka pukul "+cfg.OpensAt.In(time.Local).Format("15:04")+".")
+		}
+		if cfg.ClosesAt != nil && now.After(*cfg.ClosesAt) {
+			return apiErr(c, fiber.StatusConflict, "CLOSED", "Waktu sesi ujian sudah berakhir.")
+		}
+		att, err = a.exams.StartAttempt(c.UserContext(), att.ID,
+			time.Duration(cfg.DurationMin)*time.Minute,
+			time.Duration(cfg.MinSubmitMin)*time.Minute)
+		if err != nil {
+			a.log.Error("mulai attempt gagal", "err", err)
+			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memulai ujian")
+		}
+		if strings.TrimSpace(in.Token) != "" {
+			a.events.CountTokenUse(c.UserContext(), scheduleID, in.Token)
+		}
+	}
+	if err := a.examStore.SaveSession(c.UserContext(), c.Cookies(pesertaCookie), exam.Session{
+		AttemptID:  att.ID.String(),
+		ScheduleID: scheduleID.String(),
+		StudentID:  studentID.String(),
+		ExamNo:     sess.ExamNo,
+		Name:       sess.Name,
+		IssuedAt:   time.Now(),
+	}, 8*time.Hour); err != nil {
+		a.log.Error("simpan sesi peserta gagal", "err", err)
+	}
+	return apiOK(c, fiber.Map{
+		"attempt_id":     att.ID.String(),
+		"status":         string(att.Status),
+		"deadline_at":    att.DeadlineAt,
+		"server_time":    time.Now(),
+		"transition_sec": cfg.TransitionSec,
+		"allow_void":     cfg.AllowVoid,
+	})
+}
+
+// handlePesertaPaket mengembalikan soal per part.
+func (a *App) handlePesertaPaket(c *fiber.Ctx) error {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	scheduleID, err := uuid.Parse(sess.ScheduleID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+	}
+	paket, err := a.exams.GetPaket(c.UserContext(), scheduleID, paketTTL)
+	if err != nil {
+		a.log.Error("ambil paket gagal", "err", err)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat soal")
+	}
+	shuffleOpt, shuffleQ := false, false
+	if cfg, cerr := a.exams.GetScheduleConfig(c.UserContext(), scheduleID); cerr == nil {
+		shuffleOpt, shuffleQ = cfg.ShuffleOpt, cfg.ShuffleQ
+	}
+	parts := make([]fiber.Map, 0, len(paket.Parts))
+	for _, p := range paket.Parts {
+		qs := make([]fiber.Map, 0, len(p.Questions))
+		for _, q := range p.Questions {
+			qs = append(qs, fiber.Map{
+				"id":      q.ID,
+				"type":    q.Type,
+				"payload": sanitizePayload(q.Payload, sess.AttemptID+q.ID, shuffleOpt),
+			})
+		}
+		if shuffleQ {
+			seededShuffle(len(qs), sess.AttemptID+p.BankID, func(i, j int) { qs[i], qs[j] = qs[j], qs[i] })
+		}
+		parts = append(parts, fiber.Map{
+			"index":     p.Index,
+			"bank_id":   p.BankID,
+			"bank_name": p.BankName,
+			"weight":    p.Weight,
+			"questions": qs,
+		})
+	}
+	return apiOK(c, fiber.Map{"parts": parts})
+}
+
+// handlePesertaAnswer menyimpan satu jawaban.
+func (a *App) handlePesertaAnswer(c *fiber.Ctx) error {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	var in struct {
+		QuestionID string          `json:"question_id"`
+		PartIndex  int             `json:"part_index"`
+		Answer     json.RawMessage `json:"answer"`
+		Doubtful   bool            `json:"doubtful"`
+		Version    int64           `json:"version"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Permintaan tidak valid")
+	}
+	attemptID, err := uuid.Parse(sess.AttemptID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+	}
+	questionID, err := uuid.Parse(in.QuestionID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Soal tidak valid")
+	}
+	if err := a.exams.SaveAnswer(c.UserContext(), attemptID, questionID, in.PartIndex, in.Answer, in.Doubtful, in.Version); err != nil {
+		a.log.Error("simpan jawaban gagal", "err", err)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyimpan jawaban")
+	}
+	return apiOK(c, fiber.Map{"version": in.Version})
+}
+
+// handlePesertaAnswers mengembalikan jawaban tersimpan.
+func (a *App) handlePesertaAnswers(c *fiber.Ctx) error {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	attemptID, err := uuid.Parse(sess.AttemptID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+	}
+	rows, err := a.exams.ListAnswers(c.UserContext(), attemptID)
+	if err != nil {
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jawaban")
+	}
+	items := make([]fiber.Map, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, fiber.Map{
+			"question_id": r.QuestionID.String(),
+			"part_index":  r.PartIndex,
+			"answer":      r.Answer,
+			"doubtful":    r.Doubtful,
+			"version":     r.Version,
+		})
+	}
+	return apiOK(c, fiber.Map{"answers": items})
+}
+
+// handlePesertaDoubtful menandai ragu-ragu.
+func (a *App) handlePesertaDoubtful(c *fiber.Ctx) error {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	var in struct {
+		QuestionID string          `json:"question_id"`
+		PartIndex  int             `json:"part_index"`
+		Answer     json.RawMessage `json:"answer"`
+		Doubtful   bool            `json:"doubtful"`
+		Version    int64           `json:"version"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Permintaan tidak valid")
+	}
+	attemptID, err := uuid.Parse(sess.AttemptID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+	}
+	questionID, err := uuid.Parse(in.QuestionID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Soal tidak valid")
+	}
+	if err := a.exams.SaveAnswer(c.UserContext(), attemptID, questionID, in.PartIndex, in.Answer, in.Doubtful, in.Version); err != nil {
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyimpan")
+	}
+	return apiOK(c, fiber.Map{"doubtful": in.Doubtful})
+}
+
+// handlePesertaNextPart memindahkan attempt ke part berikutnya.
+func (a *App) handlePesertaNextPart(c *fiber.Ctx) error {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	attemptID, err := uuid.Parse(sess.AttemptID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+	}
+	scheduleID, _ := uuid.Parse(sess.ScheduleID)
+	cfg, err := a.exams.GetScheduleConfig(c.UserContext(), scheduleID)
+	if err != nil {
+		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
+	}
+	// ?continue=1 menutup layar transisi dan melanjutkan ke part berikutnya.
+	ev := attempt.EventPartDone
+	if c.Query("continue") == "1" {
+		ev = attempt.EventTransition
+		if left := a.transitionLeft(c, sess.AttemptID, cfg.TransitionSec); left > 0 {
+			return apiErr(c, fiber.StatusConflict, "TRANSITION_WAIT",
+				fmt.Sprintf("Tunggu %d detik sebelum melanjutkan.", left))
+		}
+	} else if !cfg.AllowVoid {
+		cur, gerr := a.exams.GetAttempt(c.UserContext(), attemptID)
+		if gerr == nil {
+			if empty, uerr := a.unansweredInPart(c, scheduleID, attemptID, cur.CurrentPart); uerr == nil && empty > 0 {
+				return apiErr(c, fiber.StatusConflict, "VOID_NOT_ALLOWED",
+					fmt.Sprintf("Masih ada %d soal belum dijawab. Semua soal wajib dijawab.", empty))
+			}
+		}
+	}
+	att, err := a.exams.ApplyEvent(c.UserContext(), attemptID, ev, 0)
+	if err != nil {
+		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Tidak dapat pindah part")
+	}
+	if ev == attempt.EventPartDone {
+		a.rdb.Set(c.UserContext(), transitionKey(sess.AttemptID), time.Now().UnixMilli(), 24*time.Hour)
+	}
+	return apiOK(c, fiber.Map{"status": string(att.Status), "current_part": att.CurrentPart})
+}
+
+// handlePesertaBlur mencatat kehilangan fokus.
+func (a *App) handlePesertaBlur(c *fiber.Ctx) error {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	attemptID, err := uuid.Parse(sess.AttemptID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+	}
+	ctx := c.UserContext()
+	att, err := a.exams.ApplyBlur(ctx, attemptID,
+		a.settings.GetBool(ctx, "security.auto_block"), a.settings.GetInt(ctx, "security.max_blur"))
+	if err != nil {
+		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Tidak dapat mencatat blur")
+	}
+	return apiOK(c, fiber.Map{"blur_count": att.BlurCount, "blocked": att.Blocked})
+}
+
+// handlePesertaFinish menyelesaikan ujian.
+func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	attemptID, err := uuid.Parse(sess.AttemptID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+	}
+	scheduleID, err := uuid.Parse(sess.ScheduleID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+	}
+	cfg, err := a.exams.GetScheduleConfig(c.UserContext(), scheduleID)
+	if err != nil {
+		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
+	}
+	// Submit otomatis saat waktu habis tidak terkena aturan wajib jawab.
+	if !cfg.AllowVoid {
+		cur, gerr := a.exams.GetAttempt(c.UserContext(), attemptID)
+		timeUp := gerr == nil && cur.DeadlineAt != nil && cur.PausedAt == nil &&
+			!time.Now().Before(cur.DeadlineAt.Add(-5*time.Second))
+		if gerr == nil && !timeUp {
+			if empty, uerr := a.unansweredInPart(c, scheduleID, attemptID, cur.CurrentPart); uerr == nil && empty > 0 {
+				return apiErr(c, fiber.StatusConflict, "VOID_NOT_ALLOWED",
+					fmt.Sprintf("Masih ada %d soal belum dijawab. Semua soal wajib dijawab.", empty))
+			}
+		}
+	}
+	att, err := a.exams.ApplyEvent(c.UserContext(), attemptID, attempt.EventSubmit,
+		time.Duration(cfg.MinSubmitMin)*time.Minute)
+	if err != nil {
+		if errors.Is(err, attempt.ErrMinSubmit) {
+			return apiErr(c, fiber.StatusConflict, "MIN_TIME", "Waktu minimum pengerjaan belum terpenuhi")
+		}
+		if errors.Is(err, attempt.ErrInvalidTransition) {
+			return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Ujian tidak dapat diselesaikan")
+		}
+		a.log.Error("submit gagal", "err", err, "attempt", attemptID)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyelesaikan ujian")
+	}
+	// Nilai dihitung setelah submit; kegagalan penilaian tidak membatalkan submit.
+	score, needsManual, gerr := a.exams.Grade(c.UserContext(), attemptID)
+	if gerr != nil {
+		a.log.Error("hitung nilai gagal", "err", gerr, "attempt", attemptID)
+	}
+	showScore := cfg.ShowResult && !needsManual
+	var scoreOut *float64
+	if showScore {
+		scoreOut = &score
+	}
+	return apiOK(c, fiber.Map{
+		"status":      string(att.Status),
+		"show_result": showScore,
+		"score":       scoreOut,
+	})
+}
+
+// handlePesertaStatus mengembalikan status attempt.
+func (a *App) handlePesertaStatus(c *fiber.Ctx) error {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	attemptID, err := uuid.Parse(sess.AttemptID)
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+	}
+	att, err := a.exams.GetAttempt(c.UserContext(), attemptID)
+	if err != nil {
+		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Attempt tidak ditemukan")
+	}
+	remaining := int64(0)
+	if att.DeadlineAt != nil {
+		ref := time.Now()
+		if att.PausedAt != nil {
+			ref = *att.PausedAt
+		}
+		remaining = int64(att.DeadlineAt.Sub(ref).Seconds())
+		if remaining < 0 {
+			remaining = 0
+		}
+	}
+	// Nilai hanya ditampilkan bila jadwal mengizinkan (view_result).
+	showResult, allowVoid := false, true
+	transitionLeft := int64(0)
+	if cfg, cerr := a.exams.GetScheduleConfig(c.UserContext(), att.ScheduleID); cerr == nil {
+		showResult, allowVoid = cfg.ShowResult, cfg.AllowVoid
+		if att.Status == attempt.StatusTransition {
+			transitionLeft = a.transitionLeft(c, sess.AttemptID, cfg.TransitionSec)
+		}
+	}
+	var scoreOut *float64
+	if showResult && att.Score != nil {
+		scoreOut = att.Score
+	}
+	var broadcast json.RawMessage
+	if b, berr := a.rdb.Get(c.UserContext(), broadcastKey(att.ScheduleID.String())).Bytes(); berr == nil {
+		broadcast = b
+	}
+	return apiOK(c, fiber.Map{
+		"broadcast":       broadcast,
+		"attempt_id":      sess.AttemptID,
+		"status":          string(att.Status),
+		"current_part":    att.CurrentPart,
+		"blur_count":      att.BlurCount,
+		"blocked":         att.Blocked,
+		"remaining_sec":   remaining,
+		"server_time":     time.Now(),
+		"deadline_at":     att.DeadlineAt,
+		"submitted_at":    att.SubmittedAt,
+		"show_result":     showResult,
+		"score":           scoreOut,
+		"finish_text":     a.cfg.Exam.FinishText,
+		"allow_void":      allowVoid,
+		"transition_left": transitionLeft,
+	})
+}
+
+// browserAllowed mencocokkan User-Agent dengan daftar browser yang diizinkan.
+// Daftar kosong berarti semua browser boleh.
+func (a *App) browserAllowed(c *fiber.Ctx) bool {
+	raw, _ := a.settings.Get(c.UserContext(), "security.browser_agents")
+	var list []string
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		return true
+	}
+	ua := strings.ToLower(c.Get(fiber.HeaderUserAgent))
+	allowed := false
+	for _, s := range list {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s == "" {
+			continue
+		}
+		allowed = true
+		if strings.Contains(ua, s) {
+			return true
+		}
+	}
+	return !allowed
+}

@@ -1,0 +1,77 @@
+// Command worker menjalankan job latar Nalar CBT (flush jawaban, auto-submit).
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+
+	"nalar/internal/config"
+	"nalar/internal/db"
+	"nalar/internal/exam"
+	"nalar/internal/logx"
+	"nalar/internal/service"
+	"nalar/internal/worker"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	log := logx.New(cfg.LogLevel)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := db.NewPool(ctx, db.PoolConfig{
+		URL:            cfg.Postgres.URL,
+		MaxConns:       cfg.Postgres.MaxConns,
+		MinConns:       cfg.Postgres.MinConns,
+		ConnectTimeout: 5 * time.Second,
+	})
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     cfg.Redis.Addr,
+		Password: cfg.Redis.Password,
+		DB:       cfg.Redis.DB,
+	})
+	defer func() { _ = rdb.Close() }()
+	if err := rdb.Ping(ctx).Err(); err != nil {
+		return fmt.Errorf("ping redis: %w", err)
+	}
+
+	store := exam.NewStore(rdb)
+	exams := service.NewExamService(pool, store)
+
+	host, _ := os.Hostname()
+	consumer := fmt.Sprintf("%s-%d", host, os.Getpid())
+
+	log.Info("nalar worker mulai", "consumer", consumer)
+
+	autosave := worker.NewAutosave(log, store, exams, consumer)
+	autoSubmit := worker.NewAutoSubmit(log, exams)
+
+	go autosave.Run(ctx)
+	go autoSubmit.Run(ctx)
+
+	<-ctx.Done()
+	log.Info("nalar worker berhenti")
+	return nil
+}

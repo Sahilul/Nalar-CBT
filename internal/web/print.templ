@@ -1,0 +1,252 @@
+package web
+
+import (
+	"nalar/internal/domain/question"
+)
+
+// PrintOption adalah opsi pada naskah cetak.
+type PrintOption struct {
+	Key  string
+	Text string
+}
+
+// PrintPair adalah pasangan pada naskah cetak.
+type PrintPair struct {
+	Left  string
+	Right string
+}
+
+// PrintStatement adalah pernyataan pada naskah cetak.
+type PrintStatement struct {
+	Text string
+}
+
+// PrintQuestion adalah satu soal pada naskah cetak.
+type PrintQuestion struct {
+	Number     int
+	TypeName   string
+	Text       string
+	MediaID    string
+	AudioID    string
+	ImageID    string
+	ClozeText  string
+	Options    []PrintOption
+	Pairs      []PrintPair
+	Statements []PrintStatement
+	Items      []string
+	Columns    []string
+	Rows       []question.MatrixRow
+	Categories []question.Category
+	BlankCount int
+	LabelCount int
+}
+
+// PrintBank adalah data naskah cetak satu bank soal.
+type PrintBank struct {
+	BankID      string
+	Code        string
+	Name        string
+	SubjectName string
+	AuthorName  string
+	Description string
+	SchoolName  string
+	SchoolCity  string
+	SchoolAddr  string
+	SchoolLogo  string
+	SchoolKop   string
+	Questions   []PrintQuestion
+	WithKey     bool
+	KeyLines    []string
+}
+
+// PrintPage adalah halaman naskah siap cetak (tanpa layout admin).
+templ PrintPage(p PrintBank) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ "Naskah " + p.Name }</title>
+			<style>
+				@page { size: A4; margin: 18mm 16mm; }
+				body { font-family: "Times New Roman", Times, serif; font-size: 12pt; color: #111; margin: 0; }
+				.sheet { max-width: 180mm; margin: 0 auto; padding: 8mm 0; }
+				h1 { font-size: 14pt; text-align: center; margin: 0 0 2mm; }
+				.meta { text-align: center; font-size: 10pt; color: #444; margin-bottom: 6mm; }
+				.rule { border-top: 1px solid #111; margin: 4mm 0; }
+				.q { margin-bottom: 5mm; page-break-inside: avoid; }
+				.q-head { font-weight: bold; margin-bottom: 1mm; }
+				.q-text p { margin: 0 0 1mm; }
+				ol.opts { list-style: none; padding-left: 6mm; margin: 1mm 0 0; }
+				ol.opts li { margin-bottom: 0.5mm; }
+				table.grid { border-collapse: collapse; width: 100%; font-size: 10pt; margin-top: 1mm; }
+				table.grid th, table.grid td { border: 1px solid #666; padding: 1mm 2mm; text-align: left; }
+				img.media { max-width: 90mm; max-height: 60mm; display: block; margin: 1mm 0; }
+				.audio-note { font-size: 10pt; font-style: italic; color: #444; }
+				.key { margin-top: 8mm; page-break-before: always; }
+				.key h2 { font-size: 12pt; margin: 0 0 3mm; }
+				.key ol { padding-left: 6mm; }
+				.key li { margin-bottom: 1mm; }
+				.toolbar { position: fixed; top: 8px; right: 8px; display: flex; gap: 8px; }
+				.toolbar a, .toolbar button { font-family: system-ui, sans-serif; font-size: 12px; padding: 6px 12px; border-radius: 4px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; text-decoration: none; color: #0f172a; }
+				.kop { display: flex; align-items: center; gap: 4mm; }
+				.kop-logo { max-height: 20mm; max-width: 20mm; }
+				.kop-text { flex: 1; text-align: center; }
+				.kop-name { font-size: 14pt; font-weight: bold; white-space: pre-line; }
+				.kop-sub { font-size: 10pt; color: #333; }
+				.kop-rule { border-top: 2px solid #111; margin: 2mm 0 4mm; }
+				@media print { .toolbar { display: none; } }
+			</style>
+		</head>
+		<body>
+			<div class="toolbar">
+				<button type="button" onclick="window.print()">Cetak</button>
+				<a href={ templ.SafeURL("/adm/banksoal/" + p.BankID + "/soal") }>Kembali</a>
+			</div>
+			<div class="sheet">
+				if p.SchoolName != "" || p.SchoolKop != "" {
+					<div class="kop">
+						if p.SchoolLogo != "" {
+							<img class="kop-logo" src={ templ.SafeURL(p.SchoolLogo) } alt=""/>
+						}
+						<div class="kop-text">
+							if p.SchoolKop != "" {
+								<div class="kop-name">{ p.SchoolKop }</div>
+							} else {
+								<div class="kop-name">{ p.SchoolName }</div>
+							}
+							if p.SchoolAddr != "" {
+								<div class="kop-sub">{ p.SchoolAddr }</div>
+							}
+							if p.SchoolCity != "" {
+								<div class="kop-sub">{ p.SchoolCity }</div>
+							}
+						</div>
+					</div>
+					<div class="kop-rule"></div>
+				}
+				<h1>{ p.Name }</h1>
+				<div class="meta">
+					<span>{ p.SubjectName }</span>
+					if p.Code != "" {
+						<span> | Kode: { p.Code }</span>
+					}
+					if p.AuthorName != "" {
+						<span> | Penyusun: { p.AuthorName }</span>
+					}
+				</div>
+				if p.Description != "" {
+					<div class="meta">{ p.Description }</div>
+				}
+				<div class="rule"></div>
+				for _, q := range p.Questions {
+					<div class="q">
+						<div class="q-head">{ fmtInt(q.Number) }. { q.TypeName }</div>
+						if q.Text != "" {
+							<div class="q-text">@templ.Raw(q.Text)</div>
+						}
+						if q.MediaID != "" {
+							<img class="media" src={ templ.SafeURL("/adm/media/" + q.MediaID + "/file") } alt="Media soal"/>
+						}
+						if q.ImageID != "" {
+							<img class="media" src={ templ.SafeURL("/adm/media/" + q.ImageID + "/file") } alt="Gambar soal"/>
+						}
+						if q.AudioID != "" {
+							<div class="audio-note">[Audio: { q.AudioID }]</div>
+						}
+						if q.ClozeText != "" {
+							<div class="q-text">{ q.ClozeText }</div>
+						}
+						if len(q.Options) > 0 {
+							<ol class="opts">
+								for _, o := range q.Options {
+									<li>{ o.Key }. @templ.Raw(o.Text)</li>
+								}
+							</ol>
+						}
+						if len(q.Pairs) > 0 {
+							<table class="grid">
+								<thead>
+									<tr><th>Kiri</th><th>Kanan</th></tr>
+								</thead>
+								<tbody>
+									for _, pr := range q.Pairs {
+										<tr><td>@templ.Raw(pr.Left)</td><td>@templ.Raw(pr.Right)</td></tr>
+									}
+								</tbody>
+							</table>
+						}
+						if len(q.Statements) > 0 {
+							<table class="grid">
+								<thead>
+									<tr><th>Pernyataan</th><th>Benar</th><th>Salah</th></tr>
+								</thead>
+								<tbody>
+									for _, st := range q.Statements {
+										<tr><td>@templ.Raw(st.Text)</td><td></td><td></td></tr>
+									}
+								</tbody>
+							</table>
+						}
+						if len(q.Items) > 0 {
+							<ol class="opts">
+								for _, it := range q.Items {
+									<li>@templ.Raw(it)</li>
+								}
+							</ol>
+						}
+						if len(q.Columns) > 0 {
+							<table class="grid">
+								<thead>
+									<tr>
+										<th></th>
+										for _, col := range q.Columns {
+											<th>@templ.Raw(col)</th>
+										}
+									</tr>
+								</thead>
+								<tbody>
+									for _, r := range q.Rows {
+										<tr>
+											<td>@templ.Raw(r.Label)</td>
+											for _, c := range r.Cells {
+												<td>{ c }</td>
+											}
+										</tr>
+									}
+								</tbody>
+							</table>
+						}
+						if len(q.Categories) > 0 {
+							<div class="q-text">
+								<span>Kategori: </span>
+								for i, c := range q.Categories {
+									if i > 0 {
+										<span>, </span>
+									}
+									<span>@templ.Raw(c.Name)</span>
+								}
+							</div>
+						}
+						if q.BlankCount > 0 {
+							<div class="q-text">Jumlah rumpang: { fmtInt(q.BlankCount) }</div>
+						}
+						if q.LabelCount > 0 {
+							<div class="q-text">Jumlah label: { fmtInt(q.LabelCount) }</div>
+						}
+					</div>
+				}
+				if p.WithKey && len(p.KeyLines) > 0 {
+					<div class="key">
+						<h2>Kunci Jawaban</h2>
+						<ol>
+							for _, line := range p.KeyLines {
+								<li>{ line }</li>
+							}
+						</ol>
+					</div>
+				}
+			</div>
+		</body>
+	</html>
+}

@@ -1,0 +1,6 @@
+package web
+
+// csrfField merender input hidden CSRF.
+templ csrfField(token string) {
+	<input type="hidden" name="_csrf" value={ token }/>
+}

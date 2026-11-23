@@ -1,0 +1,728 @@
+@import "tailwindcss";
+
+@source "../../internal/web/**/*.templ";
+@source "../../internal/web/**/*.go";
+@source "../../internal/web/static/*.js";
+
+/* Plus Jakarta Sans (SIL OFL 1.1, lihat static/vendor/fonts/OFL.txt), di-host lokal
+   agar tetap tampil di jaringan sekolah tanpa internet. */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("/static/vendor/fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2");
+}
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #1d4ed8;
+  --color-brand-700: #1e40af;
+  --color-brand-900: #1e3a8a;
+  --color-page: #eef2f7;
+}
+
+/* Header admin: gradasi navy + dua lingkaran dekoratif (CSS murni, tanpa gambar) */
+.adm-hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+}
+
+.adm-hero::before,
+.adm-hero::after {
+  content: "";
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+
+.adm-hero::before {
+  width: 320px;
+  height: 320px;
+  top: -140px;
+  right: -60px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.adm-hero::after {
+  width: 240px;
+  height: 240px;
+  top: 40px;
+  right: 220px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.adm-hero > * {
+  position: relative;
+}
+
+/* Komponen design system (Desain UI/). Di layer components agar utilitas
+   tata letak (w-full, mt-3, sm:col-span-2) tetap bisa menimpa. */
+@layer components {
+  .page-title {
+    font-size: 1.625rem;
+    line-height: 1.25;
+    font-weight: 800;
+    color: var(--color-slate-900);
+    letter-spacing: -0.01em;
+  }
+
+  .card {
+    border-radius: 20px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 1.125rem;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .btn-sm {
+    min-height: 2.25rem;
+    padding: 0 0.875rem;
+    border-radius: 10px;
+    font-size: 0.8125rem;
+  }
+  .btn-primary {
+    background: var(--color-brand-600);
+    color: #fff;
+  }
+  .btn-primary:hover {
+    background: var(--color-brand-700);
+  }
+  .btn-secondary {
+    background: #fff;
+    border-color: var(--color-slate-300);
+    color: var(--color-slate-900);
+  }
+  .btn-secondary:hover {
+    background: var(--color-slate-50);
+    border-color: var(--color-slate-400);
+  }
+  .btn-danger {
+    background: #dc2626;
+    color: #fff;
+  }
+  .btn-danger:hover {
+    background: #b91c1c;
+  }
+  .btn-danger-soft {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #b91c1c;
+  }
+  .btn-danger-soft:hover {
+    background: #fee2e2;
+  }
+  .btn-success {
+    background: #16a34a;
+    color: #fff;
+  }
+  .btn-success:hover {
+    background: #15803d;
+  }
+  .btn-link {
+    font-weight: 700;
+    color: var(--color-brand-600);
+  }
+  .btn-link:hover {
+    text-decoration: underline;
+  }
+
+  .field {
+    display: block;
+    min-height: 2.875rem;
+    padding: 0.625rem 0.875rem;
+    border-radius: 12px;
+    border: 1px solid var(--color-slate-300);
+    background: #f8fafc;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    color: var(--color-slate-900);
+    transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+  }
+  textarea.field {
+    min-height: 6rem;
+  }
+  .field::placeholder {
+    color: var(--color-slate-400);
+    font-weight: 400;
+  }
+  .field:focus {
+    outline: none;
+    background: #fff;
+    border-color: var(--color-brand-500);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+  }
+  .field:disabled,
+  .field[readonly] {
+    background: var(--color-slate-100);
+    color: var(--color-slate-500);
+  }
+  .field-sm {
+    min-height: 2.25rem;
+    padding: 0.375rem 0.625rem;
+    border-radius: 10px;
+    font-size: 0.875rem;
+  }
+  .label {
+    display: block;
+    margin-bottom: 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-slate-700);
+  }
+
+  .chk {
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: 5px;
+    accent-color: var(--color-brand-600);
+  }
+
+  .alert {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.875rem 1.25rem;
+    border-radius: 14px;
+    border: 1px solid;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .alert-ok {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+    color: #166534;
+  }
+  .alert-err {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #991b1b;
+  }
+  .alert-warn {
+    background: #fffbeb;
+    border-color: #fde68a;
+    color: #92400e;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.2;
+    background: var(--color-slate-100);
+    color: var(--color-slate-700);
+  }
+  .badge-ok {
+    background: #dcfce7;
+    color: #166534;
+  }
+  .badge-off {
+    background: #e2e8f0;
+    color: #334155;
+  }
+  .badge-warn {
+    background: #fef3c7;
+    color: #92400e;
+  }
+  .badge-err {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+  .badge-info {
+    background: #dbeafe;
+    color: #1e40af;
+  }
+
+  .pg {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.5rem;
+    height: 2.5rem;
+    padding: 0 0.75rem;
+    border-radius: 10px;
+    border: 1px solid var(--color-slate-300);
+    background: #fff;
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--color-slate-900);
+  }
+  .pg:hover {
+    background: var(--color-slate-50);
+  }
+  .pg-on {
+    background: var(--color-brand-600);
+    border-color: var(--color-brand-600);
+    color: #fff;
+  }
+}
+
+/* Tabel di area admin: di luar layer supaya menimpa padding utilitas lama
+   (px-3 py-2) tanpa harus menyentuh setiap sel. */
+.adm-main table {
+  font-size: 0.875rem;
+}
+.adm-main table thead th {
+  padding: 0.75rem 1.25rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+  color: #475569;
+  background: #f8fafc;
+}
+.adm-main table tbody td {
+  padding: 0.75rem 1.25rem;
+}
+.adm-main table tbody tr {
+  border-color: #eef2f7;
+}
+.adm-main table tbody tr:hover {
+  background: #f8fafc;
+}
+.adm-main table tbody tr:has(input[type="checkbox"]:checked) {
+  background: #eff6ff;
+}
+
+/* Editor rich text (internal/web/editor.templ + static/editor.js) */
+.rte {
+  border: 1px solid var(--color-slate-300, #cbd5e1);
+  border-radius: 0.5rem;
+  background: #fff;
+  overflow: hidden;
+}
+
+.rte-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.375rem;
+  border-bottom: 1px solid var(--color-slate-200, #e2e8f0);
+  background: var(--color-slate-50, #f8fafc);
+}
+
+.rte-btn {
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
+  line-height: 1;
+  color: #334155;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.rte-btn:hover {
+  background: #e2e8f0;
+}
+
+.rte-btn-active {
+  background: #d9ebff;
+  border-color: #2f6fed;
+  color: #1a46a0;
+}
+
+.rte-sep {
+  width: 1px;
+  height: 1.25rem;
+  margin: 0 0.25rem;
+  background: #cbd5e1;
+}
+
+.rte-editor {
+  min-height: 10rem;
+  padding: 0.75rem;
+  outline: none;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.rte-editor:empty::before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+}
+
+.rte-editor h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0.5rem 0;
+}
+
+.rte-editor h3 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  margin: 0.5rem 0;
+}
+
+.rte-editor ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+}
+
+.rte-editor ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+
+.rte-editor img {
+  max-width: 100%;
+  height: auto;
+}
+
+.rte-preview {
+  min-height: 10rem;
+  padding: 0.75rem;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.rte-preview img,
+.rte-view img {
+  max-width: 100%;
+  height: auto;
+}
+
+.rte-view h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0.5rem 0;
+}
+
+.rte-view h3 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  margin: 0.5rem 0;
+}
+
+.rte-view ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+}
+
+.rte-view ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+
+
+/* Pilihan berisi HTML/gambar di halaman ujian (static/exam.js richSelect) */
+.rs .dd-opt {
+  white-space: normal;
+}
+.rs .dd-btn {
+  height: auto;
+  min-height: 2.75rem;
+}
+.rs .dd-pop {
+  max-width: none;
+}
+.rs .dd-list {
+  max-height: 20rem;
+}
+.rs .rte-view img {
+  max-height: 6rem;
+  width: auto;
+}
+
+/* Dropdown kustom (static/ui.js) pengganti select bawaan browser */
+.dd {
+  position: relative;
+  display: inline-block;
+  min-width: 10rem;
+  vertical-align: middle;
+}
+.dd.w-full,
+.dd.block {
+  display: block;
+}
+.dd-native {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  opacity: 0;
+  pointer-events: none;
+}
+.dd-btn {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  cursor: pointer;
+}
+.dd-btn:disabled {
+  cursor: not-allowed;
+}
+.dd-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dd-ph {
+  color: var(--color-slate-400);
+  font-weight: 400;
+}
+.dd-chev {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+  color: var(--color-slate-500);
+  transition: transform 0.15s;
+}
+.dd-open .dd-chev {
+  transform: rotate(180deg);
+}
+.dd-open .dd-btn {
+  background: #fff;
+  border-color: var(--color-brand-500);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+}
+.dd-pop {
+  display: none;
+  position: absolute;
+  z-index: 60;
+  left: 0;
+  top: calc(100% + 6px);
+  min-width: 100%;
+  max-width: min(28rem, 90vw);
+  padding: 0.375rem;
+  border-radius: 14px;
+  border: 1px solid var(--color-slate-200);
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+}
+.dd-up .dd-pop {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+.dd-open .dd-pop {
+  display: block;
+}
+.dd-search {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.375rem;
+  padding: 0.4375rem 0.625rem;
+  border-radius: 10px;
+  border: 1px solid var(--color-slate-200);
+  background: #f8fafc;
+  font-size: 0.875rem;
+  outline: none;
+}
+.dd-search:focus {
+  border-color: var(--color-brand-500);
+  background: #fff;
+}
+.dd-list {
+  max-height: 15rem;
+  overflow-y: auto;
+}
+.dd-group {
+  padding: 0.5rem 0.625rem 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-slate-400);
+}
+.dd-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 9px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--color-slate-700);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dd-opt.dd-active {
+  background: var(--color-brand-50);
+  color: var(--color-brand-700);
+}
+.dd-opt.dd-sel {
+  font-weight: 700;
+  color: var(--color-brand-700);
+}
+.dd-check {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  visibility: hidden;
+}
+.dd-sel .dd-check {
+  visibility: visible;
+}
+.dd-dis {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.dd-hide {
+  display: none;
+}
+
+/* Modal halaman operasional */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4rem 1rem 1rem;
+  background: rgb(15 23 42 / 0.45);
+  backdrop-filter: blur(2px);
+}
+.modal.hidden { display: none; }
+.modal-card {
+  width: 100%;
+  max-width: 48rem;
+  overflow: hidden;
+}
+
+.rte-compact .rte-toolbar {
+  padding: 0.25rem;
+}
+
+.rte-compact .rte-btn {
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.375rem;
+}
+
+.rte-compact .rte-editor,
+.rte-compact .rte-preview {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.625rem;
+}
+
+.rte-compact .rte-editor img,
+.rte-compact .rte-preview img {
+  max-height: 12rem;
+}
+
+.media-field-preview {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  min-width: 6rem;
+}
+
+.media-field-preview img {
+  max-height: 5rem;
+  max-width: 10rem;
+  border-radius: 0.375rem;
+  border: 1px solid #e2e8f0;
+}
+
+.media-field-preview audio {
+  height: 2.25rem;
+  max-width: 18rem;
+}
+
+.media-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: 0.5rem;
+}
+
+.media-pick-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.375rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  background: #fff;
+  text-align: left;
+  font-size: 0.6875rem;
+  color: #475569;
+  cursor: pointer;
+}
+
+.media-pick-item:hover {
+  border-color: #2f6fed;
+  background: #f0f6ff;
+}
+
+.media-pick-item img {
+  width: 100%;
+  height: 4.5rem;
+  object-fit: cover;
+  border-radius: 0.25rem;
+  background: #f1f5f9;
+}
+
+.media-pick-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rte-tab {
+  padding: 0.5rem 0.75rem;
+  margin-bottom: -1px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #64748b;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.rte-tab-active {
+  color: #1a46a0;
+  border-bottom-color: #2f6fed;
+}
+
+.media-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 9rem;
+  padding: 1rem;
+  border: 2px dashed #cbd5e1;
+  border-radius: 0.75rem;
+  background: #f8fafc;
+  text-align: center;
+  cursor: pointer;
+}
+
+.media-drop:hover,
+.media-drop-over {
+  border-color: #2f6fed;
+  background: #f0f6ff;
+}

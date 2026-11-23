@@ -1,0 +1,39 @@
+# Toolbox development Nalar CBT.
+# Berisi Go + semua tool yang dipakai `make` (air, sqlc, templ, goose, golangci-lint, tailwind).
+# Versi dikunci di sini — jangan pakai @latest saat build.
+FROM golang:1.23-bookworm
+
+ARG AIR_VERSION=v1.61.7
+ARG SQLC_VERSION=v1.30.0
+ARG TEMPL_VERSION=v0.3.977
+ARG GOOSE_VERSION=v3.26.0
+ARG GOLANGCI_VERSION=v1.64.8
+ARG TAILWIND_VERSION=v4.3.5
+
+ENV CGO_ENABLED=0 \
+    GOFLAGS=-mod=mod
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates curl git make postgresql-client jq unzip \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN go install github.com/air-verse/air@${AIR_VERSION} \
+ && go install github.com/sqlc-dev/sqlc/cmd/sqlc@${SQLC_VERSION} \
+ && go install github.com/a-h/templ/cmd/templ@${TEMPL_VERSION} \
+ && go install github.com/pressly/goose/v3/cmd/goose@${GOOSE_VERSION} \
+ && go install github.com/golangci/golangci-lint/cmd/golangci-lint@${GOLANGCI_VERSION}
+
+# Tailwind standalone CLI (tanpa Node). Pilih arsitektur sesuai TARGETARCH.
+ARG TARGETARCH
+RUN case "${TARGETARCH:-amd64}" in \
+      arm64) TW_ARCH=arm64 ;; \
+      *)     TW_ARCH=x64 ;; \
+    esac \
+ && curl -fsSL -o /usr/local/bin/tailwindcss \
+      "https://github.com/tailwindlabs/tailwindcss/releases/download/${TAILWIND_VERSION}/tailwindcss-linux-${TW_ARCH}" \
+ && chmod +x /usr/local/bin/tailwindcss
+
+WORKDIR /src
+
+CMD ["sleep", "infinity"]

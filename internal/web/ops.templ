@@ -1,0 +1,605 @@
+package web
+
+import (
+	"strconv"
+	"strings"
+)
+
+// TokenRow adalah satu jadwal di halaman Token.
+type TokenRow struct {
+	ID        string
+	Name      string
+	Event     string
+	Session   string
+	Room      string
+	Token     string
+	ExpiresAt string
+	Expired   bool
+	Active    bool
+}
+
+// TokenLogRow adalah satu riwayat token.
+type TokenLogRow struct {
+	Schedule  string
+	Token     string
+	CreatedBy string
+	CreatedAt string
+	ExpiresAt string
+	Status    string
+	UsedCount int32
+}
+
+// TokenPageData adalah data halaman Token.
+type TokenPageData struct {
+	Rows    []TokenRow
+	Logs    []TokenLogRow
+	TTLText string
+}
+
+// TokenPage menampilkan token semua jadwal dan tombol buat token.
+templ TokenPage(sess SessionView, groups []NavGroup, can CanFunc, d TokenPageData, flash, errMsg, csrf string) {
+	@AdminLayout("Token", sess, groups, can, tokenBody(d, can, flash, errMsg, csrf))
+}
+
+templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
+	<div class="space-y-4">
+		<div class="flex flex-wrap items-end justify-between gap-3">
+			<div>
+				<h1 class="page-title">Token Ujian</h1>
+				<p class="mt-1 text-sm text-slate-500">Token berlaku { d.TTLText } sejak dibuat (atur di Setting &gt; Keamanan). Bagikan ke peserta di ruang ujian.</p>
+			</div>
+		</div>
+		if flash != "" {
+			<div class="alert alert-ok">{ flash }</div>
+		}
+		if errMsg != "" {
+			<div class="alert alert-err">{ errMsg }</div>
+		}
+		<div class="card overflow-x-auto">
+			<table class="w-full text-sm">
+				<thead>
+					<tr>
+						<th class="text-left">Jadwal</th>
+						<th class="text-left">Kegiatan</th>
+						<th class="text-left">Sesi / Ruang</th>
+						<th class="text-left">Token</th>
+						<th class="text-left">Berlaku sampai</th>
+						<th class="text-right">Aksi</th>
+					</tr>
+				</thead>
+				<tbody>
+					if len(d.Rows) == 0 {
+						<tr><td colspan="6" class="py-8 text-center text-slate-500">Belum ada jadwal.</td></tr>
+					}
+					for _, r := range d.Rows {
+						<tr>
+							<td class="font-semibold">
+								{ r.Name }
+								if !r.Active {
+									<span class="badge badge-off ml-1">Nonaktif</span>
+								}
+							</td>
+							<td>{ r.Event }</td>
+							<td>{ dashJoin(r.Session, r.Room) }</td>
+							<td>
+								if r.Token == "" {
+									<span class="text-slate-400">-</span>
+								} else if r.Expired {
+									<span class="font-mono text-base font-bold tracking-widest text-slate-400 line-through">{ r.Token }</span>
+								} else {
+									<span class="font-mono text-lg font-extrabold tracking-widest text-brand-700" data-token>{ r.Token }</span>
+								}
+							</td>
+							<td>
+								if r.Token == "" {
+									<span class="text-slate-400">-</span>
+								} else if r.Expired {
+									<span class="badge badge-err">Kedaluwarsa</span>
+								} else {
+									<span class="badge badge-ok">{ r.ExpiresAt }</span>
+								}
+							</td>
+							<td class="text-right">
+								if can("token.create") {
+									<form method="post" action={ templ.SafeURL("/adm/jadwal/" + r.ID + "/token?back=token") } class="inline">
+										@csrfField(csrf)
+										<button type="submit" class="btn btn-primary btn-sm">
+											if r.Token == "" {
+												Buat token
+											} else {
+												Buat ulang
+											}
+										</button>
+									</form>
+								}
+								if can("token.delete") && r.Token != "" && !r.Expired {
+									<form method="post" action={ templ.SafeURL("/adm/jadwal/" + r.ID + "/token/revoke?back=token") } class="inline" data-confirm="Cabut token jadwal ini? Peserta yang belum mulai tidak bisa masuk sampai token baru dibuat.">
+										@csrfField(csrf)
+										<button type="submit" class="btn btn-danger-soft btn-sm">Cabut</button>
+									</form>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<div class="card overflow-x-auto">
+			<h2 class="px-4 pt-4 text-base font-semibold text-slate-800">Riwayat token</h2>
+			<table class="mt-2 w-full text-sm">
+				<thead>
+					<tr>
+						<th class="text-left">Waktu</th>
+						<th class="text-left">Jadwal</th>
+						<th class="text-left">Token</th>
+						<th class="text-left">Dibuat oleh</th>
+						<th class="text-left">Berlaku sampai</th>
+						<th class="text-left">Status</th>
+						<th class="text-right">Dipakai</th>
+					</tr>
+				</thead>
+				<tbody>
+					if len(d.Logs) == 0 {
+						<tr><td colspan="7" class="py-6 text-center text-slate-500">Belum ada riwayat.</td></tr>
+					}
+					for _, l := range d.Logs {
+						<tr>
+							<td>{ l.CreatedAt }</td>
+							<td>{ l.Schedule }</td>
+							<td class="font-mono font-bold tracking-widest">{ l.Token }</td>
+							<td>{ l.CreatedBy }</td>
+							<td>{ l.ExpiresAt }</td>
+							<td>
+								switch l.Status {
+									case "aktif":
+										<span class="badge badge-ok">Aktif</span>
+									case "dicabut":
+										<span class="badge badge-err">Dicabut</span>
+									default:
+										<span class="badge badge-off">Kedaluwarsa</span>
+								}
+							</td>
+							<td class="text-right">{ strconv.Itoa(int(l.UsedCount)) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
+}
+
+func dashJoin(a, b string) string {
+	switch {
+	case a == "" && b == "":
+		return "-"
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + " / " + b
+}
+
+// OpsPage adalah kerangka halaman operasional yang isinya diisi static/pages.js.
+type OpsPage struct {
+	Kind      string
+	Title     string
+	Subtitle  string
+	Schedules []SelectOption
+	Events    []SelectOption
+	Majors    []SelectOption
+	Groups    []SelectOption
+	Rooms     []SelectOption
+	CSRF      string
+	Perms     map[string]bool
+}
+
+func (p OpsPage) can(perm string) bool { return p.Perms[perm] }
+
+func (p OpsPage) permList() string {
+	out := ""
+	for k, v := range p.Perms {
+		if v {
+			if out != "" {
+				out += ","
+			}
+			out += k
+		}
+	}
+	return out
+}
+
+// OpsAdminPage merender halaman operasional (monitor, hasil, koreksi, dst).
+templ OpsAdminPage(sess SessionView, groups []NavGroup, can CanFunc, p OpsPage) {
+	@AdminLayout(p.Title, sess, groups, can, opsBody(p))
+}
+
+templ schedulePicker(p OpsPage) {
+	<div class="min-w-64">
+		<label class="label" for="ops-schedule">Jadwal</label>
+		<select id="ops-schedule" class="field w-full" data-role="schedule">
+			<option value="">Pilih jadwal...</option>
+			for _, o := range p.Schedules {
+				<option value={ o.Value }>{ o.Label }</option>
+			}
+		</select>
+	</div>
+}
+
+// studentFilters merender filter peserta (jurusan, grup, ruang) yang dibaca pages.js via data-sf.
+templ studentFilters(p OpsPage) {
+	@sfSelect("major_id", "Jurusan", p.Majors)
+	@sfSelect("group_id", "Grup", p.Groups)
+	if len(p.Rooms) > 0 {
+		@sfSelect("room_id", "Ruang", p.Rooms)
+	}
+}
+
+templ sfSelect(name, label string, opts []SelectOption) {
+	<div class="min-w-40">
+		<label class="label" for={ "sf-" + name }>{ label }</label>
+		<select id={ "sf-" + name } class="field w-full" data-sf={ name }>
+			<option value="">Semua { strings.ToLower(label) }</option>
+			for _, o := range opts {
+				<option value={ o.Value }>{ o.Label }</option>
+			}
+		</select>
+	</div>
+}
+
+templ opsBody(p OpsPage) {
+	<div class="space-y-4" data-page={ p.Kind } data-csrf={ p.CSRF } data-perms={ p.permList() }>
+		<div>
+			<h1 class="page-title">{ p.Title }</h1>
+			if p.Subtitle != "" {
+				<p class="mt-1 text-sm text-slate-500">{ p.Subtitle }</p>
+			}
+		</div>
+		<div class="alert alert-ok hidden" data-role="ok"></div>
+		<div class="alert alert-err hidden" data-role="err"></div>
+		switch p.Kind {
+			case "monitor":
+				@monitorBody(p)
+			case "ujian-peserta":
+				@ujianPesertaBody(p)
+			case "login-peserta":
+				@loginPesertaBody(p)
+			case "koreksi":
+				@koreksiBody(p)
+			case "hasil":
+				@hasilBody(p)
+			case "summary":
+				@summaryBody(p)
+			case "ledger":
+				@ledgerBody(p)
+			case "setting":
+				@settingBody(p)
+		}
+		<div class="modal hidden" data-role="modal">
+			<div class="modal-card card">
+				<div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
+					<h2 class="text-lg font-bold" data-role="modal-title"></h2>
+					<button type="button" class="btn btn-secondary btn-sm" data-act="modal-close">Tutup</button>
+				</div>
+				<div class="max-h-[70vh] overflow-y-auto p-5" data-role="modal-body"></div>
+			</div>
+		</div>
+	</div>
+}
+
+templ monitorBody(p OpsPage) {
+	<div class="card flex flex-wrap items-end gap-3 p-4">
+		@schedulePicker(p)
+		<div class="min-w-48">
+			<label class="label" for="ops-filter">Status</label>
+			<select id="ops-filter" class="field w-full" data-role="filter">
+				<option value="">Semua status</option>
+				<option value="in_progress">Mengerjakan</option>
+				<option value="paused">Dijeda</option>
+				<option value="blocked">Terblokir</option>
+				<option value="submitted">Selesai</option>
+				<option value="graded">Dinilai</option>
+			</select>
+		</div>
+		@studentFilters(p)
+		<span class="badge badge-off" data-role="live">Offline</span>
+		if p.Perms["jadwal.pause"] {
+			<div class="ml-auto flex items-center gap-2">
+				<span class="badge badge-warn hidden" data-role="paused">Dijeda</span>
+				<button type="button" class="btn btn-secondary btn-sm" data-act="pause" disabled>Jeda jadwal</button>
+				<button type="button" class="btn btn-primary btn-sm hidden" data-act="resume">Lanjutkan jadwal</button>
+			</div>
+		}
+	</div>
+	<div class="grid grid-cols-2 gap-3 sm:grid-cols-5" data-role="stats"></div>
+	<div class="card overflow-x-auto">
+		<table class="w-full text-sm">
+			<thead>
+				<tr>
+					<th class="text-left">No. Ujian</th>
+					<th class="text-left">Nama</th>
+					<th class="text-left">Status</th>
+					<th class="text-left">Bagian</th>
+					<th class="text-left">Keluar layar</th>
+					<th class="text-left">Sisa waktu</th>
+					<th class="text-left">Nilai</th>
+					<th class="text-right">Aksi</th>
+				</tr>
+			</thead>
+			<tbody data-role="rows">
+				<tr><td colspan="8" class="py-8 text-center text-slate-500">Pilih jadwal untuk memantau.</td></tr>
+			</tbody>
+		</table>
+	</div>
+	<div class="grid gap-4 lg:grid-cols-2">
+		<div class="card p-4">
+			<h2 class="mb-3 font-bold">Kirim pesan ke peserta</h2>
+			<form data-role="broadcast" class="space-y-3">
+				<textarea name="message" class="field w-full" maxlength="500" placeholder="Contoh: Waktu tinggal 10 menit."></textarea>
+				<button type="submit" class="btn btn-primary">Kirim</button>
+			</form>
+		</div>
+		<div class="card p-4">
+			<div class="mb-3 flex items-center justify-between">
+				<h2 class="font-bold">Belum mengerjakan</h2>
+				<span class="badge badge-warn" data-role="ns-count">0</span>
+			</div>
+			<div class="max-h-64 overflow-y-auto text-sm" data-role="not-started"><p class="text-slate-500">-</p></div>
+		</div>
+	</div>
+}
+
+templ ujianPesertaBody(p OpsPage) {
+	<div class="card flex flex-wrap items-end gap-3 p-4">
+		@schedulePicker(p)
+		@studentFilters(p)
+		<div class="min-w-56 flex-1">
+			<label class="label" for="ops-q">Cari peserta</label>
+			<input id="ops-q" class="field w-full" data-role="q" placeholder="Nomor ujian atau nama"/>
+		</div>
+	</div>
+	<div class="card overflow-x-auto">
+		<table class="w-full text-sm">
+			<thead>
+				<tr>
+					<th class="text-left">No. Ujian</th>
+					<th class="text-left">Nama</th>
+					<th class="text-left">Status</th>
+					<th class="text-left">Mulai</th>
+					<th class="text-left">Selesai</th>
+					<th class="text-left">Nilai</th>
+					<th class="text-right">Aksi</th>
+				</tr>
+			</thead>
+			<tbody data-role="rows">
+				<tr><td colspan="7" class="py-8 text-center text-slate-500">Pilih jadwal.</td></tr>
+			</tbody>
+		</table>
+	</div>
+}
+
+templ loginPesertaBody(p OpsPage) {
+	<div class="card flex flex-wrap items-end gap-3 p-4">
+		@schedulePicker(p)
+		<div class="min-w-56 flex-1">
+			<label class="label" for="ops-q">Cari peserta</label>
+			<input id="ops-q" class="field w-full" data-role="q" placeholder="Nomor ujian atau nama"/>
+		</div>
+		<button type="button" class="btn btn-danger-soft" data-act="reset-login-all">Reset login semua</button>
+	</div>
+	<p class="text-sm text-slate-500">Reset login menghapus sesi peserta sehingga peserta dapat masuk kembali dari perangkat lain. Jawaban tidak hilang.</p>
+	<div class="card overflow-x-auto">
+		<table class="w-full text-sm">
+			<thead>
+				<tr>
+					<th class="text-left">No. Ujian</th>
+					<th class="text-left">Nama</th>
+					<th class="text-left">Status ujian</th>
+					<th class="text-right">Aksi</th>
+				</tr>
+			</thead>
+			<tbody data-role="rows">
+				<tr><td colspan="4" class="py-8 text-center text-slate-500">Pilih jadwal.</td></tr>
+			</tbody>
+		</table>
+	</div>
+}
+
+templ koreksiBody(p OpsPage) {
+	<div class="card flex flex-wrap items-end gap-3 p-4">
+		@schedulePicker(p)
+		<span class="text-sm text-slate-500" data-role="total"></span>
+	</div>
+	<div class="space-y-3" data-role="rows">
+		<div class="card p-8 text-center text-slate-500">Pilih jadwal untuk melihat jawaban uraian.</div>
+	</div>
+	<div class="flex justify-center gap-2" data-role="pager"></div>
+}
+
+templ hasilBody(p OpsPage) {
+	<div class="card flex flex-wrap items-end gap-3 p-4">
+		@schedulePicker(p)
+		@studentFilters(p)
+		<a class="btn btn-secondary hidden" data-role="export" href="#">Unduh Excel</a>
+	</div>
+	<div class="card overflow-x-auto">
+		<table class="w-full text-sm">
+			<thead>
+				<tr>
+					<th class="text-left">No. Ujian</th>
+					<th class="text-left">Nama</th>
+					<th class="text-left">Jurusan</th>
+					<th class="text-left">Status</th>
+					<th class="text-left">Keluar layar</th>
+					<th class="text-left">Selesai</th>
+					<th class="text-right">Nilai</th>
+					<th class="text-right">Aksi</th>
+				</tr>
+			</thead>
+			<tbody data-role="rows">
+				<tr><td colspan="8" class="py-8 text-center text-slate-500">Pilih jadwal.</td></tr>
+			</tbody>
+		</table>
+	</div>
+	<div class="flex justify-center gap-2" data-role="pager"></div>
+}
+
+templ summaryBody(p OpsPage) {
+	<div class="card flex flex-wrap items-end gap-3 p-4">
+		<div class="min-w-72">
+			<label class="label" for="ops-bank">Bank soal</label>
+			<select id="ops-bank" class="field w-full" data-role="bank">
+				<option value="">Memuat...</option>
+			</select>
+		</div>
+		if p.can("summary.generate") {
+			<button type="button" class="btn btn-primary" data-act="generate" disabled>Hitung analisis</button>
+		}
+		<a class="btn btn-secondary hidden" data-role="export" href="#">Unduh Excel</a>
+	</div>
+	<div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7" data-role="stats"></div>
+	<div class="card overflow-x-auto">
+		<table class="w-full text-sm">
+			<thead>
+				<tr>
+					<th class="text-left">No</th>
+					<th class="text-left">Tipe</th>
+					<th class="text-right">Sampel</th>
+					<th class="text-right">Benar</th>
+					<th class="text-right">Tingkat kesukaran (p)</th>
+					<th class="text-left">Kategori</th>
+					<th class="text-right">Daya beda</th>
+					<th class="text-left">Pengecoh</th>
+				</tr>
+			</thead>
+			<tbody data-role="rows">
+				<tr><td colspan="8" class="py-8 text-center text-slate-500">Pilih bank soal.</td></tr>
+			</tbody>
+		</table>
+	</div>
+}
+
+templ ledgerBody(p OpsPage) {
+	<div class="card flex flex-wrap items-end gap-3 p-4">
+		<div class="min-w-72">
+			<label class="label" for="ops-event">Kegiatan</label>
+			<select id="ops-event" class="field w-full" data-role="event">
+				<option value="">Pilih kegiatan...</option>
+				for _, o := range p.Events {
+					<option value={ o.Value }>{ o.Label }</option>
+				}
+			</select>
+		</div>
+		@studentFilters(p)
+		<a class="btn btn-secondary hidden" data-role="export" href="#">Unduh Excel</a>
+		<a class="btn btn-secondary hidden" data-role="print" href="#" target="_blank">Cetak ledger</a>
+	</div>
+	<div class="card overflow-x-auto" data-role="table">
+		<p class="p-8 text-center text-slate-500">Pilih kegiatan.</p>
+	</div>
+}
+
+templ settingBody(p OpsPage) {
+	<div class="flex flex-wrap gap-2" data-role="tabs">
+		<button type="button" class="pg pg-on" data-tab="umum">Umum</button>
+		if p.can("setting.shortcut") {
+			<button type="button" class="pg" data-tab="shortcut">Shortcut</button>
+		}
+		if p.can("setting.device") {
+			<button type="button" class="pg" data-tab="device">Perangkat</button>
+		}
+		if p.can("setting.backup") {
+			<button type="button" class="pg" data-tab="backup">Backup &amp; Data</button>
+		}
+	</div>
+	<section data-pane="umum">
+		<form class="space-y-4" data-role="settings" data-editable={ boolAttr(p.can("setting.update")) }>
+			<div class="card p-6 text-slate-500">Memuat...</div>
+		</form>
+	</section>
+	if p.can("setting.shortcut") {
+		<section data-pane="shortcut" class="hidden space-y-4">
+			<div class="card p-4">
+				<h2 class="mb-3 font-bold">Tambah shortcut dashboard</h2>
+				<form data-role="shortcut-form" class="grid gap-3 sm:grid-cols-5">
+					<div>
+						<label class="label">Role</label>
+						<select name="role_code" class="field w-full">
+							<option value="admin">Head Master</option>
+							<option value="operator">Operator</option>
+							<option value="guru">Pengampu</option>
+						</select>
+					</div>
+					<div>
+						<label class="label">Label</label>
+						<input name="label" class="field w-full" required/>
+					</div>
+					<div>
+						<label class="label">Tautan</label>
+						<input name="href" class="field w-full" placeholder="/adm/monitor" required/>
+					</div>
+					<div>
+						<label class="label">Ikon</label>
+						<select name="icon" class="field w-full">
+							for _, ic := range []string{"monitor", "key", "chart", "users", "book", "calendar", "clipboard", "award", "table", "cog"} {
+								<option value={ ic }>{ ic }</option>
+							}
+						</select>
+					</div>
+					<div class="flex items-end"><button type="submit" class="btn btn-primary w-full">Tambah</button></div>
+				</form>
+			</div>
+			<div class="card overflow-x-auto">
+				<table class="w-full text-sm">
+					<thead><tr><th class="text-left">Role</th><th class="text-left">Label</th><th class="text-left">Tautan</th><th class="text-left">Ikon</th><th class="text-right">Aksi</th></tr></thead>
+					<tbody data-role="shortcuts"></tbody>
+				</table>
+			</div>
+		</section>
+	}
+	if p.can("setting.device") {
+		<section data-pane="device" class="hidden space-y-4">
+			<div class="card flex flex-wrap items-center gap-4 p-4">
+				<img src="/adm/devices/qr" alt="QR pendaftaran perangkat" class="size-32 rounded-xl border border-slate-200" loading="lazy"/>
+				<p class="max-w-md text-sm text-slate-600">Pindai QR ini dari perangkat peserta untuk membuka aplikasi ujian. Perangkat yang login tercatat di bawah dan bisa diverifikasi bila setting verifikasi perangkat aktif.</p>
+			</div>
+			<div class="card overflow-x-auto">
+				<table class="w-full text-sm">
+					<thead><tr><th class="text-left">Peserta</th><th class="text-left">Perangkat</th><th class="text-left">IP</th><th class="text-left">Terakhir aktif</th><th class="text-left">Status</th><th class="text-right">Aksi</th></tr></thead>
+					<tbody data-role="devices"></tbody>
+				</table>
+			</div>
+		</section>
+	}
+	if p.can("setting.backup") {
+		<section data-pane="backup" class="hidden grid gap-4 lg:grid-cols-2">
+			<div class="card space-y-3 p-5">
+				<h2 class="font-bold">Backup sistem</h2>
+				<p class="text-sm text-slate-600">Unduh arsip zip berisi seluruh data master, bank soal, dan setting.</p>
+				<a href="/adm/backup/system" class="btn btn-primary">Unduh backup</a>
+				<form data-role="restore" class="space-y-3 border-t border-slate-200 pt-3">
+					<label class="label">Restore dari arsip</label>
+					<input type="file" name="file" accept=".zip" class="field w-full" required/>
+					<button type="submit" class="btn btn-danger">Restore</button>
+				</form>
+			</div>
+			<div class="card space-y-3 p-5">
+				<h2 class="font-bold text-red-700">Hapus data transaksi</h2>
+				<p class="text-sm text-slate-600">Menghapus attempt, jawaban, dan hasil ujian. Data master dan bank soal tetap ada.</p>
+				<div class="text-sm" data-role="purge-counts">Memuat...</div>
+				<form data-role="purge" class="space-y-3">
+					<label class="label">Ketik <b data-role="purge-text">HAPUS DATA</b> untuk konfirmasi</label>
+					<input name="confirm" class="field w-full" autocomplete="off" required/>
+					<button type="submit" class="btn btn-danger">Hapus data transaksi</button>
+				</form>
+			</div>
+		</section>
+	}
+}
+
+func boolAttr(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}

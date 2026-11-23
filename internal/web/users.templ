@@ -1,0 +1,203 @@
+package web
+
+// UserRow adalah baris tabel pengguna.
+type UserRow struct {
+	ID          string
+	Username    string
+	Email       string
+	Name        string
+	RoleCode    string
+	RoleName    string
+	IsActive    bool
+	LastLoginAt string
+}
+
+// RoleOption adalah pilihan role di form.
+type RoleOption struct {
+	Code string
+	Name string
+}
+
+// UserListPage menampilkan daftar pengguna.
+templ UserListPage(sess SessionView, groups []NavGroup, can CanFunc, rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string) {
+	@AdminLayout("Pengguna", sess, groups, can, userListBody(rows, roles, q, roleFilter, page, total, perPage, flash, csrf))
+}
+
+templ userListBody(rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string) {
+	<div class="card p-6">
+		<div class="mb-4 flex items-center justify-between">
+			<h1 class="page-title">Pengguna</h1>
+			<div class="flex gap-2">
+				<a href="/adm/pengguna/baru" class="btn btn-primary btn-sm">Tambah</a>
+				<a href="/adm/pengguna/import" class="btn btn-secondary btn-sm">Import Excel</a>
+			</div>
+		</div>
+		if flash != "" {
+			<div class="alert alert-ok mb-4">{ flash }</div>
+		}
+		<form method="get" action="/adm/pengguna" data-autosearch class="mb-4 flex flex-wrap items-end gap-2">
+			<div>
+				<label class="block text-xs text-slate-500" for="q">Cari</label>
+				<input id="q" name="q" value={ q } class="field field-sm" placeholder="username / nama" autocomplete="off"/>
+			</div>
+			<div>
+				<label class="block text-xs text-slate-500" for="role">Role</label>
+				<select id="role" name="role" class="field field-sm">
+					<option value="" selected?={ roleFilter == "" }>Semua</option>
+					for _, r := range roles {
+						<option value={ r.Code } selected?={ roleFilter == r.Code }>{ r.Name }</option>
+					}
+				</select>
+			</div>
+		</form>
+		<form method="post" action="/adm/pengguna/hapus">
+			@csrfField(csrf)
+			<table class="w-full text-left text-sm">
+				<thead class="border-b border-slate-200 text-xs uppercase text-slate-500">
+					<tr>
+						<th class="w-8 py-2"></th>
+						<th class="py-2">Username</th>
+						<th class="py-2">Nama</th>
+						<th class="py-2">Email</th>
+						<th class="py-2">Role</th>
+						<th class="py-2">Status</th>
+						<th class="py-2">Login terakhir</th>
+						<th class="py-2"></th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, r := range rows {
+						<tr class="border-b border-slate-100">
+							<td class="py-2"><input type="checkbox" name="ids" value={ r.ID }/></td>
+							<td class="py-2 font-medium text-slate-800">{ r.Username }</td>
+							<td class="py-2">{ r.Name }</td>
+							<td class="py-2 text-slate-600">{ r.Email }</td>
+							<td class="py-2">{ r.RoleName }</td>
+							<td class="py-2">
+								if r.IsActive {
+									<span class="rounded bg-green-100 px-2 py-0.5 text-xs text-green-700">Aktif</span>
+								} else {
+									<span class="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">Nonaktif</span>
+								}
+							</td>
+							<td class="py-2 text-slate-500">{ r.LastLoginAt }</td>
+							<td class="py-2 text-right">
+								<a href={ templ.SafeURL("/adm/pengguna/" + r.ID + "/edit") } class="text-brand-600 hover:underline">Edit</a>
+							</td>
+						</tr>
+					}
+					if len(rows) == 0 {
+						<tr><td colspan="8" class="py-6 text-center text-slate-400">Tidak ada data.</td></tr>
+					}
+				</tbody>
+			</table>
+			<div class="mt-4 flex items-center justify-between">
+				<button type="submit" class="rounded-lg border border-red-300 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50">Hapus terpilih</button>
+				@pager(page, total, perPage, "/adm/pengguna")
+			</div>
+		</form>
+	</div>
+}
+
+// UserFormPage adalah form tambah/edit pengguna.
+templ UserFormPage(sess SessionView, groups []NavGroup, can CanFunc, isEdit bool, id, username, email, name, roleCode string, isActive bool, roles []RoleOption, errMsg, csrf string) {
+	@AdminLayout("Form Pengguna", sess, groups, can, userFormBody(isEdit, id, username, email, name, roleCode, isActive, roles, errMsg, csrf))
+}
+
+templ userFormBody(isEdit bool, id, username, email, name, roleCode string, isActive bool, roles []RoleOption, errMsg, csrf string) {
+	<div class="card p-6 max-w-xl">
+		<h1 class="page-title mb-4">
+			if isEdit {
+				Edit Pengguna
+			} else {
+				Tambah Pengguna
+			}
+		</h1>
+		if errMsg != "" {
+			<div class="alert alert-err mb-4">{ errMsg }</div>
+		}
+		<form method="post" action={ templ.SafeURL(userFormAction(isEdit, id)) } class="space-y-3">
+			@csrfField(csrf)
+			<div>
+				<label class="block text-sm text-slate-600" for="username">Username</label>
+				<input id="username" name="username" value={ username } required class="field field-sm w-full"/>
+			</div>
+			<div>
+				<label class="block text-sm text-slate-600" for="name">Nama</label>
+				<input id="name" name="name" value={ name } required class="field field-sm w-full"/>
+			</div>
+			<div>
+				<label class="block text-sm text-slate-600" for="email">Email</label>
+				<input id="email" name="email" type="email" value={ email } class="field field-sm w-full"/>
+			</div>
+			<div>
+				<label class="block text-sm text-slate-600" for="role">Role</label>
+				<select id="role" name="role" class="field field-sm w-full">
+					for _, r := range roles {
+						<option value={ r.Code } selected?={ roleCode == r.Code }>{ r.Name }</option>
+					}
+				</select>
+			</div>
+			<div>
+				<label class="block text-sm text-slate-600" for="password">
+					Password
+					if isEdit {
+						<span class="text-xs text-slate-400">(kosongkan bila tidak diubah)</span>
+					}
+				</label>
+				<input id="password" name="password" type="password" class="field field-sm w-full"/>
+			</div>
+			<label class="flex items-center gap-2 text-sm text-slate-600">
+				<input type="checkbox" name="is_active" value="1" checked?={ isActive }/>
+				Aktif
+			</label>
+			<div class="flex gap-2 pt-2">
+				<button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+				<a href="/adm/pengguna" class="btn btn-secondary btn-sm">Batal</a>
+			</div>
+		</form>
+	</div>
+}
+
+func userFormAction(isEdit bool, id string) string {
+	if isEdit {
+		return "/adm/pengguna/" + id + "/edit"
+	}
+	return "/adm/pengguna/baru"
+}
+
+// UserImportPage adalah halaman upload Excel pengguna.
+templ UserImportPage(sess SessionView, groups []NavGroup, can CanFunc, errMsg string, report []ImportError, csrf string) {
+	@AdminLayout("Import Pengguna", sess, groups, can, userImportBody(errMsg, report, csrf))
+}
+
+// ImportError adalah satu baris gagal saat import.
+type ImportError struct {
+	Row     int
+	Message string
+}
+
+templ userImportBody(errMsg string, report []ImportError, csrf string) {
+	<div class="card p-6 max-w-2xl">
+		<h1 class="page-title mb-2">Import Pengguna</h1>
+		<p class="mb-4 text-sm text-slate-600">Format kolom: <code class="rounded bg-slate-100 px-1">username, nama, email, role, password</code>. Baris pertama adalah header.</p>
+		if errMsg != "" {
+			<div class="alert alert-err mb-4">{ errMsg }</div>
+		}
+		<form method="post" action="/adm/pengguna/import" enctype="multipart/form-data" class="space-y-3">
+			@csrfField(csrf)
+			<input type="file" name="file" accept=".xlsx" required class="block w-full text-sm text-slate-600"/>
+			<button type="submit" class="btn btn-primary btn-sm">Upload</button>
+		</form>
+		if len(report) > 0 {
+			<div class="mt-6">
+				<h2 class="mb-2 text-sm font-semibold text-slate-700">Baris gagal</h2>
+				<ul class="space-y-1 text-sm text-red-600">
+					for _, e := range report {
+						<li>Baris { fmtInt(e.Row) }: { e.Message }</li>
+					}
+				</ul>
+			</div>
+		}
+	</div>
+}

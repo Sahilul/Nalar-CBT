@@ -1,0 +1,12 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+/bin
+/dist
+/data
+/tmp
+*.md
+!README.md
+.DS_Store

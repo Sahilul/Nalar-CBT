@@ -1,0 +1,38 @@
+# Nilai contoh untuk uji render chart (bukan untuk produksi).
+# Pakai: helm template nalar deploy/helm/nalar -f deploy/helm/nalar/values-contoh.yaml
+
+image:
+  repository: nalar/server
+  tag: "1.0.0"
+
+app:
+  replicaCount: 3
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: ujian.contoh.sch.id
+      paths:
+        - path: /
+          pathType: Prefix
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 12
+
+externalDatabase:
+  url: postgres://nalar:rahasia@postgres.contoh.sch.id:5432/nalar?sslmode=require
+  replicaUrl: postgres://nalar:rahasia@postgres-ro.contoh.sch.id:5432/nalar?sslmode=require
+
+externalRedis:
+  addr: redis.contoh.sch.id:6379
+  password: rahasia-redis
+
+externalS3:
+  endpoint: https://minio.contoh.sch.id
+  accessKey: nalar
+  secretKey: rahasia-minio
+  bucket: nalar
+  useSSL: "true"

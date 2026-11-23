@@ -1,0 +1,219 @@
+package web
+
+import "fmt"
+
+// GroupNode adalah group dengan kedalaman untuk tampilan tree.
+type GroupNode struct {
+	ID          string
+	Name        string
+	ParentID    string
+	ParentName  string
+	Depth       int
+	MemberCount int64
+}
+
+// GroupFormView adalah data form group.
+type GroupFormView struct {
+	ID       string
+	Name     string
+	ParentID string
+}
+
+templ GroupListPage(sess SessionView, groups []NavGroup, can CanFunc, nodes []GroupNode, parents []SelectOption, flash, errMsg, csrf string) {
+	@AdminLayout("Group", sess, groups, can, groupListBody(nodes, parents, flash, errMsg, csrf))
+}
+
+templ groupListBody(nodes []GroupNode, parents []SelectOption, flash, errMsg, csrf string) {
+	<div class="space-y-5">
+		<div class="flex items-center justify-between">
+			<h1 class="page-title">Group</h1>
+			<div class="flex items-center gap-2">
+				@ImportDialog(TableUpload{Label: "Import Excel", Title: "Import group", URL: "/adm/group/import", Template: "/adm/group/template", Accept: ".xlsx"}, csrf)
+			</div>
+		</div>
+		if flash != "" {
+			<div class="alert alert-ok">{ flash }</div>
+		}
+		if errMsg != "" {
+			<div class="alert alert-err">{ errMsg }</div>
+		}
+		<form method="post" action="/adm/group/baru" class="card p-6 flex flex-wrap items-end gap-3">
+			@csrfField(csrf)
+			<div class="flex-1">
+				<label for="name" class="label">Nama group baru</label>
+				<input id="name" name="name" type="text" required class="field w-full"/>
+			</div>
+			<div class="w-56">
+				<label for="parent_id" class="label">Induk</label>
+				<select id="parent_id" name="parent_id" class="field w-full">
+					<option value="">- tanpa induk -</option>
+					for _, o := range parents {
+						<option value={ o.Value }>{ o.Label }</option>
+					}
+				</select>
+			</div>
+			<button type="submit" class="btn btn-primary">Tambah</button>
+		</form>
+		<div class="card overflow-x-auto">
+			<table class="min-w-full divide-y divide-slate-200 text-sm">
+				<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+					<tr>
+						<th class="px-4 py-3">Nama</th>
+						<th class="px-4 py-3">Induk</th>
+						<th class="px-4 py-3 text-center">Anggota</th>
+						<th class="px-4 py-3 text-right">Aksi</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-100">
+					if len(nodes) == 0 {
+						<tr><td colspan="4" class="px-4 py-6 text-center text-slate-500">Belum ada group.</td></tr>
+					}
+					for _, n := range nodes {
+						<tr>
+							<td class="px-4 py-2">
+								<span style={ groupIndent(n.Depth) }></span>
+								<span class="font-medium text-slate-800">{ n.Name }</span>
+							</td>
+							<td class="px-4 py-2 text-slate-600">{ n.ParentName }</td>
+							<td class="px-4 py-2 text-center text-slate-600">{ fmtInt(int(n.MemberCount)) }</td>
+							<td class="px-4 py-2 text-right">
+								<a href={ templ.SafeURL("/adm/group/" + n.ID + "/anggota") } class="mr-3 text-brand-600 hover:underline">Anggota</a>
+								<a href={ templ.SafeURL("/adm/group/" + n.ID + "/edit") } class="mr-3 text-brand-600 hover:underline">Edit</a>
+								<form method="post" action="/adm/group/hapus" class="inline">
+									@csrfField(csrf)
+									<input type="hidden" name="ids" value={ n.ID }/>
+									<button type="submit" class="text-rose-600 hover:underline">Hapus</button>
+								</form>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
+}
+
+templ GroupFormPage(sess SessionView, groups []NavGroup, can CanFunc, g *GroupFormView, parents []SelectOption, errMsg, csrf string) {
+	@AdminLayout("Group", sess, groups, can, groupFormBody(g, parents, errMsg, csrf))
+}
+
+templ groupFormBody(g *GroupFormView, parents []SelectOption, errMsg, csrf string) {
+	<div class="mx-auto max-w-lg">
+		<h1 class="page-title mb-4">Edit Group</h1>
+		if errMsg != "" {
+			<div class="alert alert-err mb-4">{ errMsg }</div>
+		}
+		<form method="post" action={ groupFormAction(g) } class="card p-6 space-y-4">
+			@csrfField(csrf)
+			<div>
+				<label for="name" class="label">Nama</label>
+				<input id="name" name="name" type="text" value={ groupName(g) } required class="field w-full"/>
+			</div>
+			<div>
+				<label for="parent_id" class="label">Induk</label>
+				<select id="parent_id" name="parent_id" class="field w-full">
+					<option value="">- tanpa induk -</option>
+					for _, o := range parents {
+						<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+					}
+				</select>
+			</div>
+			<div class="flex justify-between">
+				<a href="/adm/group" class="btn btn-secondary">Batal</a>
+				<button type="submit" class="btn btn-primary">Simpan</button>
+			</div>
+		</form>
+	</div>
+}
+
+templ GroupMemberPage(sess SessionView, groups []NavGroup, can CanFunc, groupName, groupID string, members []GroupMemberView, candidates []SelectOption, flash, errMsg, csrf string) {
+	@AdminLayout("Anggota Group", sess, groups, can, groupMemberBody(groupName, groupID, members, candidates, flash, errMsg, csrf))
+}
+
+// GroupMemberView adalah baris anggota group.
+type GroupMemberView struct {
+	ID        string
+	ExamNo    string
+	Name      string
+	MajorName string
+}
+
+templ groupMemberBody(groupName, groupID string, members []GroupMemberView, candidates []SelectOption, flash, errMsg, csrf string) {
+	<div class="space-y-5">
+		<div class="flex items-center justify-between">
+			<h1 class="page-title">Anggota: { groupName }</h1>
+			<a href="/adm/group" class="btn btn-secondary">Kembali</a>
+		</div>
+		if flash != "" {
+			<div class="alert alert-ok">{ flash }</div>
+		}
+		if errMsg != "" {
+			<div class="alert alert-err">{ errMsg }</div>
+		}
+		<form method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota") } class="card p-6 flex flex-wrap items-end gap-3">
+			@csrfField(csrf)
+			<div class="flex-1">
+				<label for="student_id" class="label">Tambah peserta</label>
+				<select id="student_id" name="student_id" class="field w-full">
+					<option value="">- pilih peserta -</option>
+					for _, o := range candidates {
+						<option value={ o.Value }>{ o.Label }</option>
+					}
+				</select>
+			</div>
+			<button type="submit" class="btn btn-primary">Tambah</button>
+		</form>
+		<div class="card overflow-x-auto">
+			<table class="min-w-full divide-y divide-slate-200 text-sm">
+				<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+					<tr>
+						<th class="px-4 py-3">No Ujian</th>
+						<th class="px-4 py-3">Nama</th>
+						<th class="px-4 py-3">Jurusan</th>
+						<th class="px-4 py-3 text-right">Aksi</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-100">
+					if len(members) == 0 {
+						<tr><td colspan="4" class="px-4 py-6 text-center text-slate-500">Belum ada anggota.</td></tr>
+					}
+					for _, m := range members {
+						<tr>
+							<td class="px-4 py-2 font-mono text-slate-700">{ m.ExamNo }</td>
+							<td class="px-4 py-2 text-slate-800">{ m.Name }</td>
+							<td class="px-4 py-2 text-slate-600">{ m.MajorName }</td>
+							<td class="px-4 py-2 text-right">
+								<form method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota/hapus") } class="inline">
+									@csrfField(csrf)
+									<input type="hidden" name="ids" value={ m.ID }/>
+									<button type="submit" class="text-rose-600 hover:underline">Keluarkan</button>
+								</form>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
+}
+
+func groupIndent(depth int) string {
+	if depth <= 0 {
+		return "display:inline-block;width:0"
+	}
+	return fmt.Sprintf("display:inline-block;width:%drem", depth*3/2)
+}
+
+func groupFormAction(g *GroupFormView) string {
+	if g != nil && g.ID != "" {
+		return "/adm/group/" + g.ID + "/edit"
+	}
+	return "/adm/group/baru"
+}
+
+func groupName(g *GroupFormView) string {
+	if g == nil {
+		return ""
+	}
+	return g.Name
+}

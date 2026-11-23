@@ -1,0 +1,75 @@
+package web
+
+// FocusBankView adalah satu bank soal pada halaman Mode Fokus.
+type FocusBankView struct {
+	ID          string
+	Code        string
+	Name        string
+	SubjectName string
+	QuestionCnt int64
+	IsLocked    bool
+}
+
+// FocusPage adalah halaman ringkas "Mau ngapain hari ini?" untuk guru.
+templ FocusPage(sess SessionView, groups []NavGroup, can CanFunc, banks []FocusBankView, flash, errMsg, csrf string) {
+	@AdminLayout("Mode Fokus", sess, groups, can, focusBody(banks, can, flash, errMsg, csrf))
+}
+
+templ focusBody(banks []FocusBankView, can CanFunc, flash, errMsg, csrf string) {
+	<div class="mx-auto max-w-4xl space-y-5">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<div>
+				<h1 class="page-title">Mode Fokus</h1>
+				<p class="text-sm text-slate-500">Mau ngapain hari ini?</p>
+			</div>
+			<div class="flex gap-2">
+				<a href="/adm/fokus" class="btn btn-secondary">Muat ulang</a>
+				if can("bank.create") {
+					<a href="/adm/banksoal/baru" class="btn btn-primary">Tambah bank soal</a>
+				}
+			</div>
+		</div>
+		if flash != "" {
+			<div class="alert alert-ok">{ flash }</div>
+		}
+		if errMsg != "" {
+			<div class="alert alert-err">{ errMsg }</div>
+		}
+		if len(banks) == 0 {
+			<div class="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center">
+				<p class="text-sm text-slate-600">Belum ada bank soal.</p>
+				if can("bank.create") {
+					<a href="/adm/banksoal/baru" class="btn btn-primary mt-3 inline-block">Tambah Bank Soal Baru</a>
+				}
+			</div>
+		} else {
+			<div class="grid gap-3 sm:grid-cols-2">
+				for _, b := range banks {
+					<div class="card p-6 space-y-2">
+						<div class="flex items-start justify-between gap-2">
+							<div>
+								<p class="text-xs font-mono text-slate-500">{ b.Code }</p>
+								<h2 class="text-base font-semibold text-slate-800">{ b.Name }</h2>
+								<p class="text-xs text-slate-500">{ b.SubjectName }</p>
+							</div>
+							if b.IsLocked {
+								<span class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Terkunci</span>
+							}
+						</div>
+						<p class="text-xs text-slate-500">{ fmtInt(int(b.QuestionCnt)) } soal</p>
+						<div class="flex flex-wrap gap-2 pt-1">
+							<a href={ templ.SafeURL("/adm/banksoal/" + b.ID + "/soal") } class="btn btn-primary btn-sm">Lihat soal</a>
+							if can("soal.create") {
+								<a href={ templ.SafeURL("/adm/banksoal/" + b.ID + "/soal") } class="btn btn-primary btn-sm">Isi soal</a>
+							}
+							if can("bank.update") {
+								<a href={ templ.SafeURL("/adm/banksoal/" + b.ID + "/edit") } class="btn btn-secondary btn-sm">Ubah</a>
+							}
+							<a href={ templ.SafeURL("/adm/banksoal/" + b.ID + "/cetak") } target="_blank" class="btn btn-secondary btn-sm">Cetak</a>
+						</div>
+					</div>
+				}
+			</div>
+		}
+	</div>
+}

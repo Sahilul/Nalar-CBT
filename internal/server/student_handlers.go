@@ -1,0 +1,263 @@
+package server
+
+import (
+	"errors"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
+
+	"nalar/internal/http/authmw"
+	"nalar/internal/service"
+	"nalar/internal/web"
+)
+
+func (a *App) registerStudentRoutes(admin fiber.Router) {
+	g := admin.Group("/peserta", authmw.RequirePerm("peserta.view"))
+	g.Get("/", a.handleStudentList)
+	g.Get("/baru", authmw.RequirePerm("peserta.create"), a.handleStudentNew)
+	g.Post("/baru", authmw.RequirePerm("peserta.create"), a.handleStudentCreate)
+	g.Get("/:id/edit", authmw.RequirePerm("peserta.update"), a.handleStudentEdit)
+	g.Post("/:id/edit", authmw.RequirePerm("peserta.update"), a.handleStudentUpdate)
+	g.Post("/hapus", authmw.RequirePerm("peserta.delete"), a.handleStudentDelete)
+	g.Post("/aktif", authmw.RequirePerm("peserta.update"), a.handleStudentActivate)
+	g.Post("/nonaktif", authmw.RequirePerm("peserta.update"), a.handleStudentDeactivate)
+	g.Post("/regenerate", authmw.RequirePerm("peserta.update"), a.handleStudentRegenerate)
+	a.registerStudentExcelRoutes(g)
+}
+
+func (a *App) handleStudentList(c *fiber.Ctx) error {
+	view, groups, can, csrf, ok := a.masterCtx(c, "peserta")
+	if !ok {
+		return fiber.ErrUnauthorized
+	}
+	f := studentFilterFromQuery(c)
+	q := f.Q
+	page, _ := strconv.Atoi(c.Query("page", "1"))
+	const perPage = 25
+
+	rows, total, err := a.students.List(c.UserContext(), f, page, perPage)
+	if err != nil {
+		return err
+	}
+	out := make([]web.TableRow, 0, len(rows))
+	for _, r := range rows {
+		status := "Nonaktif"
+		if r.IsActive {
+			status = "Aktif"
+		}
+		out = append(out, web.TableRow{
+			ID: r.ID.String(),
+			Cells: map[string]string{
+				"exam_no":  r.ExamNo,
+				"name":     r.Name,
+				"major":    r.MajorName,
+				"religion": r.ReligionName,
+				"status":   status,
+			},
+			Badge: map[string]string{"status": status},
+		})
+	}
+	cfg := web.TableConfig{
+		Title:      "Peserta",
+		BasePath:   "/adm/peserta",
+		CreateURL:  "/adm/peserta/baru",
+		CreatePerm: "peserta.create",
+		Columns: []web.TableColumn{
+			{Key: "exam_no", Label: "No Ujian", Mono: true, Nowrap: true},
+			{Key: "name", Label: "Nama"},
+			{Key: "major", Label: "Jurusan"},
+			{Key: "religion", Label: "Agama"},
+			{Key: "status", Label: "Status", Align: "center"},
+		},
+		Rows:       out,
+		Selectable: true,
+		Actions: []web.TableAction{
+			{Label: "Edit", Href: "/adm/peserta/{id}/edit", Perm: "peserta.update"},
+		},
+		BulkActions: []web.TableAction{
+			{Label: "Aktifkan", Method: "post", Href: "/adm/peserta/aktif", Perm: "peserta.update"},
+			{Label: "Nonaktifkan", Method: "post", Href: "/adm/peserta/nonaktif", Perm: "peserta.update"},
+			{Label: "Regenerate password", Method: "post", Href: "/adm/peserta/regenerate", Perm: "peserta.update"},
+			{Label: "Hapus terpilih", Method: "delete", Perm: "peserta.delete", Danger: true},
+		},
+		Query:             q,
+		Page:              page,
+		PerPage:           perPage,
+		Total:             total,
+		Flash:             c.Query("ok"),
+		Error:             c.Query("err"),
+		CSRF:              csrf,
+		SearchPlaceholder: "Cari no ujian atau nama",
+		Links: []web.TableAction{
+			{Label: "Export Excel", Href: "/adm/peserta/export?" + url.Values{"q": {q}, "major_id": {f.MajorID}, "group_id": {f.GroupID}, "room_id": {f.RoomID}, "event_id": {f.EventID}, "session_id": {f.SessionID}}.Encode(), Perm: "peserta.view"},
+			{Label: "Upload foto", Href: "/adm/peserta/foto-upload", Perm: "peserta.update"},
+		},
+		Uploads: []web.TableUpload{
+			{Label: "Import Excel", Title: "Import peserta", URL: "/adm/peserta/import", Template: "/adm/peserta/template", Perm: "peserta.create", Accept: ".xlsx", Note: "Setiap baris dibuat sebagai peserta baru; baris yang gagal dilaporkan per nomor baris."},
+		},
+		Filters: []web.TableFilter{
+			{Name: "major_id", Label: "jurusan", Value: f.MajorID, Options: a.majorFilterOpts(c)},
+			{Name: "group_id", Label: "group", Value: f.GroupID, Options: a.groupFilterOpts(c)},
+			{Name: "event_id", Label: "event", Value: f.EventID, Options: a.eventFilterOpts(c)},
+			{Name: "room_id", Label: "ruang", Value: f.RoomID, Options: a.roomFilterOpts(c, f.EventID)},
+			{Name: "session_id", Label: "sesi", Value: f.SessionID, Options: a.sessionFilterOpts(c, f.EventID)},
+		},
+	}
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.MasterPage("Peserta", view, groups, can, cfg))
+}
+
+func (a *App) handleStudentNew(c *fiber.Ctx) error {
+	return a.renderStudentForm(c, nil, "")
+}
+
+func (a *App) handleStudentCreate(c *fiber.Ctx) error {
+	in := studentInputFrom(c)
+	_, plain, err := a.students.Create(c.UserContext(), in)
+	if err != nil {
+		return a.renderStudentForm(c, studentViewFrom(in), masterErrMsg(err))
+	}
+	a.audit(c, "student.create", "", map[string]any{"exam_no": in.ExamNo})
+	return c.Redirect("/adm/peserta?ok="+url.QueryEscape("Peserta ditambahkan. Password: "+plain), fiber.StatusSeeOther)
+}
+
+func (a *App) handleStudentEdit(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return fiber.ErrBadRequest
+	}
+	s, err := a.students.Get(c.UserContext(), id)
+	if err != nil {
+		if errors.Is(err, service.ErrNotFound) {
+			return fiber.ErrNotFound
+		}
+		return err
+	}
+	return a.renderStudentForm(c, &web.StudentFormView{
+		ID:         s.ID.String(),
+		ExamNo:     s.ExamNo,
+		Name:       s.Name,
+		MajorID:    s.MajorID,
+		ReligionID: s.ReligionID,
+		IsActive:   s.IsActive,
+	}, "")
+}
+
+func (a *App) handleStudentUpdate(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return fiber.ErrBadRequest
+	}
+	in := studentInputFrom(c)
+	if err := a.students.Update(c.UserContext(), id, in); err != nil {
+		v := studentViewFrom(in)
+		v.ID = id.String()
+		return a.renderStudentForm(c, v, masterErrMsg(err))
+	}
+	a.audit(c, "student.update", id.String(), map[string]any{"exam_no": in.ExamNo})
+	return c.Redirect("/adm/peserta?ok="+url.QueryEscape("Peserta diperbarui"), fiber.StatusSeeOther)
+}
+
+func (a *App) handleStudentDelete(c *fiber.Ctx) error {
+	ids := collectIDs(c)
+	if err := a.students.Delete(c.UserContext(), ids); err != nil {
+		return err
+	}
+	a.audit(c, "student.delete", "", map[string]any{"count": len(ids)})
+	return c.Redirect("/adm/peserta?ok="+url.QueryEscape("Peserta dihapus"), fiber.StatusSeeOther)
+}
+
+func (a *App) handleStudentActivate(c *fiber.Ctx) error {
+	return a.setStudentsActive(c, true)
+}
+
+func (a *App) handleStudentDeactivate(c *fiber.Ctx) error {
+	return a.setStudentsActive(c, false)
+}
+
+func (a *App) setStudentsActive(c *fiber.Ctx, active bool) error {
+	ids := collectIDs(c)
+	if err := a.students.SetActive(c.UserContext(), ids, active); err != nil {
+		return err
+	}
+	msg := "Peserta dinonaktifkan"
+	if active {
+		msg = "Peserta diaktifkan"
+	}
+	a.audit(c, "student.set_active", "", map[string]any{"count": len(ids), "active": active})
+	return c.Redirect("/adm/peserta?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+}
+
+func (a *App) handleStudentRegenerate(c *fiber.Ctx) error {
+	ids := collectIDs(c)
+	pw, err := a.students.RegeneratePasswords(c.UserContext(), ids)
+	if err != nil {
+		return err
+	}
+	a.audit(c, "student.regenerate_password", "", map[string]any{"count": len(ids)})
+	parts := make([]string, 0, len(pw))
+	for id, p := range pw {
+		parts = append(parts, id+":"+p)
+	}
+	return c.Redirect("/adm/peserta?ok="+url.QueryEscape("Password baru: "+strings.Join(parts, ", ")), fiber.StatusSeeOther)
+}
+
+func (a *App) renderStudentForm(c *fiber.Ctx, s *web.StudentFormView, errMsg string) error {
+	view, groups, can, csrf, ok := a.masterCtx(c, "peserta")
+	if !ok {
+		return fiber.ErrUnauthorized
+	}
+	majors, _, err := a.master.Majors(c.UserContext(), "", 1, 200)
+	if err != nil {
+		return err
+	}
+	religions, err := a.master.Religions(c.UserContext())
+	if err != nil {
+		return err
+	}
+	majOpts := make([]web.SelectOption, 0, len(majors))
+	for _, m := range majors {
+		majOpts = append(majOpts, web.SelectOption{
+			Value:    m.ID.String(),
+			Label:    m.Name,
+			Selected: s != nil && s.MajorID == m.ID.String(),
+		})
+	}
+	relOpts := make([]web.SelectOption, 0, len(religions))
+	for _, r := range religions {
+		relOpts = append(relOpts, web.SelectOption{
+			Value:    strconv.Itoa(int(r.ID)),
+			Label:    r.Name,
+			Selected: s != nil && s.ReligionID == r.ID,
+		})
+	}
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.StudentFormPage(view, groups, can, s, majOpts, relOpts, errMsg, csrf))
+}
+
+func studentInputFrom(c *fiber.Ctx) service.StudentInput {
+	in := service.StudentInput{
+		ExamNo:   c.FormValue("exam_no"),
+		Name:     c.FormValue("name"),
+		MajorID:  c.FormValue("major_id"),
+		Password: c.FormValue("password"),
+		IsActive: c.FormValue("is_active") == "1",
+	}
+	if n, err := strconv.Atoi(c.FormValue("religion_id")); err == nil {
+		in.ReligionID = int16(n) //nolint:gosec // id kecil
+	}
+	return in
+}
+
+func studentViewFrom(in service.StudentInput) *web.StudentFormView {
+	return &web.StudentFormView{
+		ExamNo:     in.ExamNo,
+		Name:       in.Name,
+		MajorID:    in.MajorID,
+		ReligionID: in.ReligionID,
+		IsActive:   in.IsActive,
+	}
+}

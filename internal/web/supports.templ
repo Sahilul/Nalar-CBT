@@ -1,0 +1,199 @@
+package web
+
+// SupportRowView adalah satu baris daftar support.
+type SupportRowView struct {
+	ID        string
+	Code      string
+	Kind      string
+	KindLabel string
+	Name      string
+	Preview   string
+	MediaID   string
+	UsedCount int
+}
+
+// SupportFormView adalah data form support.
+type SupportFormView struct {
+	ID       string
+	BankID   string
+	BankName string
+	Code     string
+	Kind     string
+	Name     string
+	Content  string
+	MediaID  string
+}
+
+// SupportKindOption adalah pilihan jenis support.
+type SupportKindOption struct {
+	Value    string
+	Label    string
+	Selected bool
+}
+
+// SupportRefView adalah support yang dirujuk sebuah soal.
+type SupportRefView struct {
+	ID   string
+	Code string
+	Name string
+}
+
+templ SupportListPage(sess SessionView, groups []NavGroup, can CanFunc, bankID, bankName string, rows []SupportRowView, flash, errMsg, csrf string) {
+	@AdminLayout("Referensi: "+bankName, sess, groups, can, supportListBody(bankID, bankName, rows, flash, errMsg, csrf))
+}
+
+templ supportListBody(bankID, bankName string, rows []SupportRowView, flash, errMsg, csrf string) {
+	<div class="space-y-4">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<div>
+				<h1 class="page-title">Referensi: { bankName }</h1>
+				<p class="text-sm text-slate-500">{ fmtInt(len(rows)) } referensi</p>
+			</div>
+			<div class="flex gap-2">
+				<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/baru") } class="btn btn-primary">Referensi baru</a>
+				<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/soal") } class="btn btn-secondary">Daftar soal</a>
+			</div>
+		</div>
+		if flash != "" {
+			<div class="alert alert-ok">{ flash }</div>
+		}
+		if errMsg != "" {
+			<div class="alert alert-err">{ errMsg }</div>
+		}
+		<form method="post" action={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/hapus") }>
+			@csrfField(csrf)
+			<div class="mb-2">
+				<button type="submit" class="btn btn-danger btn-sm">Hapus terpilih</button>
+			</div>
+			<div class="card overflow-x-auto">
+				<table class="min-w-full divide-y divide-slate-200 text-sm">
+					<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+						<tr>
+							<th class="w-8 px-3 py-2"></th>
+							<th class="px-3 py-2 w-20">Kode</th>
+							<th class="px-3 py-2 w-24">Jenis</th>
+							<th class="px-3 py-2">Nama</th>
+							<th class="px-3 py-2">Ringkasan</th>
+							<th class="px-3 py-2 w-20 text-right">Dipakai</th>
+							<th class="px-3 py-2 w-24 text-right">Aksi</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-slate-100">
+						if len(rows) == 0 {
+							<tr><td colspan="7" class="px-3 py-6 text-center text-slate-500">Belum ada referensi pada bank ini.</td></tr>
+						}
+						for _, r := range rows {
+							<tr class="hover:bg-slate-50">
+								<td class="px-3 py-2">
+									<input type="checkbox" name="ids" value={ r.ID } class="chk"/>
+								</td>
+								<td class="px-3 py-2 font-mono text-slate-600">{ r.Code }</td>
+								<td class="px-3 py-2 text-slate-600">{ r.KindLabel }</td>
+								<td class="px-3 py-2 text-slate-800">{ r.Name }</td>
+								<td class="px-3 py-2 text-slate-600">{ r.Preview }</td>
+								<td class="px-3 py-2 text-right text-slate-600">{ fmtInt(r.UsedCount) }</td>
+								<td class="px-3 py-2 text-right">
+									<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/" + r.ID + "/edit") } class="text-brand-600 hover:underline">Ubah</a>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</form>
+	</div>
+}
+
+templ SupportFormPage(sess SessionView, groups []NavGroup, can CanFunc, s *SupportFormView, kindOptions []SupportKindOption, errMsg, csrf string) {
+	@AdminLayout(supportFormTitle(s), sess, groups, can, supportFormBody(s, kindOptions, errMsg, csrf))
+}
+
+templ supportFormBody(s *SupportFormView, kindOptions []SupportKindOption, errMsg, csrf string) {
+	<div class="mx-auto max-w-3xl space-y-4">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<div>
+				<h1 class="page-title">{ supportFormTitle(s) }</h1>
+				<p class="text-sm text-slate-500">Bank soal: { s.BankName }</p>
+			</div>
+			<a href={ templ.SafeURL("/adm/banksoal/" + s.BankID + "/referensi") } class="btn btn-secondary">Kembali</a>
+		</div>
+		if errMsg != "" {
+			<div class="alert alert-err">{ errMsg }</div>
+		}
+		<form method="post" action={ templ.SafeURL(supportFormAction(s)) } class="card p-6 space-y-4">
+			@csrfField(csrf)
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+				<div>
+					<label for="code" class="label">Kode</label>
+					<input id="code" name="code" type="text" value={ s.Code } placeholder="otomatis" class="field w-full font-mono"/>
+				</div>
+				<div>
+					<label for="kind" class="label">Jenis</label>
+					<select id="kind" name="kind" class="field w-full">
+						for _, o := range kindOptions {
+							<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="media_id" class="label">ID media</label>
+					<input id="media_id" name="media_id" type="text" value={ s.MediaID } placeholder="untuk gambar/audio" class="field w-full font-mono"/>
+				</div>
+			</div>
+			<div>
+				<label for="name" class="label">Nama</label>
+				<input id="name" name="name" type="text" value={ s.Name } class="field w-full"/>
+			</div>
+			<div>
+				<span class="mb-1 block text-sm font-medium text-slate-700">Isi bacaan</span>
+				@RichTextEditor("content", s.Content, "Tulis teks bacaan di sini", "/adm/media")
+			</div>
+			if s.MediaID != "" {
+				<div class="rounded border border-slate-200 bg-slate-50 p-3">
+					<p class="mb-2 text-xs text-slate-600">Pratinjau media</p>
+					<a href={ templ.SafeURL("/adm/media/" + s.MediaID + "/file") } target="_blank" class="text-sm text-brand-600 hover:underline">Buka berkas media</a>
+				</div>
+			}
+			<div class="flex justify-between">
+				<a href={ templ.SafeURL("/adm/banksoal/" + s.BankID + "/referensi") } class="btn btn-secondary">Batal</a>
+				<button type="submit" class="btn btn-primary">Simpan</button>
+			</div>
+		</form>
+	</div>
+}
+
+func supportFormTitle(s *SupportFormView) string {
+	if s.ID == "" {
+		return "Referensi Baru"
+	}
+	return "Ubah Referensi"
+}
+
+func supportFormAction(s *SupportFormView) string {
+	if s.ID == "" {
+		return "/adm/banksoal/" + s.BankID + "/referensi/baru"
+	}
+	return "/adm/banksoal/" + s.BankID + "/referensi/" + s.ID + "/edit"
+}
+
+// SupportKindLabel mengembalikan label jenis support.
+func SupportKindLabel(kind string) string {
+	switch kind {
+	case "text":
+		return "Bacaan"
+	case "image":
+		return "Gambar"
+	case "audio":
+		return "Audio"
+	}
+	return kind
+}
+
+// SupportKindOptions membuat pilihan jenis support.
+func SupportKindOptions(selected string) []SupportKindOption {
+	out := make([]SupportKindOption, 0, 3)
+	for _, k := range []string{"text", "image", "audio"} {
+		out = append(out, SupportKindOption{Value: k, Label: SupportKindLabel(k), Selected: k == selected})
+	}
+	return out
+}

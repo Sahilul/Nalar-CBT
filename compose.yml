@@ -1,0 +1,147 @@
+# Nalar CBT — development environment (PLAN §2.2a).
+# Project name `nalar` agar tidak bentrok dengan container referensi (exocbt-app/exocbt-db).
+name: nalar
+
+x-tools: &tools
+  build:
+    context: .
+    dockerfile: deploy/Dockerfile.dev
+  image: nalar/tools:dev
+  working_dir: /src
+  volumes:
+    - .:/src
+    - gomod:/go/pkg/mod
+    - gocache:/root/.cache/go-build
+  environment:
+    CGO_ENABLED: "0"
+    TZ: ${TZ:-Asia/Jakarta}
+  env_file:
+    - path: .env
+      required: false
+
+services:
+  app:
+    <<: *tools
+    command: ["air", "-c", ".air.toml"]
+    ports:
+      - "9989:9989"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    <<: *tools
+    command: ["air", "-c", ".air.worker.toml"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  tools:
+    <<: *tools
+    profiles: ["tools"]
+    command: ["sleep", "infinity"]
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: nalar
+      POSTGRES_PASSWORD: nalar
+      POSTGRES_DB: nalar
+    ports:
+      - "5435:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nalar -d nalar"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p0
+    environment:
+      DB_USER: nalar
+      DB_PASSWORD: nalar
+      DB_HOST: postgres
+      DB_NAME: nalar
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "1000"
+      DEFAULT_POOL_SIZE: "25"
+      AUTH_TYPE: scram-sha-256
+    ports:
+      - "6435:5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "6380:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # minio/minio tidak lagi tersedia di Docker Hub (2026); pakai image Bitnami legacy.
+  minio:
+    image: bitnamilegacy/minio:latest
+    environment:
+      MINIO_ROOT_USER: nalar
+      MINIO_ROOT_PASSWORD: nalar-secret
+      MINIO_DEFAULT_BUCKETS: nalar
+      MINIO_API_PORT_NUMBER: "9000"
+      MINIO_CONSOLE_PORT_NUMBER: "9001"
+    ports:
+      - "9010:9000"
+      - "9011:9001"
+    volumes:
+      - miniodata:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["obs"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./deploy/prometheus:/etc/prometheus:ro
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: ["obs"]
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: nalar
+    volumes:
+      - grafanadata:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
+  grafanadata:
+  gomod:
+  gocache:

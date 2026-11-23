@@ -1,0 +1,187 @@
+package web
+
+import "fmt"
+
+// MediaFolderNode adalah satu folder pada tree media library.
+type MediaFolderNode struct {
+	ID       string
+	Name     string
+	ParentID string
+	Depth    int
+	Count    int64
+}
+
+// MediaItemView adalah satu file media pada daftar.
+type MediaItemView struct {
+	ID        string
+	Name      string
+	Mime      string
+	Kind      string
+	Size      string
+	Uploader  string
+	CreatedAt string
+	Trashed   bool
+	URL       string
+}
+
+// MediaPage menampilkan media library.
+templ MediaPage(sess SessionView, groups []NavGroup, can CanFunc, folders []MediaFolderNode, items []MediaItemView, currentFolder, q, flash, errMsg, csrf string, trashed bool, page int, total int64, perPage int) {
+	@AdminLayout("Media Library", sess, groups, can, mediaBody(folders, items, currentFolder, q, flash, errMsg, csrf, trashed, page, total, perPage))
+}
+
+templ mediaBody(folders []MediaFolderNode, items []MediaItemView, currentFolder, q, flash, errMsg, csrf string, trashed bool, page int, total int64, perPage int) {
+	<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+		<h1 class="page-title">Media Library</h1>
+		<div class="flex gap-2">
+			<a href="/adm/media" class={ "rounded-lg px-3 py-2 text-sm font-semibold " + mediaTabClass(!trashed) }>Berkas</a>
+			<a href="/adm/media?trashed=1" class={ "rounded-lg px-3 py-2 text-sm font-semibold " + mediaTabClass(trashed) }>Tempat Sampah</a>
+		</div>
+	</div>
+	if flash != "" {
+		<div class="alert alert-ok mb-3">{ flash }</div>
+	}
+	if errMsg != "" {
+		<div class="alert alert-err mb-3">{ errMsg }</div>
+	}
+	<div class="grid gap-4 lg:grid-cols-4">
+		<div class="card p-4">
+			<h2 class="mb-2 text-sm font-semibold text-slate-700">Folder</h2>
+			<ul class="space-y-1 text-sm">
+				<li>
+					<a href="/adm/media" class={ "block rounded px-2 py-1 " + mediaFolderClass(currentFolder == "") }>Semua Berkas</a>
+				</li>
+				for _, f := range folders {
+					<li class="flex items-center gap-1">
+						<a href={ templ.SafeURL("/adm/media?folder=" + f.ID) } class={ "block flex-1 rounded px-2 py-1 " + mediaFolderClass(currentFolder == f.ID) } style={ mediaIndent(f.Depth) }>
+							{ f.Name }
+							if f.Count > 0 {
+								<span class="ml-1 text-xs text-slate-400">({ fmtInt(int(f.Count)) })</span>
+							}
+						</a>
+						<form method="post" action="/adm/media/folder/hapus">
+							@csrfField(csrf)
+							<input type="hidden" name="ids" value={ f.ID }/>
+							<button type="submit" class="rounded px-1 text-xs text-red-600 hover:bg-red-50" title="Hapus folder">×</button>
+						</form>
+					</li>
+				}
+			</ul>
+			<form method="post" action="/adm/media/folder" class="mt-3 space-y-2 border-t border-slate-100 pt-3">
+				@csrfField(csrf)
+				<input type="hidden" name="parent_id" value={ currentFolder }/>
+				<input type="text" name="name" placeholder="Folder baru" class="field field-sm w-full"/>
+				<button type="submit" class="btn btn-primary btn-sm w-full">Buat Folder</button>
+			</form>
+		</div>
+		<div class="lg:col-span-3">
+			<form method="get" action="/adm/media" data-autosearch class="mb-3 flex gap-2">
+				if currentFolder != "" {
+					<input type="hidden" name="folder" value={ currentFolder }/>
+				}
+				if trashed {
+					<input type="hidden" name="trashed" value="1"/>
+				}
+				<input type="text" name="q" value={ q } placeholder="Cari nama berkas" class="field w-64" autocomplete="off"/>
+			</form>
+			if !trashed {
+				<form method="post" action="/adm/media/upload" enctype="multipart/form-data" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+					@csrfField(csrf)
+					<input type="hidden" name="folder_id" value={ currentFolder }/>
+					<div>
+						<label class="label">Berkas</label>
+						<input type="file" name="file" required class="text-sm"/>
+					</div>
+					<button type="submit" class="btn btn-primary">Upload</button>
+					<span class="text-xs text-slate-400">Gambar ≤10MB, audio ≤50MB, video ≤200MB, dokumen ≤20MB</span>
+				</form>
+			}
+			<form method="post" action={ mediaBulkAction(trashed) }>
+				@csrfField(csrf)
+				<div class="card overflow-x-auto">
+					<table class="min-w-full text-sm">
+						<thead class="bg-slate-50 text-left text-xs uppercase text-slate-500">
+							<tr>
+								<th class="px-3 py-2"><input type="checkbox" class="chk" onclick="document.querySelectorAll('input[name=ids]').forEach(function(e){e.checked=this.checked}.bind(this))"/></th>
+								<th class="px-3 py-2">Nama</th>
+								<th class="px-3 py-2">Tipe</th>
+								<th class="px-3 py-2">Ukuran</th>
+								<th class="px-3 py-2">Pengunggah</th>
+								<th class="px-3 py-2">Dibuat</th>
+							</tr>
+						</thead>
+						<tbody>
+							if len(items) == 0 {
+								<tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">Belum ada berkas.</td></tr>
+							}
+							for _, m := range items {
+								<tr class="border-t border-slate-100">
+									<td class="px-3 py-2"><input type="checkbox" name="ids" value={ m.ID } class="chk"/></td>
+									<td class="px-3 py-2">
+										<a href={ templ.SafeURL(m.URL) } target="_blank" class="font-semibold text-brand-600 hover:underline">{ m.Name }</a>
+									</td>
+									<td class="px-3 py-2 text-slate-500">{ m.Kind }</td>
+									<td class="px-3 py-2 text-slate-500">{ m.Size }</td>
+									<td class="px-3 py-2 text-slate-500">{ m.Uploader }</td>
+									<td class="px-3 py-2 text-slate-500">{ m.CreatedAt }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				<div class="mt-3 flex items-center justify-between">
+					<div class="flex gap-2">
+						if trashed {
+							<button type="submit" formaction="/adm/media/restore" class="btn btn-primary">Pulihkan</button>
+							<button type="submit" formaction="/adm/media/kosongkan" class="btn btn-danger">Kosongkan Sampah</button>
+						} else {
+							<button type="submit" formaction="/adm/media/hapus" class="btn btn-danger-soft">Pindahkan ke Sampah</button>
+						}
+					</div>
+					@pager(page, total, perPage, mediaBaseURL(currentFolder, q, trashed))
+				</div>
+			</form>
+		</div>
+	</div>
+}
+
+func mediaTabClass(active bool) string {
+	if active {
+		return "bg-brand-50 text-brand-700"
+	}
+	return "text-slate-600 hover:bg-white"
+}
+
+func mediaFolderClass(active bool) string {
+	if active {
+		return "bg-brand-50 font-semibold text-brand-700"
+	}
+	return "text-slate-600 hover:bg-slate-50"
+}
+
+func mediaIndent(depth int) string {
+	if depth <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("padding-left: %drem", depth)
+}
+
+func mediaBulkAction(trashed bool) string {
+	if trashed {
+		return "/adm/media/restore"
+	}
+	return "/adm/media/hapus"
+}
+
+func mediaBaseURL(folder, q string, trashed bool) string {
+	u := "/adm/media?"
+	if folder != "" {
+		u += "folder=" + folder + "&"
+	}
+	if q != "" {
+		u += "q=" + q + "&"
+	}
+	if trashed {
+		u += "trashed=1&"
+	}
+	return u
+}

@@ -1,0 +1,28 @@
+# Binary
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+
+# Go
+vendor/
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Data lokal (volume dev bila dijalankan tanpa Docker)
+/data/
+/tmp/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Hasil generate (dibuat ulang oleh make)
+web/static/css/app.css
+web/exam/dist/

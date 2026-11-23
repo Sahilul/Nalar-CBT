@@ -1,0 +1,842 @@
+package web
+
+import (
+	"fmt"
+	"strings"
+)
+
+// QuestionOptionView adalah satu baris opsi jawaban pada form soal.
+type QuestionOptionView struct {
+	Key     string
+	Text    string
+	MediaID string
+	Correct bool
+}
+
+// QuestionStatementView adalah satu pernyataan Benar/Salah atau Setuju/Tidak.
+type QuestionStatementView struct {
+	Text  string
+	Value string // "true" / "false" untuk tipe 8; kosong untuk tipe 9
+}
+
+// QuestionPairView adalah satu pasangan kiri-kanan (tipe 5 dan 10).
+type QuestionPairView struct {
+	Left  string
+	Right string
+}
+
+// QuestionItemView adalah satu item urutan (tipe 7).
+type QuestionItemView struct {
+	Text string
+}
+
+// QuestionMatrixRowView adalah satu baris matrix (tipe 11 dan 12).
+type QuestionMatrixRowView struct {
+	Label string
+	Cells []string
+}
+
+// QuestionCategoryView adalah satu kategori mengelompokkan (tipe 13).
+type QuestionCategoryView struct {
+	Name  string
+	Items []string
+}
+
+// QuestionBlankView adalah satu rumpang (tipe 14).
+type QuestionBlankView struct {
+	Index int
+	Text  string
+}
+
+// QuestionLabelView adalah satu titik label gambar (tipe 16).
+type QuestionLabelView struct {
+	Key string
+	X   string
+	Y   string
+}
+
+// QuestionFormView adalah data form soal.
+type QuestionFormView struct {
+	ID            string
+	BankID        string
+	BankName      string
+	Type          int16
+	TypeName      string
+	Text          string
+	AbsoluteEval  bool
+	CaseSensitive bool
+	Sequence      int32
+	Options       []QuestionOptionView
+	Statements    []QuestionStatementView
+	Reference     string
+	// F3.8: esai, isian singkat, listening.
+	AudioID   string
+	AudioName string
+	MaxPlay   int
+	Texts     []string
+	// F3.9: menjodohkan, menjodohkan banyak, mengurutkan.
+	Pairs       []QuestionPairView
+	Distractors []string
+	Items       []QuestionItemView
+	// F3b: matrix, mengelompokkan, rumpang, PG citra, label gambar.
+	Columns    []string
+	Rows       []QuestionMatrixRowView
+	Categories []QuestionCategoryView
+	ClozeText  string
+	Blanks     []QuestionBlankView
+	ImageID    string
+	Labels     []QuestionLabelView
+	// HasAnswers true bila soal sudah dijawab peserta (peringatan edit).
+	HasAnswers bool
+}
+
+// QuestionSlotView adalah satu nomor pada plot soal.
+type QuestionSlotView struct {
+	Number     int
+	Type       int16
+	TypeName   string
+	QuestionID string
+	// Extra true bila soal berada di luar komposisi bank.
+	Extra bool
+}
+
+// QuestionSlotGroup adalah deretan nomor berurutan dengan tipe yang sama.
+type QuestionSlotGroup struct {
+	TypeName string
+	Extra    bool
+	Slots    []QuestionSlotView
+}
+
+// QuestionFillView adalah data halaman isi soal berbasis komposisi.
+type QuestionFillView struct {
+	BankID         string
+	BankName       string
+	HasComposition bool
+	Slots          []QuestionSlotView
+	Filled         int
+	Current        int
+	Form           *QuestionFormView
+	Flash          string
+	Err            string
+}
+
+templ QuestionFillPage(sess SessionView, groups []NavGroup, can CanFunc, v QuestionFillView, csrf string) {
+	@AdminLayout("Soal: "+v.BankName, sess, groups, can, questionFillBody(can, v, csrf))
+}
+
+templ questionFillBody(can CanFunc, v QuestionFillView, csrf string) {
+	<div class="space-y-4">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<div>
+				<h1 class="page-title">Soal: { v.BankName }</h1>
+				if len(v.Slots) > 0 {
+					<p class="text-sm text-slate-500">{ fmtInt(v.Filled) } dari { fmtInt(len(v.Slots)) } nomor terisi</p>
+				}
+			</div>
+			<div class="flex flex-wrap gap-2">
+				if can("bank.import") {
+					<a href={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/import") } class="btn btn-secondary">Import soal</a>
+				}
+				<a href={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/referensi") } class="btn btn-secondary">Referensi</a>
+				if can("bank.backup") {
+					<a href={ templ.SafeURL("/adm/backup/bank?bank_id=" + v.BankID) } class="btn btn-secondary">Backup</a>
+				}
+				<a href={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/cetak") } target="_blank" class="btn btn-secondary">Cetak naskah</a>
+				<a href={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/cetak?kunci=1") } target="_blank" class="btn btn-secondary">Cetak + kunci</a>
+				<a href="/adm/banksoal" class="btn btn-secondary">Kembali</a>
+			</div>
+		</div>
+		if v.Flash != "" {
+			<div class="alert alert-ok">{ v.Flash }</div>
+		}
+		if v.Err != "" {
+			<div class="alert alert-err">{ v.Err }</div>
+		}
+		if !v.HasComposition {
+			<div class="card px-6 py-10 text-center space-y-3">
+				<p class="text-base font-semibold text-slate-800">Komposisi soal belum diatur</p>
+				<p class="text-sm text-slate-500">Tentukan dulu jumlah soal per tipe (misalnya 10 Pilihan Ganda dan 5 Uraian) pada pengaturan bank soal. Nomor soal akan disiapkan sesuai komposisi tersebut.</p>
+				if can("bank.update") {
+					<a href={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/edit") } class="btn btn-primary inline-block">Atur komposisi soal</a>
+				}
+			</div>
+		}
+		if len(v.Slots) > 0 {
+			<div class="card p-4 space-y-3">
+				for _, g := range questionSlotGroups(v.Slots) {
+					<div>
+						<p class="mb-1.5 text-xs font-medium text-slate-500">
+							{ g.TypeName }
+							if g.Extra {
+								<span class="text-amber-700">(di luar komposisi)</span>
+							}
+						</p>
+						<div class="flex flex-wrap gap-1.5">
+							for _, s := range g.Slots {
+								<a
+									href={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/soal?n=" + fmtInt(s.Number)) }
+									class={ questionSlotClass(s, v.Current) }
+									title={ questionSlotTitle(s) }
+									aria-current?={ s.Number == v.Current }
+								>{ fmtInt(s.Number) }</a>
+							}
+						</div>
+					</div>
+				}
+				<div class="flex flex-wrap gap-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
+					<span class="flex items-center gap-1.5"><span class="inline-block h-3 w-3 rounded bg-brand-600"></span>Sudah diisi</span>
+					<span class="flex items-center gap-1.5"><span class="inline-block h-3 w-3 rounded border border-slate-300 bg-white"></span>Belum diisi</span>
+					<span class="flex items-center gap-1.5"><span class="inline-block h-3 w-3 rounded ring-2 ring-amber-400"></span>Sedang dibuka</span>
+				</div>
+			</div>
+		}
+		if v.Form != nil {
+			@questionFillForm(can, v, csrf)
+		}
+	</div>
+}
+
+templ questionFillForm(can CanFunc, v QuestionFillView, csrf string) {
+	<div class="card overflow-hidden">
+		<header class="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-3">
+			<span class="inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-brand-600 px-2 text-sm font-semibold text-white">{ fmtInt(v.Current) }</span>
+			<div>
+				<p class="text-sm font-semibold text-slate-800">Soal nomor { fmtInt(v.Current) }</p>
+				<p class="text-xs text-slate-500">
+					{ v.Form.TypeName }
+					if v.Form.ID == "" {
+						<span>- belum diisi</span>
+					}
+				</p>
+			</div>
+			if v.Form.ID != "" {
+				<div class="ml-auto flex items-center gap-2">
+					<a href={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/soal/" + v.Form.ID + "/preview?n=" + fmtInt(v.Current)) } class="btn btn-secondary btn-sm">Pratinjau</a>
+					if can("soal.delete") {
+						<form method="post" action={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/soal/hapus") } data-confirm={ "Hapus soal nomor " + fmtInt(v.Current) + "?" }>
+							@csrfField(csrf)
+							<input type="hidden" name="ids" value={ v.Form.ID }/>
+							<input type="hidden" name="n" value={ fmtInt(v.Current) }/>
+							<button type="submit" class="btn btn-danger-soft btn-sm">Hapus</button>
+						</form>
+					}
+				</div>
+			}
+		</header>
+		<div class="space-y-4 p-6">
+			if v.Form.HasAnswers {
+				<div class="alert alert-warn">Soal ini sudah dijawab peserta. Mengubah kunci atau opsi dapat mengubah nilai; lakukan regrade di halaman Koreksi setelah menyimpan.</div>
+			}
+			<form method="post" action={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/soal/isi") } class="space-y-4">
+				@csrfField(csrf)
+				<input type="hidden" name="n" value={ fmtInt(v.Current) }/>
+				<input type="hidden" name="question_type" value={ fmtInt(int(v.Form.Type)) }/>
+				@questionFormFields(v.Form)
+				<div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+					if v.Current > 1 {
+						<a href={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/soal?n=" + fmtInt(v.Current-1)) } class="btn btn-secondary">Sebelumnya</a>
+					} else {
+						<span></span>
+					}
+					<div class="flex flex-wrap gap-2">
+						if v.Current < len(v.Slots) {
+							<button type="submit" name="next" value="0" class="btn btn-secondary">Simpan</button>
+							<button type="submit" name="next" value="1" class="btn btn-primary">Simpan &amp; Selanjutnya</button>
+						} else {
+							<button type="submit" name="next" value="0" class="btn btn-primary">Simpan</button>
+						}
+					</div>
+				</div>
+			</form>
+		</div>
+	</div>
+}
+
+// questionFormFields berisi teks soal dan blok isian sesuai tipe soal.
+templ questionFormFields(q *QuestionFormView) {
+	<div>
+		<span class="mb-1 block text-sm font-medium text-slate-700">Teks soal</span>
+		@RichTextEditor("text", q.Text, "Tulis pertanyaan di sini", "/adm/media")
+	</div>
+	@questionTypeFieldset(q, "1 4") {
+		@questionOptionsBlock(q)
+	}
+	@questionTypeFieldset(q, "3") {
+		@questionListeningBlock(q)
+	}
+	@questionTypeFieldset(q, "8") {
+		@questionStatementsBlock(q)
+	}
+	@questionTypeFieldset(q, "9") {
+		@questionAgreeBlock(q)
+	}
+	@questionTypeFieldset(q, "2") {
+		@questionEssayBlock(q)
+	}
+	@questionTypeFieldset(q, "6") {
+		@questionShortAnswerBlock(q)
+	}
+	@questionTypeFieldset(q, "5 10") {
+		@questionPairsBlock(q)
+	}
+	@questionTypeFieldset(q, "10") {
+		@questionDistractorsBlock(q)
+	}
+	@questionTypeFieldset(q, "7") {
+		@questionOrderingBlock(q)
+	}
+	@questionTypeFieldset(q, "11 12") {
+		@questionMatrixBlock(q)
+	}
+	@questionTypeFieldset(q, "13") {
+		@questionCategorizeBlock(q)
+	}
+	@questionTypeFieldset(q, "14") {
+		@questionClozeBlock(q)
+	}
+	@questionTypeFieldset(q, "15") {
+		@questionImageChoiceBlock(q)
+	}
+	@questionTypeFieldset(q, "16") {
+		@questionImageLabelBlock(q)
+	}
+	if qtypeIn(q.Type, "4 5 6 7 8 10 11 12 13 14 16") {
+		<div class="flex flex-wrap gap-4">
+			if qtypeIn(q.Type, "4 5 7 8 10 11 12 13 14 16") {
+				<label class="flex items-center gap-2 text-sm text-slate-700">
+					<input type="checkbox" name="absolute_eval" value="1" checked?={ q.AbsoluteEval } class="chk h-4 w-4"/>
+					Penilaian mutlak (semua benar baru dapat poin)
+				</label>
+			}
+			if qtypeIn(q.Type, "6 11 14") {
+				<label class="flex items-center gap-2 text-sm text-slate-700">
+					<input type="checkbox" name="case_sensitive" value="1" checked?={ q.CaseSensitive } class="chk h-4 w-4"/>
+					Peka huruf besar/kecil
+				</label>
+			}
+		</div>
+	}
+}
+
+templ questionOptionsBlock(q *QuestionFormView) {
+	<div class="space-y-2" data-repeat data-repeat-min="2" data-repeat-label="alpha">
+		<h2 class="text-sm font-semibold text-slate-700">Opsi jawaban</h2>
+		<p class="text-xs text-slate-500">Isi minimal dua opsi. Centang kunci jawaban (boleh lebih dari satu untuk pilihan ganda kompleks).</p>
+		<div class="space-y-2" data-repeat-list>
+			for i, o := range q.Options {
+				@questionOptionRow(i, o)
+			}
+		</div>
+		<template data-repeat-tpl>
+			@questionOptionRow(0, QuestionOptionView{})
+		</template>
+		<input type="hidden" name="option_count" value={ fmtInt(len(q.Options)) } data-repeat-count/>
+		@repeatAddButton("Tambah opsi")
+	</div>
+}
+
+templ questionOptionRow(i int, o QuestionOptionView) {
+	<div class="flex items-start gap-2" data-repeat-row>
+		<input type="hidden" name={ fmt.Sprintf("option_key_%d", i) } value={ optionLetter(i) } data-repeat-key/>
+		<span class="w-8 shrink-0 pt-2 text-center font-mono text-sm text-slate-600" data-repeat-text>{ optionLetter(i) }</span>
+		<div class="min-w-0 flex-1">
+			@RichTextEditorCompact(fmt.Sprintf("option_text_%d", i), o.Text, "Teks opsi", "/adm/media")
+		</div>
+		<label class="flex shrink-0 items-center gap-1 pt-2 text-xs text-slate-600">
+			<input type="checkbox" name={ fmt.Sprintf("option_correct_%d", i) } value="1" checked?={ o.Correct } class="chk h-4 w-4"/>
+			Kunci
+		</label>
+		@repeatRemoveButton()
+	</div>
+}
+
+templ questionStatementsBlock(q *QuestionFormView) {
+	<div class="space-y-2" data-repeat data-repeat-min="1" data-repeat-label="num">
+		<h2 class="text-sm font-semibold text-slate-700">Pernyataan Benar/Salah</h2>
+		<p class="text-xs text-slate-500">Isi pernyataan dan tentukan kuncinya.</p>
+		<div class="space-y-2" data-repeat-list>
+			for i, s := range q.Statements {
+				@questionStatementRow(i, s)
+			}
+		</div>
+		<template data-repeat-tpl>
+			@questionStatementRow(0, QuestionStatementView{Value: "true"})
+		</template>
+		<input type="hidden" name="statement_count" value={ fmtInt(len(q.Statements)) } data-repeat-count/>
+		@repeatAddButton("Tambah pernyataan")
+	</div>
+}
+
+templ questionStatementRow(i int, s QuestionStatementView) {
+	<div class="flex items-start gap-2" data-repeat-row>
+		<span class="w-8 shrink-0 pt-2 text-center font-mono text-sm text-slate-600" data-repeat-text>{ fmtInt(i + 1) }</span>
+		<div class="min-w-0 flex-1">
+			@RichTextEditorCompact(fmt.Sprintf("statement_text_%d", i), s.Text, "Pernyataan", "/adm/media")
+		</div>
+		<select name={ fmt.Sprintf("statement_value_%d", i) } class="field w-32 shrink-0">
+			<option value="true" selected?={ s.Value == "true" }>Benar</option>
+			<option value="false" selected?={ s.Value == "false" }>Salah</option>
+		</select>
+		@repeatRemoveButton()
+	</div>
+}
+
+templ questionAgreeBlock(q *QuestionFormView) {
+	<div class="space-y-2">
+		<h2 class="text-sm font-semibold text-slate-700">Argumen Setuju/Tidak</h2>
+		<p class="text-xs text-slate-500">Soal tipe ini dinilai manual oleh korektor. Isi jawaban rujukan di bawah.</p>
+		<div class="space-y-2" data-repeat data-repeat-min="1" data-repeat-label="num">
+			<div class="space-y-2" data-repeat-list>
+				for i, s := range q.Statements {
+					@questionAgreeRow(i, s.Text)
+				}
+			</div>
+			<template data-repeat-tpl>
+				@questionAgreeRow(0, "")
+			</template>
+			<input type="hidden" name="statement_count" value={ fmtInt(len(q.Statements)) } data-repeat-count/>
+			@repeatAddButton("Tambah argumen")
+		</div>
+		<label class="block">
+			<span class="mb-1 block text-sm font-medium text-slate-700">Jawaban rujukan</span>
+			<textarea name="reference" rows="3" class="field w-full">{ q.Reference }</textarea>
+		</label>
+	</div>
+}
+
+templ questionAgreeRow(i int, text string) {
+	<div class="flex items-start gap-2" data-repeat-row>
+		<span class="w-8 shrink-0 pt-2 text-center font-mono text-sm text-slate-600" data-repeat-text>{ fmtInt(i + 1) }</span>
+		<div class="min-w-0 flex-1">
+			@RichTextEditorCompact(fmt.Sprintf("statement_text_%d", i), text, "Argumen", "/adm/media")
+		</div>
+		@repeatRemoveButton()
+	</div>
+}
+
+templ questionEssayBlock(q *QuestionFormView) {
+	<div class="space-y-2">
+		<h2 class="text-sm font-semibold text-slate-700">Soal uraian</h2>
+		<p class="text-xs text-slate-500">Soal uraian dinilai manual oleh korektor. Jawaban rujukan dipakai sebagai panduan penilaian.</p>
+		<label class="block">
+			<span class="mb-1 block text-sm font-medium text-slate-700">Jawaban rujukan</span>
+			<textarea name="reference" rows="4" class="field w-full">{ q.Reference }</textarea>
+		</label>
+	</div>
+}
+
+templ questionShortAnswerBlock(q *QuestionFormView) {
+	<div class="space-y-2" data-repeat data-repeat-min="1" data-repeat-label="num">
+		<h2 class="text-sm font-semibold text-slate-700">Kunci isian singkat</h2>
+		<p class="text-xs text-slate-500">Isi satu atau lebih teks jawaban yang diterima. Centang "Peka huruf besar/kecil" bila perlu.</p>
+		<div class="space-y-2" data-repeat-list>
+			for i, t := range q.Texts {
+				@questionTextRow("text_key", i, t, "Jawaban diterima")
+			}
+		</div>
+		<template data-repeat-tpl>
+			@questionTextRow("text_key", 0, "", "Jawaban diterima")
+		</template>
+		<input type="hidden" name="text_count" value={ fmtInt(len(q.Texts)) } data-repeat-count/>
+		@repeatAddButton("Tambah jawaban")
+	</div>
+}
+
+// questionTextRow adalah baris isian teks polos bernomor (isian singkat, rumpang).
+templ questionTextRow(prefix string, i int, value, placeholder string) {
+	<div class="flex items-center gap-2" data-repeat-row>
+		<span class="w-8 shrink-0 text-center font-mono text-sm text-slate-600" data-repeat-text>{ fmtInt(i + 1) }</span>
+		<input type="text" name={ fmt.Sprintf("%s_%d", prefix, i) } value={ value } placeholder={ placeholder } class="field w-full"/>
+		@repeatRemoveButton()
+	</div>
+}
+
+templ questionListeningBlock(q *QuestionFormView) {
+	<div class="space-y-3">
+		<h2 class="text-sm font-semibold text-slate-700">Audio listening</h2>
+		<p class="text-xs text-slate-500">Unggah audio dari komputer atau pilih dari Media. Batas putar 0 berarti tanpa batas.</p>
+		<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+			<div class="sm:col-span-2">
+				<span class="label">Audio</span>
+				@MediaField("audio_id", q.AudioID, "audio")
+			</div>
+			<div>
+				<label for="max_play" class="label">Batas putar</label>
+				<input id="max_play" name="max_play" type="number" min="0" value={ fmt.Sprintf("%d", q.MaxPlay) } class="field w-full"/>
+			</div>
+		</div>
+		@questionOptionsBlock(q)
+	</div>
+}
+
+templ questionPairsBlock(q *QuestionFormView) {
+	<div class="space-y-3" data-repeat data-repeat-min="2" data-repeat-label="num">
+		<h2 class="text-sm font-semibold text-slate-700">Pasangan menjodohkan</h2>
+		<p class="text-xs text-slate-500">Isi kolom kiri dan kanan. Minimal dua pasangan. Kunci jawaban mengikuti pasangan yang diisi.</p>
+		<div class="space-y-3" data-repeat-list>
+			for i, p := range q.Pairs {
+				@questionPairRow(i, p)
+			}
+		</div>
+		<template data-repeat-tpl>
+			@questionPairRow(0, QuestionPairView{})
+		</template>
+		<input type="hidden" name="pair_count" value={ fmtInt(len(q.Pairs)) } data-repeat-count/>
+		@repeatAddButton("Tambah pasangan")
+	</div>
+}
+
+templ questionPairRow(i int, p QuestionPairView) {
+	<div class="flex items-start gap-2" data-repeat-row>
+		<span class="w-8 shrink-0 pt-2 text-center font-mono text-sm text-slate-600" data-repeat-text>{ fmtInt(i + 1) }</span>
+		<div class="grid min-w-0 flex-1 grid-cols-1 gap-2 lg:grid-cols-2">
+			<div class="min-w-0">
+				@RichTextEditorCompact(fmt.Sprintf("pair_left_%d", i), p.Left, "Kiri", "/adm/media")
+			</div>
+			<div class="min-w-0">
+				@RichTextEditorCompact(fmt.Sprintf("pair_right_%d", i), p.Right, "Kanan", "/adm/media")
+			</div>
+		</div>
+		@repeatRemoveButton()
+	</div>
+}
+
+templ questionDistractorsBlock(q *QuestionFormView) {
+	<div class="space-y-2" data-repeat data-repeat-min="0" data-repeat-label="num">
+		<h3 class="pt-2 text-sm font-semibold text-slate-700">Pengecoh kanan</h3>
+		<p class="text-xs text-slate-500">Opsi kanan tambahan yang tidak punya pasangan.</p>
+		<div class="space-y-2" data-repeat-list>
+			for i, d := range q.Distractors {
+				@questionRichRow("distractor", i, d, "Pengecoh")
+			}
+		</div>
+		<template data-repeat-tpl>
+			@questionRichRow("distractor", 0, "", "Pengecoh")
+		</template>
+		<input type="hidden" name="distractor_count" value={ fmtInt(len(q.Distractors)) } data-repeat-count/>
+		@repeatAddButton("Tambah pengecoh")
+	</div>
+}
+
+// questionRichRow adalah baris bernomor berisi satu editor rich text.
+templ questionRichRow(prefix string, i int, value, placeholder string) {
+	<div class="flex items-start gap-2" data-repeat-row>
+		<span class="w-8 shrink-0 pt-2 text-center font-mono text-sm text-slate-600" data-repeat-text>{ fmtInt(i + 1) }</span>
+		<div class="min-w-0 flex-1">
+			@RichTextEditorCompact(fmt.Sprintf("%s_%d", prefix, i), value, placeholder, "/adm/media")
+		</div>
+		@repeatRemoveButton()
+	</div>
+}
+
+templ questionOrderingBlock(q *QuestionFormView) {
+	<div class="space-y-2" data-repeat data-repeat-min="2" data-repeat-label="num">
+		<h2 class="text-sm font-semibold text-slate-700">Item mengurutkan</h2>
+		<p class="text-xs text-slate-500">Isi item sesuai urutan yang benar dari atas ke bawah. Minimal dua item.</p>
+		<div class="space-y-2" data-repeat-list>
+			for i, it := range q.Items {
+				@questionRichRow("item_text", i, it.Text, "Item")
+			}
+		</div>
+		<template data-repeat-tpl>
+			@questionRichRow("item_text", 0, "", "Item")
+		</template>
+		<input type="hidden" name="item_count" value={ fmtInt(len(q.Items)) } data-repeat-count/>
+		@repeatAddButton("Tambah item")
+	</div>
+}
+
+templ questionMatrixBlock(q *QuestionFormView) {
+	<div class="space-y-3" data-matrix>
+		<h2 class="text-sm font-semibold text-slate-700">Matrix</h2>
+		<p class="text-xs text-slate-500">Isi kolom jawaban, lalu label baris dan isi sel tiap baris. Tipe 11 memakai teks bebas, tipe 12 memakai centang.</p>
+		<div class="space-y-2" data-repeat data-repeat-min="1" data-repeat-label="num" data-matrix-cols>
+			<div class="grid grid-cols-1 gap-2 lg:grid-cols-2" data-repeat-list>
+				for i, col := range q.Columns {
+					@questionMatrixColumnRow(i, col)
+				}
+			</div>
+			<template data-repeat-tpl>
+				@questionMatrixColumnRow(0, "")
+			</template>
+			<input type="hidden" name="column_count" value={ fmtInt(len(q.Columns)) } data-repeat-count/>
+			@repeatAddButton("Tambah kolom")
+		</div>
+		<h3 class="pt-2 text-sm font-semibold text-slate-700">Baris</h3>
+		<div class="space-y-2" data-repeat data-repeat-min="1" data-repeat-label="num">
+			<div class="space-y-2" data-repeat-list>
+				for i, r := range q.Rows {
+					@questionMatrixRow(i, r.Label, matrixCells(r.Cells, len(q.Columns)))
+				}
+			</div>
+			<template data-repeat-tpl>
+				@questionMatrixRow(0, "", make([]string, len(q.Columns)))
+			</template>
+			<input type="hidden" name="row_count" value={ fmtInt(len(q.Rows)) } data-repeat-count/>
+			@repeatAddButton("Tambah baris")
+		</div>
+	</div>
+}
+
+templ questionMatrixColumnRow(i int, col string) {
+	<div class="min-w-0" data-repeat-row>
+		<div class="mb-1 flex items-center justify-between gap-2">
+			<span class="text-xs font-medium text-slate-600">Kolom <span data-repeat-text>{ fmtInt(i + 1) }</span></span>
+			@repeatRemoveButton()
+		</div>
+		@RichTextEditorCompact(fmt.Sprintf("column_%d", i), col, "Nama kolom", "/adm/media")
+	</div>
+}
+
+templ questionMatrixRow(i int, label string, cells []string) {
+	<div class="rounded border border-slate-200 p-2" data-repeat-row>
+		<div class="mb-2 flex items-start gap-2">
+			<span class="w-8 shrink-0 pt-2 text-center font-mono text-sm text-slate-600" data-repeat-text>{ fmtInt(i + 1) }</span>
+			<div class="min-w-0 flex-1">
+				@RichTextEditorCompact(fmt.Sprintf("row_label_%d", i), label, "Label baris", "/adm/media")
+			</div>
+			@repeatRemoveButton()
+		</div>
+		<div class="grid grid-cols-1 gap-2 sm:grid-cols-3" data-matrix-cells>
+			for j, cell := range cells {
+				<input type="text" name={ fmt.Sprintf("row_cell_%d_%d", i, j) } value={ cell } placeholder={ "Kolom " + fmtInt(j+1) } class="field w-full"/>
+			}
+		</div>
+	</div>
+}
+
+templ questionCategorizeBlock(q *QuestionFormView) {
+	<div class="space-y-3" data-repeat data-repeat-min="1" data-repeat-label="num">
+		<h2 class="text-sm font-semibold text-slate-700">Kategori mengelompokkan</h2>
+		<p class="text-xs text-slate-500">Isi nama kategori dan item anggotanya. Item kosong diabaikan.</p>
+		<div class="space-y-3" data-repeat-list>
+			for i, cat := range q.Categories {
+				@questionCategoryRow(i, cat)
+			}
+		</div>
+		<template data-repeat-tpl>
+			@questionCategoryRow(0, QuestionCategoryView{})
+		</template>
+		<input type="hidden" name="category_count" value={ fmtInt(len(q.Categories)) } data-repeat-count/>
+		@repeatAddButton("Tambah kategori")
+	</div>
+}
+
+templ questionCategoryRow(i int, cat QuestionCategoryView) {
+	<div class="space-y-2 rounded border border-slate-200 p-2" data-repeat-row>
+		<div class="flex items-center justify-between gap-2">
+			<span class="text-xs font-medium text-slate-600">Kategori <span data-repeat-text>{ fmtInt(i + 1) }</span></span>
+			@repeatRemoveButton()
+		</div>
+		@RichTextEditorCompact(fmt.Sprintf("category_name_%d", i), cat.Name, "Nama kategori", "/adm/media")
+		<div class="space-y-2 pl-4" data-repeat data-repeat-min="1" data-repeat-label="num">
+			<div class="space-y-2" data-repeat-list>
+				for j, it := range categoryItemRows(cat.Items) {
+					@questionCategoryItemRow(i, j, it)
+				}
+			</div>
+			<template data-repeat-tpl>
+				@questionCategoryItemRow(i, 0, "")
+			</template>
+			<input type="hidden" name={ fmt.Sprintf("category_item_count_%d", i) } value={ fmtInt(len(categoryItemRows(cat.Items))) } data-repeat-count/>
+			@repeatAddButton("Tambah item")
+		</div>
+	</div>
+}
+
+templ questionCategoryItemRow(i, j int, it string) {
+	<div class="flex items-start gap-2" data-repeat-row>
+		<span class="w-8 shrink-0 pt-2 text-center font-mono text-xs text-slate-500" data-repeat-text>{ fmtInt(j + 1) }</span>
+		<div class="min-w-0 flex-1">
+			@RichTextEditorCompact(fmt.Sprintf("category_item_%d_%d", i, j), it, "Item", "/adm/media")
+		</div>
+		@repeatRemoveButton()
+	</div>
+}
+
+templ questionClozeBlock(q *QuestionFormView) {
+	<div class="space-y-3">
+		<h2 class="text-sm font-semibold text-slate-700">Rumpang</h2>
+		<p class="text-xs text-slate-500">Tulis teks dengan penanda rumpang, lalu isi jawaban tiap rumpang sesuai urutan.</p>
+		<div>
+			<label for="cloze_text" class="label">Teks rumpang</label>
+			<textarea id="cloze_text" name="cloze_text" rows="4" class="field w-full">{ q.ClozeText }</textarea>
+		</div>
+		<div class="space-y-2" data-repeat data-repeat-min="1" data-repeat-label="num">
+			<h3 class="pt-2 text-sm font-semibold text-slate-700">Jawaban rumpang</h3>
+			<div class="space-y-2" data-repeat-list>
+				for i, b := range q.Blanks {
+					@questionTextRow("blank", i, b.Text, "Jawaban rumpang")
+				}
+			</div>
+			<template data-repeat-tpl>
+				@questionTextRow("blank", 0, "", "Jawaban rumpang")
+			</template>
+			<input type="hidden" name="blank_count" value={ fmtInt(len(q.Blanks)) } data-repeat-count/>
+			@repeatAddButton("Tambah rumpang")
+		</div>
+	</div>
+}
+
+templ questionImageChoiceBlock(q *QuestionFormView) {
+	<div class="space-y-3" data-repeat data-repeat-min="2" data-repeat-label="alpha">
+		<h2 class="text-sm font-semibold text-slate-700">Pilihan ganda citra</h2>
+		<p class="text-xs text-slate-500">Setiap opsi memakai gambar. Unggah dari komputer atau pilih dari Media; teks opsi boleh dikosongkan.</p>
+		<div class="space-y-3" data-repeat-list>
+			for i, o := range q.Options {
+				@questionImageOptionRow(i, o)
+			}
+		</div>
+		<template data-repeat-tpl>
+			@questionImageOptionRow(0, QuestionOptionView{})
+		</template>
+		<input type="hidden" name="option_count" value={ fmtInt(len(q.Options)) } data-repeat-count/>
+		@repeatAddButton("Tambah opsi")
+	</div>
+}
+
+templ questionImageOptionRow(i int, o QuestionOptionView) {
+	<div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-[5rem_1fr_1fr_auto_auto]" data-repeat-row>
+		<input type="text" name={ fmt.Sprintf("option_key_%d", i) } value={ o.Key } placeholder="Kunci" class="field w-full" data-repeat-key-soft/>
+		<div class="min-w-0">
+			@RichTextEditorCompact(fmt.Sprintf("option_text_%d", i), o.Text, "Teks", "/adm/media")
+		</div>
+		@MediaField(fmt.Sprintf("option_media_%d", i), o.MediaID, "image")
+		<label class="flex items-center gap-2 text-sm text-slate-700">
+			<input type="checkbox" name={ fmt.Sprintf("option_correct_%d", i) } value="1" checked?={ o.Correct } class="chk h-4 w-4"/>
+			Benar
+		</label>
+		@repeatRemoveButton()
+	</div>
+}
+
+templ questionImageLabelBlock(q *QuestionFormView) {
+	<div class="space-y-3">
+		<h2 class="text-sm font-semibold text-slate-700">Label gambar</h2>
+		<p class="text-xs text-slate-500">Unggah gambar dari komputer atau pilih dari Media, lalu isi kunci label beserta posisi X dan Y dalam persen.</p>
+		<div>
+			<span class="label">Gambar</span>
+			@MediaField("image_id", q.ImageID, "image")
+		</div>
+		<div class="space-y-2" data-repeat data-repeat-min="1" data-repeat-label="num">
+			<div class="space-y-2" data-repeat-list>
+				for i, l := range q.Labels {
+					@questionLabelRow(i, l)
+				}
+			</div>
+			<template data-repeat-tpl>
+				@questionLabelRow(0, QuestionLabelView{})
+			</template>
+			<input type="hidden" name="label_count" value={ fmtInt(len(q.Labels)) } data-repeat-count/>
+			@repeatAddButton("Tambah label")
+		</div>
+	</div>
+}
+
+templ questionLabelRow(i int, l QuestionLabelView) {
+	<div class="flex items-center gap-2" data-repeat-row>
+		<span class="w-8 shrink-0 text-center font-mono text-sm text-slate-600" data-repeat-text>{ fmtInt(i + 1) }</span>
+		<div class="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-3">
+			<input type="text" name={ fmt.Sprintf("label_key_%d", i) } value={ l.Key } placeholder="Kunci label" class="field w-full"/>
+			<input type="text" name={ fmt.Sprintf("label_x_%d", i) } value={ l.X } placeholder="X (%)" class="field w-full"/>
+			<input type="text" name={ fmt.Sprintf("label_y_%d", i) } value={ l.Y } placeholder="Y (%)" class="field w-full"/>
+		</div>
+		@repeatRemoveButton()
+	</div>
+}
+
+// repeatAddButton menambah baris baru pada daftar data-repeat terdekat (editor.js).
+templ repeatAddButton(text string) {
+	<button type="button" class="btn btn-secondary btn-sm" data-repeat-add>
+		@templ.Raw(iconSVG("plus", "size-4"))
+		{ text }
+	</button>
+}
+
+// repeatRemoveButton menghapus baris data-repeat-row tempatnya berada (editor.js).
+templ repeatRemoveButton() {
+	<button type="button" class="mt-1 inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:pointer-events-none disabled:opacity-30" title="Hapus baris" aria-label="Hapus baris" data-repeat-remove>
+		@templ.Raw(iconSVG("trash", "size-4"))
+	</button>
+}
+
+// questionTypeFieldset merender blok isian hanya bila tipe soal termasuk types;
+// tipe soal tetap per nomor sesuai komposisi bank.
+templ questionTypeFieldset(q *QuestionFormView, types string) {
+	if qtypeIn(q.Type, types) {
+		<fieldset data-qtypes={ types } class="min-w-0 border-0 p-0">
+			{ children... }
+		</fieldset>
+	}
+}
+
+// categoryItemRows memberi baris item kategori: item yang ada ditambah satu
+// baris kosong, minimal tiga baris.
+func categoryItemRows(items []string) []string {
+	rows := append([]string(nil), items...)
+	rows = append(rows, "")
+	for len(rows) < 3 {
+		rows = append(rows, "")
+	}
+	return rows
+}
+
+// optionLetter memberi huruf opsi A, B, C, ... sesuai urutan baris.
+func optionLetter(i int) string {
+	if i < 26 {
+		return string(rune('A' + i))
+	}
+	return fmt.Sprintf("O%d", i+1)
+}
+
+// matrixCells menyamakan jumlah sel baris dengan jumlah kolom.
+func matrixCells(cells []string, n int) []string {
+	out := make([]string, n)
+	copy(out, cells)
+	return out
+}
+
+func qtypeIn(t int16, types string) bool {
+	for _, f := range strings.Fields(types) {
+		if f == fmt.Sprintf("%d", t) {
+			return true
+		}
+	}
+	return false
+}
+
+func questionSlotGroups(slots []QuestionSlotView) []QuestionSlotGroup {
+	var out []QuestionSlotGroup
+	for _, sl := range slots {
+		if n := len(out); n > 0 && out[n-1].TypeName == sl.TypeName && out[n-1].Extra == sl.Extra {
+			out[n-1].Slots = append(out[n-1].Slots, sl)
+			continue
+		}
+		out = append(out, QuestionSlotGroup{TypeName: sl.TypeName, Extra: sl.Extra, Slots: []QuestionSlotView{sl}})
+	}
+	return out
+}
+
+func questionSlotClass(s QuestionSlotView, current int) string {
+	c := "inline-flex h-9 w-9 items-center justify-center rounded-lg text-sm font-semibold transition "
+	if s.QuestionID != "" {
+		c += "bg-brand-600 text-white hover:bg-brand-700"
+	} else {
+		c += "border border-slate-300 bg-white text-slate-600 hover:border-brand-400 hover:text-brand-700"
+	}
+	if s.Extra {
+		c += " border-dashed"
+	}
+	if s.Number == current {
+		c += " ring-2 ring-amber-400 ring-offset-1"
+	}
+	return c
+}
+
+func questionSlotTitle(s QuestionSlotView) string {
+	t := fmt.Sprintf("Nomor %d - %s", s.Number, s.TypeName)
+	if s.QuestionID == "" {
+		return t + " (belum diisi)"
+	}
+	return t
+}

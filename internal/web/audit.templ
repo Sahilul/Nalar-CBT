@@ -1,0 +1,58 @@
+package web
+
+// AuditRow adalah satu baris log audit.
+type AuditRow struct {
+	ID        int64
+	Username  string
+	Action    string
+	Entity    string
+	EntityID  string
+	IP        string
+	CreatedAt string
+}
+
+templ AuditPage(sess SessionView, groups []NavGroup, can CanFunc, rows []AuditRow, q string, page int, total int64, perPage int) {
+	@AdminLayout("Audit Log", sess, groups, can, auditBody(rows, q, page, total, perPage))
+}
+
+templ auditBody(rows []AuditRow, q string, page int, total int64, perPage int) {
+	<div>
+		<div class="mb-4 flex items-center justify-between">
+			<h1 class="page-title">Audit Log</h1>
+			<span class="text-sm text-slate-500">{ fmtInt(int(total)) } entri</span>
+		</div>
+		<form method="get" action="/adm/audit" data-autosearch class="mb-4 flex gap-2">
+			<input type="text" name="q" value={ q } placeholder="Cari username atau aksi" class="field w-64" autocomplete="off"/>
+		</form>
+		<div class="card overflow-x-auto">
+			<table class="min-w-full divide-y divide-slate-200 text-sm">
+				<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+					<tr>
+						<th class="px-3 py-2">Waktu</th>
+						<th class="px-3 py-2">Pengguna</th>
+						<th class="px-3 py-2">Aksi</th>
+						<th class="px-3 py-2">Entitas</th>
+						<th class="px-3 py-2">ID</th>
+						<th class="px-3 py-2">IP</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-100">
+					if len(rows) == 0 {
+						<tr><td colspan="6" class="px-3 py-6 text-center text-slate-500">Belum ada log.</td></tr>
+					}
+					for _, r := range rows {
+						<tr class="hover:bg-slate-50">
+							<td class="whitespace-nowrap px-3 py-2 text-slate-600">{ r.CreatedAt }</td>
+							<td class="px-3 py-2 font-medium text-slate-800">{ r.Username }</td>
+							<td class="px-3 py-2"><span class="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{ r.Action }</span></td>
+							<td class="px-3 py-2 text-slate-600">{ r.Entity }</td>
+							<td class="px-3 py-2 font-mono text-xs text-slate-500">{ r.EntityID }</td>
+							<td class="px-3 py-2 text-slate-500">{ r.IP }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		@pager(page, total, perPage, "/adm/audit?q="+q)
+	</div>
+}

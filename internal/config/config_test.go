@@ -1,0 +1,131 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+// envMap membuat fungsi lookup dari map, meniru os.LookupEnv.
+func envMap(m map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) {
+		v, ok := m[k]
+		return v, ok
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	cfg, err := LoadFrom(envMap(nil))
+	if err != nil {
+		t.Fatalf("LoadFrom() error = %v", err)
+	}
+	if cfg.Env != EnvDevelopment {
+		t.Errorf("Env = %q, want %q", cfg.Env, EnvDevelopment)
+	}
+	if cfg.HTTP.Port != 9989 {
+		t.Errorf("HTTP.Port = %d, want 9989", cfg.HTTP.Port)
+	}
+	if got, want := cfg.HTTP.Addr(), "0.0.0.0:9989"; got != want {
+		t.Errorf("HTTP.Addr() = %q, want %q", got, want)
+	}
+	if cfg.Redis.Addr != "localhost:6380" {
+		t.Errorf("Redis.Addr = %q, want localhost:6380", cfg.Redis.Addr)
+	}
+	if cfg.Postgres.URL == "" {
+		t.Error("Postgres.URL kosong")
+	}
+	if cfg.S3.Bucket == "" {
+		t.Error("S3.Bucket kosong")
+	}
+}
+
+func TestLoadOverride(t *testing.T) {
+	cfg, err := LoadFrom(envMap(map[string]string{
+		"APP_ENV":            "production",
+		"LOG_LEVEL":          "debug",
+		"HTTP_HOST":          "127.0.0.1",
+		"HTTP_PORT":          "8080",
+		"DATABASE_URL":       "postgres://u:p@db:5432/nalar?sslmode=disable",
+		"DATABASE_MAX_CONNS": "50",
+		"DATABASE_MIN_CONNS": "5",
+		"REDIS_ADDR":         "redis:6379",
+		"REDIS_PASSWORD":     "rahasia",
+		"REDIS_DB":           "15",
+		"S3_ENDPOINT":        "minio:9000",
+		"S3_ACCESS_KEY":      "ak",
+		"S3_SECRET_KEY":      "sk",
+		"S3_BUCKET":          "bucket",
+		"S3_USE_SSL":         "true",
+		"S3_REGION":          "ap-southeast-1",
+	}))
+	if err != nil {
+		t.Fatalf("LoadFrom() error = %v", err)
+	}
+	if !cfg.IsProduction() {
+		t.Errorf("IsProduction() = false, want true")
+	}
+	if cfg.LogLevel != "debug" {
+		t.Errorf("LogLevel = %q, want debug", cfg.LogLevel)
+	}
+	if got, want := cfg.HTTP.Addr(), "127.0.0.1:8080"; got != want {
+		t.Errorf("HTTP.Addr() = %q, want %q", got, want)
+	}
+	if cfg.Postgres.MaxConns != 50 || cfg.Postgres.MinConns != 5 {
+		t.Errorf("Postgres conns = %d/%d, want 50/5", cfg.Postgres.MinConns, cfg.Postgres.MaxConns)
+	}
+	if cfg.Redis.DB != 15 || cfg.Redis.Password != "rahasia" {
+		t.Errorf("Redis = %+v, want DB 15 + password", cfg.Redis)
+	}
+	if !cfg.S3.UseSSL || cfg.S3.Region != "ap-southeast-1" {
+		t.Errorf("S3 = %+v, want UseSSL true + region", cfg.S3)
+	}
+}
+
+func TestLoadInvalid(t *testing.T) {
+	tests := []struct {
+		name    string
+		env     map[string]string
+		wantSub string
+	}{
+		{"env tidak dikenal", map[string]string{"APP_ENV": "staging"}, "APP_ENV"},
+		{"log level salah", map[string]string{"LOG_LEVEL": "verbose"}, "LOG_LEVEL"},
+		{"port bukan angka", map[string]string{"HTTP_PORT": "abc"}, "HTTP_PORT"},
+		{"port di luar rentang", map[string]string{"HTTP_PORT": "70000"}, "HTTP_PORT"},
+		{"max conns nol", map[string]string{"DATABASE_MAX_CONNS": "0"}, "DATABASE_MAX_CONNS"},
+		{"min > max", map[string]string{"DATABASE_MAX_CONNS": "2", "DATABASE_MIN_CONNS": "5"}, "DATABASE_MIN_CONNS"},
+		{"redis db negatif", map[string]string{"REDIS_DB": "-1"}, "REDIS_DB"},
+		{"s3 ssl salah", map[string]string{"S3_USE_SSL": "ya"}, "S3_USE_SSL"},
+		{"database url kosong", map[string]string{"DATABASE_URL": ""}, "DATABASE_URL"},
+		{"database url skema salah", map[string]string{"DATABASE_URL": "mysql://x/y"}, "DATABASE_URL"},
+		{"redis addr kosong", map[string]string{"REDIS_ADDR": ""}, "REDIS_ADDR"},
+		{"s3 bucket kosong", map[string]string{"S3_BUCKET": ""}, "S3_BUCKET"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := LoadFrom(envMap(tt.env))
+			if err == nil {
+				t.Fatalf("LoadFrom() error = nil, want error mengandung %q", tt.wantSub)
+			}
+			if !strings.Contains(err.Error(), tt.wantSub) {
+				t.Errorf("error = %q, want mengandung %q", err.Error(), tt.wantSub)
+			}
+		})
+	}
+}
+
+func TestValidateMultipleErrors(t *testing.T) {
+	_, err := LoadFrom(envMap(map[string]string{
+		"HTTP_PORT":    "0",
+		"REDIS_ADDR":   "",
+		"S3_BUCKET":    "",
+		"DATABASE_URL": "",
+	}))
+	if err == nil {
+		t.Fatal("LoadFrom() error = nil, want error")
+	}
+	msg := err.Error()
+	for _, want := range []string{"HTTP_PORT", "REDIS_ADDR", "S3_BUCKET", "DATABASE_URL"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error tidak menyebut %q: %s", want, msg)
+		}
+	}
+}

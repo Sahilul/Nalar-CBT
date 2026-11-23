@@ -1,0 +1,32 @@
+# Konfigurasi Prometheus Nalar CBT (F6S.5).
+#
+# Target app mengikuti nama service compose. Pada profil medium/large app
+# berjalan sebagai `app-lb` yang di-scale, sehingga DNS Docker mengembalikan
+# beberapa alamat dan Prometheus men-scrape semuanya.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: nalar
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: nalar-app
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["app:9989"]
+        labels:
+          tier: app
+
+  - job_name: nalar-app-lb
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["app-lb:9989"]
+        labels:
+          tier: app
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

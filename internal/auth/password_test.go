@@ -1,0 +1,54 @@
+package auth
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestHashAndVerify(t *testing.T) {
+	hash, err := HashPassword("rahasia123")
+	if err != nil {
+		t.Fatalf("HashPassword error = %v", err)
+	}
+	if !strings.HasPrefix(hash, "$argon2id$v=19$") {
+		t.Fatalf("hash tidak berformat PHC argon2id: %q", hash)
+	}
+
+	ok, err := VerifyPassword("rahasia123", hash)
+	if err != nil {
+		t.Fatalf("VerifyPassword error = %v", err)
+	}
+	if !ok {
+		t.Fatal("password benar ditolak")
+	}
+
+	ok, err = VerifyPassword("salah", hash)
+	if err != nil {
+		t.Fatalf("VerifyPassword(salah) error = %v", err)
+	}
+	if ok {
+		t.Fatal("password salah diterima")
+	}
+}
+
+func TestHashIsSalted(t *testing.T) {
+	a, err := HashPassword("sama")
+	if err != nil {
+		t.Fatalf("HashPassword error = %v", err)
+	}
+	b, err := HashPassword("sama")
+	if err != nil {
+		t.Fatalf("HashPassword error = %v", err)
+	}
+	if a == b {
+		t.Fatal("dua hash password sama identik; salt tidak acak")
+	}
+}
+
+func TestVerifyInvalidHash(t *testing.T) {
+	for _, in := range []string{"", "bukan-hash", "$argon2i$v=19$m=1,t=1,p=1$aa$bb", "$argon2id$v=99$m=1,t=1,p=1$aa$bb"} {
+		if _, err := VerifyPassword("x", in); err == nil {
+			t.Errorf("VerifyPassword(%q) seharusnya error", in)
+		}
+	}
+}

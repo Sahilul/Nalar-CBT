@@ -1,0 +1,88 @@
+package web
+
+// RichTextEditor merender editor rich text berbasis contenteditable.
+// Nilai disimpan di hidden input bernama name (HTML), dan pratinjau
+// merender rumus KaTeX dari penanda $...$ / $$...$$.
+//
+// Param:
+//   - name: nama field form (hidden input)
+//   - value: HTML awal
+//   - placeholder: teks bantuan saat kosong
+//   - mediaURL: URL halaman pemilih media (boleh kosong = tombol gambar disembunyikan)
+templ RichTextEditor(name, value, placeholder, mediaURL string) {
+	@richTextEditor("rte", name, value, placeholder, mediaURL)
+}
+
+// RichTextEditorCompact adalah varian ringkas (tinggi kecil) untuk opsi jawaban,
+// dengan toolbar yang sama termasuk unggah gambar.
+templ RichTextEditorCompact(name, value, placeholder, mediaURL string) {
+	@richTextEditor("rte rte-compact", name, value, placeholder, mediaURL)
+}
+
+templ richTextEditor(class, name, value, placeholder, mediaURL string) {
+	<div class={ class } data-rte data-media-url={ mediaURL }>
+		<div class="rte-toolbar" role="toolbar" aria-label="Format teks">
+			<button type="button" class="rte-btn" data-cmd="bold" title="Tebal (Ctrl+B)"><b>B</b></button>
+			<button type="button" class="rte-btn" data-cmd="italic" title="Miring (Ctrl+I)"><i>I</i></button>
+			<button type="button" class="rte-btn" data-cmd="underline" title="Garis bawah (Ctrl+U)"><u>U</u></button>
+			<span class="rte-sep"></span>
+			<button type="button" class="rte-btn" data-block="h2" title="Judul">H2</button>
+			<button type="button" class="rte-btn" data-block="h3" title="Sub judul">H3</button>
+			<button type="button" class="rte-btn" data-block="p" title="Paragraf">¶</button>
+			<span class="rte-sep"></span>
+			<button type="button" class="rte-btn" data-cmd="insertUnorderedList" title="Daftar butir">•</button>
+			<button type="button" class="rte-btn" data-cmd="insertOrderedList" title="Daftar nomor">1.</button>
+			<span class="rte-sep"></span>
+			<button type="button" class="rte-btn" data-align="left" title="Rata kiri">⇤</button>
+			<button type="button" class="rte-btn" data-align="center" title="Rata tengah">↔</button>
+			<button type="button" class="rte-btn" data-align="right" title="Rata kanan">⇥</button>
+			<span class="rte-sep"></span>
+			<button type="button" class="rte-btn" data-math title="Sisipkan rumus">∑</button>
+			if mediaURL != "" {
+				<button type="button" class="rte-btn" data-image title="Sisipkan gambar (unggah atau pilih dari Media)">@templ.Raw(iconSVG("image", "size-4"))</button>
+			}
+			<span class="rte-sep"></span>
+			<button type="button" class="rte-btn" data-toggle-preview title="Pratinjau">@templ.Raw(iconSVG("monitor", "size-4"))</button>
+		</div>
+		<div class="rte-editor" contenteditable="true" data-rte-input data-placeholder={ placeholder }>@templ.Raw(value)</div>
+		<div class="rte-preview hidden" data-rte-preview></div>
+		<input type="hidden" name={ name } value={ value } data-rte-value/>
+	</div>
+}
+
+// MediaField adalah input ID media dengan tombol unggah/pilih dan pratinjau.
+// kind: "image" atau "audio".
+templ MediaField(name, value, kind string) {
+	<div class="media-field flex items-center gap-2" data-media-field data-kind={ kind }>
+		<input type="hidden" name={ name } value={ value } data-media-value/>
+		<div class="media-field-preview" data-media-preview>
+			if value != "" {
+				if kind == "audio" {
+					<audio controls preload="none" src={ templ.SafeURL("/adm/media/" + value + "/file") }></audio>
+				} else {
+					<img src={ templ.SafeURL("/adm/media/" + value + "/file") } alt=""/>
+				}
+			} else {
+				<span class="text-xs text-slate-400">Belum ada { mediaKindLabel(kind) }</span>
+			}
+		</div>
+		<button type="button" class="btn btn-secondary btn-sm" data-media-pick>
+			@templ.Raw(iconSVG("upload", "size-4"))
+			Pilih
+		</button>
+		<button type="button" class="btn btn-link btn-sm" data-media-clear title="Hapus" hidden?={ value == "" }>Hapus</button>
+	</div>
+}
+
+func mediaKindLabel(kind string) string {
+	if kind == "audio" {
+		return "audio"
+	}
+	return "gambar"
+}
+
+// RichTextView merender HTML tersimpan sebagai tampilan baca-saja
+// dengan rumus KaTeX yang sudah dirender.
+templ RichTextView(html string) {
+	<div class="rte-view" data-rte-view>{ html }</div>
+}

@@ -1,0 +1,77 @@
+package web
+
+// PermRowView adalah satu baris matriks hak akses.
+type PermRowView struct {
+	ID          int32
+	Code        string
+	Module      string
+	Action      string
+	Description string
+	RoleIDs     []int16
+}
+
+// RoleCol adalah kolom role di matriks.
+type RoleCol struct {
+	ID   int16
+	Code string
+	Name string
+}
+
+// HakAksesPage menampilkan matriks role × izin.
+templ HakAksesPage(sess SessionView, groups []NavGroup, can CanFunc, roles []RoleCol, rows []PermRowView, flash, csrf string) {
+	@AdminLayout("Hak Akses", sess, groups, can, hakAksesBody(roles, rows, flash, csrf))
+}
+
+templ hakAksesBody(roles []RoleCol, rows []PermRowView, flash, csrf string) {
+	<div class="card p-6">
+		<h1 class="page-title mb-2">Hak Akses</h1>
+		<p class="mb-4 text-sm text-slate-600">Centang izin untuk tiap role, lalu simpan. Perubahan berlaku pada request berikutnya.</p>
+		if flash != "" {
+			<div class="alert alert-ok mb-4">{ flash }</div>
+		}
+		<form method="post" action="/adm/hak-akses">
+			@csrfField(csrf)
+			for _, r := range roles {
+				<input type="hidden" name={ "role_" + fmtInt(int(r.ID)) } value="1"/>
+			}
+			<div class="overflow-x-auto">
+				<table class="w-full text-left text-sm">
+					<thead class="border-b border-slate-200 text-xs uppercase text-slate-500">
+						<tr>
+							<th class="py-2">Modul</th>
+							<th class="py-2">Izin</th>
+							for _, r := range roles {
+								<th class="py-2 text-center">{ r.Name }</th>
+							}
+						</tr>
+					</thead>
+					<tbody>
+						for _, p := range rows {
+							<tr class="border-b border-slate-100">
+								<td class="py-1.5 text-slate-500">{ p.Module }</td>
+								<td class="py-1.5 font-mono text-xs text-slate-700">{ p.Code }</td>
+								for _, r := range roles {
+									<td class="py-1.5 text-center">
+										<input type="checkbox" name={ "perm_" + fmtInt(int(r.ID)) } value={ fmtInt(int(p.ID)) } checked?={ hasRole(p.RoleIDs, r.ID) }/>
+									</td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<div class="mt-4">
+				<button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+			</div>
+		</form>
+	</div>
+}
+
+func hasRole(ids []int16, id int16) bool {
+	for _, v := range ids {
+		if v == id {
+			return true
+		}
+	}
+	return false
+}

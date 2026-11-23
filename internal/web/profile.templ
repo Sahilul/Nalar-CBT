@@ -1,0 +1,57 @@
+package web
+
+// ProfileView adalah data yang ditampilkan di halaman profil.
+type ProfileView struct {
+	Username string
+	Name     string
+	Email    string
+	RoleName string
+}
+
+templ ProfilePage(sess SessionView, groups []NavGroup, can CanFunc, p ProfileView, errMsg, flash, csrf string) {
+	@AdminLayout("Profil", sess, groups, can, profileBody(p, errMsg, flash, csrf))
+}
+
+templ profileBody(p ProfileView, errMsg, flash, csrf string) {
+	<div class="mx-auto max-w-2xl">
+		<h1 class="page-title mb-4">Profil Saya</h1>
+		if flash != "" {
+			<div class="alert alert-ok mb-4">{ flash }</div>
+		}
+		if errMsg != "" {
+			<div class="alert alert-err mb-4">{ errMsg }</div>
+		}
+		<form method="post" action="/adm/profil" class="card p-6 space-y-4">
+			@csrfField(csrf)
+			<div>
+				<label class="label">Username</label>
+				<input type="text" value={ p.Username } disabled class="field w-full"/>
+			</div>
+			<div>
+				<label class="label">Role</label>
+				<input type="text" value={ p.RoleName } disabled class="field w-full"/>
+			</div>
+			<div>
+				<label for="name" class="label">Nama</label>
+				<input id="name" name="name" type="text" value={ p.Name } required class="field w-full"/>
+			</div>
+			<div>
+				<label for="email" class="label">Email</label>
+				<input id="email" name="email" type="email" value={ p.Email } class="field w-full"/>
+			</div>
+			<hr class="border-slate-200"/>
+			<p class="text-sm text-slate-500">Kosongkan kolom password bila tidak ingin mengganti.</p>
+			<div>
+				<label for="current_password" class="label">Password lama</label>
+				<input id="current_password" name="current_password" type="password" autocomplete="current-password" class="field w-full"/>
+			</div>
+			<div>
+				<label for="new_password" class="label">Password baru</label>
+				<input id="new_password" name="new_password" type="password" autocomplete="new-password" class="field w-full"/>
+			</div>
+			<div class="flex justify-end">
+				<button type="submit" class="btn btn-primary">Simpan</button>
+			</div>
+		</form>
+	</div>
+}

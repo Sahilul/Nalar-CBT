@@ -1,0 +1,243 @@
+package web
+
+import "strconv"
+
+// PrintSchool adalah data kop instansi pada lembar cetak.
+type PrintSchool struct {
+	Name string
+	City string
+	Addr string
+	Logo string
+	Kop  string
+}
+
+// ResultPrintAnswer adalah satu jawaban pada lembar hasil.
+type ResultPrintAnswer struct {
+	Number   int
+	Part     int
+	TypeName string
+	Text     string
+	Answer   string
+	Key      string
+	Doubtful bool
+}
+
+// ResultPrint adalah data lembar hasil satu peserta.
+type ResultPrint struct {
+	School      PrintSchool
+	ExamNo      string
+	Name        string
+	Major       string
+	Schedule    string
+	Event       string
+	Status      string
+	Score       string
+	StartedAt   string
+	SubmittedAt string
+	BlurCount   int
+	WithKey     bool
+	Answers     []ResultPrintAnswer
+}
+
+// LedgerPrintRow adalah satu baris ledger cetak.
+type LedgerPrintRow struct {
+	ExamNo string
+	Name   string
+	Major  string
+	Cells  []string
+	Total  string
+}
+
+// LedgerPrint adalah data ledger cetak satu event.
+type LedgerPrint struct {
+	School  PrintSchool
+	Event   string
+	Columns []string
+	Rows    []LedgerPrintRow
+}
+
+templ printStyles() {
+	<style>
+		@page { size: A4; margin: 15mm 14mm; }
+		body { font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #111; margin: 0; }
+		.sheet { max-width: 182mm; margin: 0 auto; padding: 8mm 0; }
+		.sheet.wide { max-width: 270mm; }
+		h1 { font-size: 14pt; text-align: center; margin: 0 0 4mm; }
+		table.info td { padding: 0.5mm 2mm 0.5mm 0; vertical-align: top; }
+		table.grid { border-collapse: collapse; width: 100%; font-size: 10pt; margin-top: 3mm; }
+		table.grid th, table.grid td { border: 1px solid #666; padding: 1mm 2mm; text-align: left; vertical-align: top; }
+		table.grid th { background: #f1f5f9; }
+		table.grid td.num { text-align: right; white-space: nowrap; }
+		table.grid tr { page-break-inside: avoid; }
+		.score { font-size: 16pt; font-weight: bold; }
+		.sign { margin-top: 12mm; display: flex; justify-content: flex-end; }
+		.sign div { text-align: center; min-width: 60mm; }
+		.toolbar { position: fixed; top: 8px; right: 8px; display: flex; gap: 8px; }
+		.toolbar a, .toolbar button { font-family: system-ui, sans-serif; font-size: 12px; padding: 6px 12px; border-radius: 4px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; text-decoration: none; color: #0f172a; }
+		.kop { display: flex; align-items: center; gap: 4mm; }
+		.kop-logo { max-height: 20mm; max-width: 20mm; }
+		.kop-text { flex: 1; text-align: center; }
+		.kop-name { font-size: 14pt; font-weight: bold; white-space: pre-line; }
+		.kop-sub { font-size: 10pt; color: #333; }
+		.kop-rule { border-top: 2px solid #111; margin: 2mm 0 4mm; }
+		@media print { .toolbar { display: none; } }
+	</style>
+}
+
+templ printKop(s PrintSchool) {
+	if s.Name != "" || s.Kop != "" {
+		<div class="kop">
+			if s.Logo != "" {
+				<img class="kop-logo" src={ templ.SafeURL(s.Logo) } alt=""/>
+			}
+			<div class="kop-text">
+				if s.Kop != "" {
+					<div class="kop-name">{ s.Kop }</div>
+				} else {
+					<div class="kop-name">{ s.Name }</div>
+				}
+				if s.Addr != "" {
+					<div class="kop-sub">{ s.Addr }</div>
+				}
+				if s.City != "" {
+					<div class="kop-sub">{ s.City }</div>
+				}
+			</div>
+		</div>
+		<div class="kop-rule"></div>
+	}
+}
+
+templ printToolbar(back string) {
+	<div class="toolbar">
+		<button type="button" onclick="window.print()">Cetak</button>
+		<a href={ templ.SafeURL(back) }>Kembali</a>
+	</div>
+}
+
+// ResultPrintPage adalah lembar hasil ujian satu peserta siap cetak.
+templ ResultPrintPage(p ResultPrint) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ "Hasil " + p.ExamNo + " " + p.Name }</title>
+			@printStyles()
+		</head>
+		<body>
+			@printToolbar("/adm/hasil")
+			<div class="sheet">
+				@printKop(p.School)
+				<h1>LEMBAR HASIL UJIAN</h1>
+				<table class="info">
+					<tr><td>No. Ujian</td><td>:</td><td>{ p.ExamNo }</td></tr>
+					<tr><td>Nama</td><td>:</td><td>{ p.Name }</td></tr>
+					<tr><td>Jurusan</td><td>:</td><td>{ p.Major }</td></tr>
+					<tr><td>Event</td><td>:</td><td>{ p.Event }</td></tr>
+					<tr><td>Jadwal</td><td>:</td><td>{ p.Schedule }</td></tr>
+					<tr><td>Mulai / Selesai</td><td>:</td><td>{ p.StartedAt } / { p.SubmittedAt }</td></tr>
+					<tr><td>Status</td><td>:</td><td>{ p.Status }</td></tr>
+					<tr><td>Keluar layar</td><td>:</td><td>{ strconv.Itoa(p.BlurCount) } kali</td></tr>
+					<tr><td>Nilai</td><td>:</td><td class="score">{ p.Score }</td></tr>
+				</table>
+				<table class="grid">
+					<thead>
+						<tr>
+							<th style="width:10mm">No</th>
+							<th>Soal</th>
+							<th style="width:40mm">Jawaban</th>
+							if p.WithKey {
+								<th style="width:40mm">Kunci</th>
+							}
+						</tr>
+					</thead>
+					<tbody>
+						for _, a := range p.Answers {
+							<tr>
+								<td class="num">{ strconv.Itoa(a.Number) }</td>
+								<td>
+									<div style="font-size:9pt;color:#555">{ "Bagian " + strconv.Itoa(a.Part) + " | " + a.TypeName }
+										if a.Doubtful {
+											{ " | Ragu" }
+										}
+									</div>
+									<div>{ a.Text }</div>
+								</td>
+								<td style="white-space:pre-wrap">{ a.Answer }</td>
+								if p.WithKey {
+									<td style="white-space:pre-wrap">{ a.Key }</td>
+								}
+							</tr>
+						}
+						if len(p.Answers) == 0 {
+							<tr><td colspan="4" style="text-align:center">Belum ada jawaban.</td></tr>
+						}
+					</tbody>
+				</table>
+				<div class="sign">
+					<div>
+						if p.School.City != "" {
+							{ p.School.City + ", ...................." }
+						} else {
+							{ "...................." }
+						}
+						<br/>Pengawas<br/><br/><br/><br/>( .............................. )
+					</div>
+				</div>
+			</div>
+		</body>
+	</html>
+}
+
+// LedgerPrintPage adalah ledger nilai satu event siap cetak.
+templ LedgerPrintPage(p LedgerPrint) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ "Ledger " + p.Event }</title>
+			@printStyles()
+			<style>@page { size: A4 landscape; }</style>
+		</head>
+		<body>
+			@printToolbar("/adm/ledger")
+			<div class="sheet wide">
+				@printKop(p.School)
+				<h1>{ "LEDGER NILAI " + p.Event }</h1>
+				<table class="grid">
+					<thead>
+						<tr>
+							<th style="width:8mm">#</th>
+							<th>No. Ujian</th>
+							<th>Nama</th>
+							<th>Jurusan</th>
+							for _, col := range p.Columns {
+								<th>{ col }</th>
+							}
+							<th>Total</th>
+						</tr>
+					</thead>
+					<tbody>
+						for i, r := range p.Rows {
+							<tr>
+								<td class="num">{ strconv.Itoa(i + 1) }</td>
+								<td>{ r.ExamNo }</td>
+								<td>{ r.Name }</td>
+								<td>{ r.Major }</td>
+								for _, v := range r.Cells {
+									<td class="num">{ v }</td>
+								}
+								<td class="num"><b>{ r.Total }</b></td>
+							</tr>
+						}
+						if len(p.Rows) == 0 {
+							<tr><td colspan={ strconv.Itoa(len(p.Columns) + 5) } style="text-align:center">Belum ada data.</td></tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</body>
+	</html>
+}

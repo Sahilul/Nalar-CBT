@@ -1,0 +1,274 @@
+// Package config memuat dan memvalidasi konfigurasi dari environment.
+//
+// Semua nilai dibaca dari environment (boleh dari file .env saat development).
+// Nilai yang tidak valid menghasilkan error yang menyebut nama variabelnya,
+// sehingga operator sekolah bisa memperbaiki tanpa membaca kode.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Environment adalah mode jalan aplikasi.
+type Environment string
+
+const (
+	EnvDevelopment Environment = "development"
+	EnvProduction  Environment = "production"
+	EnvTest        Environment = "test"
+)
+
+// Config adalah konfigurasi lengkap aplikasi.
+type Config struct {
+	Env      Environment
+	LogLevel string
+	HTTP     HTTP
+	Postgres Postgres
+	Redis    Redis
+	S3       S3
+	Exam     Exam
+}
+
+// Exam berisi konfigurasi aplikasi peserta.
+type Exam struct {
+	// FinishText adalah teks custom pada halaman selesai ujian.
+	FinishText string
+	// ExoSecret adalah kunci rahasia exam browser (QR setup perangkat).
+	ExoSecret string
+}
+
+// HTTP berisi konfigurasi server HTTP.
+type HTTP struct {
+	Host            string
+	Port            int
+	ReadTimeout     time.Duration
+	WriteTimeout    time.Duration
+	IdleTimeout     time.Duration
+	ShutdownTimeout time.Duration
+}
+
+// Addr mengembalikan alamat listen, mis. "0.0.0.0:9989".
+func (h HTTP) Addr() string {
+	return fmt.Sprintf("%s:%d", h.Host, h.Port)
+}
+
+// Postgres berisi konfigurasi koneksi database.
+type Postgres struct {
+	URL             string
+	ReplicaURL      string
+	MaxConns        int32
+	MinConns        int32
+	MaxConnLifetime time.Duration
+	MaxConnIdleTime time.Duration
+}
+
+// Redis berisi konfigurasi koneksi Redis.
+type Redis struct {
+	Addr     string
+	Password string
+	DB       int
+}
+
+// S3 berisi konfigurasi object storage (MinIO/S3).
+type S3 struct {
+	Endpoint  string
+	AccessKey string
+	SecretKey string
+	Bucket    string
+	UseSSL    bool
+	Region    string
+}
+
+// Default mengembalikan konfigurasi default untuk development.
+func Default() Config {
+	return Config{
+		Env:      EnvDevelopment,
+		LogLevel: "info",
+		HTTP: HTTP{
+			Host:            "0.0.0.0",
+			Port:            9989,
+			ReadTimeout:     30 * time.Second,
+			WriteTimeout:    30 * time.Second,
+			IdleTimeout:     120 * time.Second,
+			ShutdownTimeout: 15 * time.Second,
+		},
+		Postgres: Postgres{
+			URL:             "postgres://nalar:nalar@localhost:5435/nalar?sslmode=disable",
+			MaxConns:        20,
+			MinConns:        2,
+			MaxConnLifetime: time.Hour,
+			MaxConnIdleTime: 30 * time.Minute,
+		},
+		Redis: Redis{
+			Addr: "localhost:6380",
+			DB:   0,
+		},
+		S3: S3{
+			Endpoint:  "localhost:9010",
+			AccessKey: "nalar",
+			SecretKey: "nalar-secret",
+			Bucket:    "nalar",
+			UseSSL:    false,
+			Region:    "us-east-1",
+		},
+		Exam: Exam{
+			FinishText: "Ujian Anda telah selesai. Silakan hubungi pengawas bila ada kendala.",
+			ExoSecret:  "nalar-exo-secret",
+		},
+	}
+}
+
+// Load membaca konfigurasi dari environment, memakai Default() sebagai dasar.
+func Load() (Config, error) {
+	return LoadFrom(os.LookupEnv)
+}
+
+// LoadFrom membaca konfigurasi memakai fungsi lookup tertentu (untuk test).
+func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
+	cfg := Default()
+	var errs []error
+
+	if v, ok := lookup("APP_ENV"); ok {
+		switch Environment(strings.ToLower(v)) {
+		case EnvDevelopment, EnvProduction, EnvTest:
+			cfg.Env = Environment(strings.ToLower(v))
+		default:
+			errs = append(errs, fmt.Errorf("APP_ENV: nilai %q tidak dikenal (pilihan: development, production, test)", v))
+		}
+	}
+
+	if v, ok := lookup("LOG_LEVEL"); ok {
+		switch strings.ToLower(v) {
+		case "debug", "info", "warn", "error":
+			cfg.LogLevel = strings.ToLower(v)
+		default:
+			errs = append(errs, fmt.Errorf("LOG_LEVEL: nilai %q tidak dikenal (pilihan: debug, info, warn, error)", v))
+		}
+	}
+
+	if v, ok := lookup("HTTP_HOST"); ok {
+		cfg.HTTP.Host = v
+	}
+	if v, ok := lookup("HTTP_PORT"); ok {
+		port, err := strconv.Atoi(v)
+		if err != nil || port < 1 || port > 65535 {
+			errs = append(errs, fmt.Errorf("HTTP_PORT: %q bukan port valid (1-65535)", v))
+		} else {
+			cfg.HTTP.Port = port
+		}
+	}
+
+	if v, ok := lookup("DATABASE_URL"); ok {
+		cfg.Postgres.URL = v
+	}
+	if v, ok := lookup("DATABASE_REPLICA_URL"); ok {
+		cfg.Postgres.ReplicaURL = v
+	}
+	if v, ok := lookup("DATABASE_MAX_CONNS"); ok {
+		n, err := strconv.ParseInt(v, 10, 32)
+		if err != nil || n < 1 {
+			errs = append(errs, fmt.Errorf("DATABASE_MAX_CONNS: %q bukan bilangan bulat positif", v))
+		} else {
+			cfg.Postgres.MaxConns = int32(n)
+		}
+	}
+	if v, ok := lookup("DATABASE_MIN_CONNS"); ok {
+		n, err := strconv.ParseInt(v, 10, 32)
+		if err != nil || n < 0 {
+			errs = append(errs, fmt.Errorf("DATABASE_MIN_CONNS: %q bukan bilangan bulat >= 0", v))
+		} else {
+			cfg.Postgres.MinConns = int32(n)
+		}
+	}
+
+	if v, ok := lookup("REDIS_ADDR"); ok {
+		cfg.Redis.Addr = v
+	}
+	if v, ok := lookup("REDIS_PASSWORD"); ok {
+		cfg.Redis.Password = v
+	}
+	if v, ok := lookup("REDIS_DB"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			errs = append(errs, fmt.Errorf("REDIS_DB: %q bukan bilangan bulat >= 0", v))
+		} else {
+			cfg.Redis.DB = n
+		}
+	}
+
+	if v, ok := lookup("S3_ENDPOINT"); ok {
+		cfg.S3.Endpoint = v
+	}
+	if v, ok := lookup("S3_ACCESS_KEY"); ok {
+		cfg.S3.AccessKey = v
+	}
+	if v, ok := lookup("S3_SECRET_KEY"); ok {
+		cfg.S3.SecretKey = v
+	}
+	if v, ok := lookup("S3_BUCKET"); ok {
+		cfg.S3.Bucket = v
+	}
+	if v, ok := lookup("S3_USE_SSL"); ok {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("S3_USE_SSL: %q bukan boolean (true/false)", v))
+		} else {
+			cfg.S3.UseSSL = b
+		}
+	}
+	if v, ok := lookup("S3_REGION"); ok {
+		cfg.S3.Region = v
+	}
+
+	if v, ok := lookup("EXAM_FINISH_TEXT"); ok {
+		cfg.Exam.FinishText = v
+	}
+	if v, ok := lookup("EXAM_EXO_SECRET"); ok {
+		cfg.Exam.ExoSecret = v
+	}
+
+	if err := cfg.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if len(errs) > 0 {
+		return Config{}, errors.Join(errs...)
+	}
+	return cfg, nil
+}
+
+// Validate memeriksa konsistensi konfigurasi.
+func (c Config) Validate() error {
+	var errs []error
+
+	if c.HTTP.Port < 1 || c.HTTP.Port > 65535 {
+		errs = append(errs, fmt.Errorf("HTTP_PORT: %d di luar rentang 1-65535", c.HTTP.Port))
+	}
+	if c.Postgres.URL == "" {
+		errs = append(errs, errors.New("DATABASE_URL: wajib diisi"))
+	} else if u, err := url.Parse(c.Postgres.URL); err != nil {
+		errs = append(errs, fmt.Errorf("DATABASE_URL: %w", err))
+	} else if u.Scheme != "postgres" && u.Scheme != "postgresql" {
+		errs = append(errs, fmt.Errorf("DATABASE_URL: skema %q tidak didukung (pakai postgres://)", u.Scheme))
+	}
+	if c.Postgres.MinConns > c.Postgres.MaxConns {
+		errs = append(errs, fmt.Errorf("DATABASE_MIN_CONNS (%d) tidak boleh lebih besar dari DATABASE_MAX_CONNS (%d)",
+			c.Postgres.MinConns, c.Postgres.MaxConns))
+	}
+	if c.Redis.Addr == "" {
+		errs = append(errs, errors.New("REDIS_ADDR: wajib diisi"))
+	}
+	if c.S3.Bucket == "" {
+		errs = append(errs, errors.New("S3_BUCKET: wajib diisi"))
+	}
+
+	return errors.Join(errs...)
+}
+
+// IsProduction melaporkan apakah aplikasi berjalan di mode produksi.
+func (c Config) IsProduction() bool { return c.Env == EnvProduction }

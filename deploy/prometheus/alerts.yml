@@ -1,0 +1,85 @@
+# Aturan alert Prometheus Nalar CBT (F6S.5).
+#
+# Semua ekspresi memakai metrik yang benar-benar diekspor aplikasi:
+#   nalar_http_requests_total{method,route,status}
+#   nalar_http_request_duration_seconds_bucket{method,route}
+#   nalar_http_in_flight_requests
+#   go_goroutines, process_resident_memory_bytes
+groups:
+  - name: nalar-http
+    interval: 30s
+    rules:
+      - alert: NalarErrorRateTinggi
+        expr: |
+          sum(rate(nalar_http_requests_total{status=~"5.."}[5m]))
+            /
+          sum(rate(nalar_http_requests_total[5m])) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Rasio error 5xx di atas 1%"
+          description: "Rasio error 5xx {{ $value | humanizePercentage }} selama 5 menit terakhir."
+
+      - alert: NalarLatensiP95Tinggi
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(nalar_http_request_duration_seconds_bucket[5m]))
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latensi p95 di atas 500 ms"
+          description: "p95 latensi HTTP {{ $value | humanizeDuration }} selama 5 menit terakhir."
+
+      - alert: NalarLatensiAutosaveTinggi
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(nalar_http_request_duration_seconds_bucket{route="/api/peserta/jawab"}[5m]))
+          ) > 0.15
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Autosave jawaban p95 di atas 150 ms"
+          description: "p95 /api/peserta/jawab {{ $value | humanizeDuration }}; target < 150 ms."
+
+      - alert: NalarRequestMenggantung
+        expr: nalar_http_in_flight_requests > 200
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Terlalu banyak request berjalan bersamaan"
+          description: "{{ $value }} request sedang diproses pada {{ $labels.instance }}."
+
+  - name: nalar-runtime
+    interval: 30s
+    rules:
+      - alert: NalarAppDown
+        expr: up{job=~"nalar-app.*"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Instance aplikasi tidak dapat di-scrape"
+          description: "Target {{ $labels.instance }} gagal di-scrape lebih dari 1 menit."
+
+      - alert: NalarMemoriTinggi
+        expr: process_resident_memory_bytes{job=~"nalar-app.*"} > 1.5e9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RSS aplikasi di atas 1,5 GB"
+          description: "RSS {{ $value | humanize1024 }}B pada {{ $labels.instance }}."
+
+      - alert: NalarGoroutineBocor
+        expr: go_goroutines{job=~"nalar-app.*"} > 5000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Jumlah goroutine tidak wajar"
+          description: "{{ $value }} goroutine pada {{ $labels.instance }}."

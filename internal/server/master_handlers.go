@@ -1,0 +1,445 @@
+package server
+
+import (
+	"errors"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
+
+	"nalar/internal/http/authmw"
+	"nalar/internal/service"
+	"nalar/internal/web"
+)
+
+func (a *App) registerMasterRoutes(admin fiber.Router) {
+	admin.Get("/agama", authmw.RequirePerm("agama.view"), a.handleReligionList)
+
+	g := admin.Group("/jurusan", authmw.RequirePerm("jurusan.view"))
+	g.Get("/", a.handleMajorList)
+	g.Get("/baru", authmw.RequirePerm("jurusan.create"), a.handleMajorNew)
+	g.Post("/baru", authmw.RequirePerm("jurusan.create"), a.handleMajorCreate)
+	g.Get("/:id/edit", authmw.RequirePerm("jurusan.update"), a.handleMajorEdit)
+	g.Post("/:id/edit", authmw.RequirePerm("jurusan.update"), a.handleMajorUpdate)
+	g.Post("/hapus", authmw.RequirePerm("jurusan.delete"), a.handleMajorDelete)
+
+	m := admin.Group("/matpel", authmw.RequirePerm("matpel.view"))
+	m.Get("/", a.handleSubjectList)
+	m.Get("/baru", authmw.RequirePerm("matpel.create"), a.handleSubjectNew)
+	m.Post("/baru", authmw.RequirePerm("matpel.create"), a.handleSubjectCreate)
+	m.Get("/:id/edit", authmw.RequirePerm("matpel.update"), a.handleSubjectEdit)
+	m.Post("/:id/edit", authmw.RequirePerm("matpel.update"), a.handleSubjectUpdate)
+	m.Post("/hapus", authmw.RequirePerm("matpel.delete"), a.handleSubjectDelete)
+}
+
+func (a *App) masterCtx(c *fiber.Ctx, active string) (web.SessionView, []web.NavGroup, web.CanFunc, string, bool) {
+	sess, ok := authmw.SessionFrom(c)
+	if !ok {
+		return web.SessionView{}, nil, nil, "", false
+	}
+	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName}
+	can := func(p string) bool { return authmw.Can(c, p) }
+	return view, web.MenuGroups(active), can, sess.CSRFToken, true
+}
+
+func (a *App) handleReligionList(c *fiber.Ctx) error {
+	view, groups, can, _, ok := a.masterCtx(c, "agama")
+	if !ok {
+		return fiber.ErrUnauthorized
+	}
+	rows, err := a.master.Religions(c.UserContext())
+	if err != nil {
+		return err
+	}
+	out := make([]web.TableRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, web.TableRow{
+			ID:    strconv.Itoa(int(r.ID)),
+			Cells: map[string]string{"code": r.Code, "name": r.Name},
+		})
+	}
+	cfg := web.TableConfig{
+		Title:    "Agama",
+		BasePath: "/adm/agama",
+		Columns: []web.TableColumn{
+			{Key: "code", Label: "Kode", Mono: true},
+			{Key: "name", Label: "Nama"},
+		},
+		Rows:      out,
+		Total:     int64(len(out)),
+		Page:      1,
+		PerPage:   len(out),
+		EmptyText: "Belum ada agama.",
+	}
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.MasterPage("Agama", view, groups, can, cfg))
+}
+
+func (a *App) handleMajorList(c *fiber.Ctx) error {
+	view, groups, can, csrf, ok := a.masterCtx(c, "jurusan")
+	if !ok {
+		return fiber.ErrUnauthorized
+	}
+	q := c.Query("q")
+	page, _ := strconv.Atoi(c.Query("page", "1"))
+	const perPage = 25
+
+	rows, total, err := a.master.Majors(c.UserContext(), q, page, perPage)
+	if err != nil {
+		return err
+	}
+	out := make([]web.TableRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, web.TableRow{
+			ID:    r.ID.String(),
+			Cells: map[string]string{"code": r.Code, "name": r.Name},
+		})
+	}
+	cfg := web.TableConfig{
+		Title:      "Jurusan",
+		BasePath:   "/adm/jurusan",
+		CreateURL:  "/adm/jurusan/baru",
+		CreatePerm: "jurusan.create",
+		Columns: []web.TableColumn{
+			{Key: "code", Label: "Kode", Mono: true},
+			{Key: "name", Label: "Nama"},
+		},
+		Rows:       out,
+		Selectable: true,
+		Actions: []web.TableAction{
+			{Label: "Edit", Href: "/adm/jurusan/{id}/edit", Perm: "jurusan.update"},
+		},
+		BulkActions: []web.TableAction{
+			{Label: "Hapus terpilih", Method: "delete", Perm: "jurusan.delete", Danger: true},
+		},
+		Query:             q,
+		Page:              page,
+		PerPage:           perPage,
+		Total:             total,
+		Flash:             c.Query("ok"),
+		Error:             c.Query("err"),
+		CSRF:              csrf,
+		SearchPlaceholder: "Cari kode atau nama",
+	}
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.MasterPage("Jurusan", view, groups, can, cfg))
+}
+
+func (a *App) handleMajorNew(c *fiber.Ctx) error {
+	return a.renderMajorForm(c, nil, "")
+}
+
+func (a *App) handleMajorCreate(c *fiber.Ctx) error {
+	code, name := c.FormValue("code"), c.FormValue("name")
+	if _, err := a.master.CreateMajor(c.UserContext(), code, name); err != nil {
+		return a.renderMajorForm(c, &service.Major{Code: code, Name: name}, masterErrMsg(err))
+	}
+	a.audit(c, "major.create", "", map[string]any{"code": code})
+	return c.Redirect("/adm/jurusan?ok="+url.QueryEscape("Jurusan ditambahkan"), fiber.StatusSeeOther)
+}
+
+func (a *App) handleMajorEdit(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return fiber.ErrBadRequest
+	}
+	m, err := a.master.GetMajor(c.UserContext(), id)
+	if err != nil {
+		if errors.Is(err, service.ErrNotFound) {
+			return fiber.ErrNotFound
+		}
+		return err
+	}
+	return a.renderMajorForm(c, &m, "")
+}
+
+func (a *App) handleMajorUpdate(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return fiber.ErrBadRequest
+	}
+	code, name := c.FormValue("code"), c.FormValue("name")
+	if err := a.master.UpdateMajor(c.UserContext(), id, code, name); err != nil {
+		return a.renderMajorForm(c, &service.Major{ID: id, Code: code, Name: name}, masterErrMsg(err))
+	}
+	a.audit(c, "major.update", id.String(), map[string]any{"code": code})
+	return c.Redirect("/adm/jurusan?ok="+url.QueryEscape("Jurusan diperbarui"), fiber.StatusSeeOther)
+}
+
+func (a *App) handleMajorDelete(c *fiber.Ctx) error {
+	ids := collectIDs(c)
+	if err := a.master.DeleteMajors(c.UserContext(), ids); err != nil {
+		return err
+	}
+	a.audit(c, "major.delete", "", map[string]any{"count": len(ids)})
+	return c.Redirect("/adm/jurusan?ok="+url.QueryEscape("Jurusan dihapus"), fiber.StatusSeeOther)
+}
+
+func (a *App) renderMajorForm(c *fiber.Ctx, m *service.Major, errMsg string) error {
+	view, groups, can, csrf, ok := a.masterCtx(c, "jurusan")
+	if !ok {
+		return fiber.ErrUnauthorized
+	}
+	var fv *web.MajorFormView
+	if m != nil {
+		fv = &web.MajorFormView{ID: m.ID.String(), Code: m.Code, Name: m.Name}
+	}
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.MajorFormPage(view, groups, can, fv, errMsg, "", csrf))
+}
+
+func (a *App) handleSubjectList(c *fiber.Ctx) error {
+	view, groups, can, csrf, ok := a.masterCtx(c, "matpel")
+	if !ok {
+		return fiber.ErrUnauthorized
+	}
+	q := c.Query("q")
+	page, _ := strconv.Atoi(c.Query("page", "1"))
+	const perPage = 25
+
+	rows, total, err := a.master.Subjects(c.UserContext(), q, page, perPage)
+	if err != nil {
+		return err
+	}
+	religions, err := a.master.Religions(c.UserContext())
+	if err != nil {
+		return err
+	}
+	relName := make(map[int16]string, len(religions))
+	for _, r := range religions {
+		relName[r.ID] = r.Name
+	}
+	out := make([]web.TableRow, 0, len(rows))
+	for _, r := range rows {
+		names := make([]string, 0, len(r.ReligionIDs))
+		for _, id := range r.ReligionIDs {
+			if n, ok := relName[id]; ok {
+				names = append(names, n)
+			}
+		}
+		out = append(out, web.TableRow{
+			ID: r.ID.String(),
+			Cells: map[string]string{
+				"code":       r.Code,
+				"name":       r.Name,
+				"religions":  strings.Join(names, ", "),
+				"majors":     strconv.Itoa(len(r.MajorIDs)),
+				"correctors": strconv.Itoa(len(r.CorrectorIDs)),
+			},
+		})
+	}
+	cfg := web.TableConfig{
+		Title:      "Mapel",
+		BasePath:   "/adm/matpel",
+		CreateURL:  "/adm/matpel/baru",
+		CreatePerm: "matpel.create",
+		Columns: []web.TableColumn{
+			{Key: "code", Label: "Kode", Mono: true},
+			{Key: "name", Label: "Nama"},
+			{Key: "religions", Label: "Agama"},
+			{Key: "majors", Label: "Jurusan", Align: "center"},
+			{Key: "correctors", Label: "Korektor", Align: "center"},
+		},
+		Rows:       out,
+		Selectable: true,
+		Actions: []web.TableAction{
+			{Label: "Edit", Href: "/adm/matpel/{id}/edit", Perm: "matpel.update"},
+		},
+		BulkActions: []web.TableAction{
+			{Label: "Hapus terpilih", Method: "delete", Perm: "matpel.delete", Danger: true},
+		},
+		Query:             q,
+		Page:              page,
+		PerPage:           perPage,
+		Total:             total,
+		Flash:             c.Query("ok"),
+		Error:             c.Query("err"),
+		CSRF:              csrf,
+		SearchPlaceholder: "Cari kode atau nama",
+		Uploads: []web.TableUpload{
+			{Label: "Import Excel", Title: "Import mata pelajaran", URL: "/adm/matpel/import", Template: "/adm/matpel/template", Perm: "matpel.create", Accept: ".xlsx"},
+		},
+	}
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.MasterPage("Mapel", view, groups, can, cfg))
+}
+
+func (a *App) handleSubjectNew(c *fiber.Ctx) error {
+	return a.renderSubjectForm(c, nil, "")
+}
+
+func (a *App) handleSubjectCreate(c *fiber.Ctx) error {
+	in := subjectInputFrom(c)
+	if _, err := a.master.CreateSubject(c.UserContext(), in); err != nil {
+		return a.renderSubjectForm(c, subjectViewFrom(in), masterErrMsg(err))
+	}
+	a.audit(c, "subject.create", "", map[string]any{"code": in.Code})
+	return c.Redirect("/adm/matpel?ok="+url.QueryEscape("Mapel ditambahkan"), fiber.StatusSeeOther)
+}
+
+func (a *App) handleSubjectEdit(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return fiber.ErrBadRequest
+	}
+	s, err := a.master.GetSubject(c.UserContext(), id)
+	if err != nil {
+		if errors.Is(err, service.ErrNotFound) {
+			return fiber.ErrNotFound
+		}
+		return err
+	}
+	fv := subjectViewFrom(service.SubjectInput{
+		Code:         s.Code,
+		Name:         s.Name,
+		ReligionIDs:  s.ReligionIDs,
+		MajorIDs:     s.MajorIDs,
+		CorrectorIDs: s.CorrectorIDs,
+	})
+	fv.ID = s.ID.String()
+	return a.renderSubjectForm(c, fv, "")
+}
+
+func (a *App) handleSubjectUpdate(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return fiber.ErrBadRequest
+	}
+	in := subjectInputFrom(c)
+	if err := a.master.UpdateSubject(c.UserContext(), id, in); err != nil {
+		v := subjectViewFrom(in)
+		v.ID = id.String()
+		return a.renderSubjectForm(c, v, masterErrMsg(err))
+	}
+	a.audit(c, "subject.update", id.String(), map[string]any{"code": in.Code})
+	return c.Redirect("/adm/matpel?ok="+url.QueryEscape("Mapel diperbarui"), fiber.StatusSeeOther)
+}
+
+func (a *App) handleSubjectDelete(c *fiber.Ctx) error {
+	ids := collectIDs(c)
+	if err := a.master.DeleteSubjects(c.UserContext(), ids); err != nil {
+		return err
+	}
+	a.audit(c, "subject.delete", "", map[string]any{"count": len(ids)})
+	return c.Redirect("/adm/matpel?ok="+url.QueryEscape("Mapel dihapus"), fiber.StatusSeeOther)
+}
+
+func (a *App) renderSubjectForm(c *fiber.Ctx, fv *web.SubjectFormView, errMsg string) error {
+	view, groups, can, csrf, ok := a.masterCtx(c, "matpel")
+	if !ok {
+		return fiber.ErrUnauthorized
+	}
+	religions, err := a.master.Religions(c.UserContext())
+	if err != nil {
+		return err
+	}
+	majors, _, err := a.master.Majors(c.UserContext(), "", 1, 200)
+	if err != nil {
+		return err
+	}
+	gurus, err := a.master.Gurus(c.UserContext())
+	if err != nil {
+		return err
+	}
+
+	relOpts := make([]web.CheckOption, 0, len(religions))
+	for _, r := range religions {
+		relOpts = append(relOpts, web.CheckOption{
+			Value:   strconv.Itoa(int(r.ID)),
+			Label:   r.Name,
+			Checked: fv != nil && containsInt16(fv.ReligionIDs, r.ID),
+		})
+	}
+	majOpts := make([]web.CheckOption, 0, len(majors))
+	for _, m := range majors {
+		majOpts = append(majOpts, web.CheckOption{
+			Value:   m.ID.String(),
+			Label:   m.Name,
+			Checked: fv != nil && containsString(fv.MajorIDs, m.ID.String()),
+		})
+	}
+	guruOpts := make([]web.CheckOption, 0, len(gurus))
+	for _, g := range gurus {
+		guruOpts = append(guruOpts, web.CheckOption{
+			Value:   g.ID.String(),
+			Label:   g.Name + " (" + g.Username + ")",
+			Checked: fv != nil && containsString(fv.CorrectorIDs, g.ID.String()),
+		})
+	}
+
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.SubjectFormPage(view, groups, can, fv, relOpts, majOpts, guruOpts, errMsg, csrf))
+}
+
+func subjectInputFrom(c *fiber.Ctx) service.SubjectInput {
+	in := service.SubjectInput{Code: c.FormValue("code"), Name: c.FormValue("name")}
+	c.Request().PostArgs().VisitAll(func(k, v []byte) {
+		val := string(v)
+		switch string(k) {
+		case "religion_ids":
+			if n, err := strconv.Atoi(val); err == nil {
+				in.ReligionIDs = append(in.ReligionIDs, int16(n)) //nolint:gosec // id kecil
+			}
+		case "major_ids":
+			if id, err := uuid.Parse(val); err == nil {
+				in.MajorIDs = append(in.MajorIDs, id)
+			}
+		case "corrector_ids":
+			if id, err := uuid.Parse(val); err == nil {
+				in.CorrectorIDs = append(in.CorrectorIDs, id)
+			}
+		}
+	})
+	return in
+}
+
+func subjectViewFrom(in service.SubjectInput) *web.SubjectFormView {
+	v := &web.SubjectFormView{Code: in.Code, Name: in.Name, ReligionIDs: in.ReligionIDs}
+	for _, id := range in.MajorIDs {
+		v.MajorIDs = append(v.MajorIDs, id.String())
+	}
+	for _, id := range in.CorrectorIDs {
+		v.CorrectorIDs = append(v.CorrectorIDs, id.String())
+	}
+	return v
+}
+
+func containsInt16(list []int16, v int16) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func containsString(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func collectIDs(c *fiber.Ctx) []uuid.UUID {
+	out := make([]uuid.UUID, 0, 16)
+	c.Request().PostArgs().VisitAll(func(k, v []byte) {
+		if string(k) != "ids" {
+			return
+		}
+		if id, err := uuid.Parse(string(v)); err == nil {
+			out = append(out, id)
+		}
+	})
+	return out
+}
+
+func masterErrMsg(err error) string {
+	if errors.Is(err, service.ErrValidation) {
+		return err.Error()
+	}
+	return "Gagal menyimpan data"
+}
