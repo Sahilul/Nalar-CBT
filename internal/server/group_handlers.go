@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/url"
+	"strconv"
 	"sort"
 
 	"github.com/gofiber/fiber/v2"
@@ -22,6 +23,8 @@ func (a *App) registerGroupRoutes(admin fiber.Router) {
 	g.Get("/:id/anggota", a.handleGroupMembers)
 	g.Post("/:id/anggota", authmw.RequirePerm("group.update"), a.handleGroupMemberAdd)
 	g.Post("/:id/anggota/hapus", authmw.RequirePerm("group.update"), a.handleGroupMemberRemove)
+	g.Get("/:id/anggota/calon", authmw.RequirePerm("group.update"), a.handleGroupCandidates)
+	g.Post("/:id/anggota/impor/cek", authmw.RequirePerm("group.update"), a.handleGroupImportCheck)
 }
 
 func (a *App) handleGroupList(c *fiber.Ctx) error {
@@ -139,41 +142,39 @@ func (a *App) handleGroupMembers(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	inGroup := make(map[uuid.UUID]bool, len(members))
 	out := make([]web.GroupMemberView, 0, len(members))
 	for _, m := range members {
-		inGroup[m.ID] = true
 		out = append(out, web.GroupMemberView{ID: m.ID.String(), ExamNo: m.ExamNo, Name: m.Name, MajorName: m.MajorName})
 	}
-	students, _, err := a.students.List(c.UserContext(), service.StudentFilter{}, 1, 200)
+	majors, _, err := a.master.Majors(c.UserContext(), "", 1, 200)
 	if err != nil {
 		return err
 	}
-	candidates := make([]web.SelectOption, 0, len(students))
-	for _, s := range students {
-		if inGroup[s.ID] {
-			continue
-		}
-		candidates = append(candidates, web.SelectOption{Value: s.ID.String(), Label: s.ExamNo + " - " + s.Name})
+	majorOpts := make([]web.SelectOption, 0, len(majors))
+	for _, m := range majors {
+		majorOpts = append(majorOpts, web.SelectOption{Value: m.ID.String(), Label: m.Name})
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.GroupMemberPage(view, groups, can, name, id.String(), out, candidates, c.Query("ok"), c.Query("err"), csrf))
+	return renderHTML(c, web.GroupMemberPage(view, groups, can, name, id.String(), out, majorOpts, c.Query("ok"), c.Query("err"), csrf))
 }
 
+// handleGroupMemberAdd menambahkan peserta tercentang (ids) dari modal Tambah
+// atau modal Impor.
 func (a *App) handleGroupMemberAdd(c *fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
 		return fiber.ErrBadRequest
 	}
-	sid, err := uuid.Parse(c.FormValue("student_id"))
-	if err != nil {
-		return c.Redirect("/adm/group/"+id.String()+"/anggota?err="+url.QueryEscape("Peserta tidak valid"), fiber.StatusSeeOther)
+	back := "/adm/group/" + id.String() + "/anggota"
+	ids := collectIDs(c)
+	if len(ids) == 0 {
+		return c.Redirect(back+"?err="+url.QueryEscape("Tidak ada peserta yang dicentang, tidak ada yang ditambahkan."), fiber.StatusSeeOther)
 	}
-	if err := a.master.AddGroupMembers(c.UserContext(), id, []uuid.UUID{sid}); err != nil {
-		return c.Redirect("/adm/group/"+id.String()+"/anggota?err="+url.QueryEscape("Gagal menambah anggota"), fiber.StatusSeeOther)
+	if err := a.master.AddGroupMembers(c.UserContext(), id, ids); err != nil {
+		return c.Redirect(back+"?err="+url.QueryEscape("Gagal menambah anggota"), fiber.StatusSeeOther)
 	}
-	a.audit(c, "group.member_add", id.String(), nil)
-	return c.Redirect("/adm/group/"+id.String()+"/anggota?ok="+url.QueryEscape("Anggota ditambahkan"), fiber.StatusSeeOther)
+	a.audit(c, "group.member_add", id.String(), map[string]any{"count": len(ids)})
+	return c.Redirect(back+"?ok="+url.QueryEscape(strconv.Itoa(len(ids))+" peserta ditambahkan ke group."), fiber.StatusSeeOther)
 }
 
 func (a *App) handleGroupMemberRemove(c *fiber.Ctx) error {

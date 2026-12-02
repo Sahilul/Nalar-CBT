@@ -123,8 +123,8 @@ templ groupFormBody(g *GroupFormView, parents []SelectOption, errMsg, csrf strin
 	</div>
 }
 
-templ GroupMemberPage(sess SessionView, groups []NavGroup, can CanFunc, groupName, groupID string, members []GroupMemberView, candidates []SelectOption, flash, errMsg, csrf string) {
-	@AdminLayout("Anggota Group", sess, groups, can, groupMemberBody(groupName, groupID, members, candidates, flash, errMsg, csrf))
+templ GroupMemberPage(sess SessionView, groups []NavGroup, can CanFunc, groupName, groupID string, members []GroupMemberView, majors []SelectOption, flash, errMsg, csrf string) {
+	@AdminLayout("Anggota Group", sess, groups, can, groupMemberBody(groupName, groupID, members, majors, flash, errMsg, csrf, can))
 }
 
 // GroupMemberView adalah baris anggota group.
@@ -135,34 +135,39 @@ type GroupMemberView struct {
 	MajorName string
 }
 
-templ groupMemberBody(groupName, groupID string, members []GroupMemberView, candidates []SelectOption, flash, errMsg, csrf string) {
+templ groupMemberBody(groupName, groupID string, members []GroupMemberView, majors []SelectOption, flash, errMsg, csrf string, can CanFunc) {
 	<div class="space-y-5">
-		<div class="flex items-center justify-between">
-			<h1 class="page-title">Anggota: { groupName }</h1>
-			<a href="/adm/group" class="btn btn-secondary">
-				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
-				Kembali
-			</a>
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<div>
+				<h1 class="page-title">Anggota: { groupName }</h1>
+				<p class="mt-1 text-sm text-slate-600"><span class="font-mono font-bold text-slate-900">{ fmtInt(len(members)) }</span> peserta di group ini</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-3">
+				<a href="/adm/group" class="btn btn-secondary">
+					@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
+					Kembali
+				</a>
+				if can("group.update") {
+					<button type="button" class="btn btn-secondary" data-gm-open="impor">
+						@templ.Raw(iconSVG("upload", "size-[18px]"))
+						Impor nomor ujian
+					</button>
+					<button type="button" class="btn btn-primary" data-gm-open="tambah">
+						@templ.Raw(iconSVG("plus", "size-[18px]"))
+						Tambah
+					</button>
+				}
+			</div>
 		</div>
+		if can("group.update") {
+			@groupMemberModals(groupID, majors, csrf)
+		}
 		if flash != "" {
 			<div class="alert alert-ok">{ flash }</div>
 		}
 		if errMsg != "" {
 			<div class="alert alert-err">{ errMsg }</div>
 		}
-		<form method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota") } class="card p-6 flex flex-wrap items-end gap-3">
-			@csrfField(csrf)
-			<div class="flex-1">
-				<label for="student_id" class="label">Tambah peserta</label>
-				<select id="student_id" name="student_id" class="field w-full">
-					<option value="">- pilih peserta -</option>
-					for _, o := range candidates {
-						<option value={ o.Value }>{ o.Label }</option>
-					}
-				</select>
-			</div>
-			<button type="submit" class="btn btn-primary">Tambah</button>
-		</form>
 		<div class="card overflow-x-auto">
 			<table class="min-w-full divide-y divide-slate-200 text-sm">
 				<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
@@ -175,7 +180,7 @@ templ groupMemberBody(groupName, groupID string, members []GroupMemberView, cand
 				</thead>
 				<tbody class="divide-y divide-slate-100">
 					if len(members) == 0 {
-						<tr><td colspan="4" class="px-4 py-6 text-center text-slate-500">Belum ada anggota.</td></tr>
+						<tr><td colspan="4" class="py-10 text-center text-slate-500">Belum ada anggota. Pakai tombol Tambah untuk memilih peserta, atau Impor nomor ujian untuk menempel daftar.</td></tr>
 					}
 					for _, m := range members {
 						<tr>

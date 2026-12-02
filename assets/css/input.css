@@ -1318,6 +1318,16 @@ button.ex-nb:hover {
 .imp-drop-name { max-width: 100%; overflow-wrap: anywhere; font-size: 0.875rem; font-weight: 700; color: #1e293b; }
 .imp-drop-hint { font-size: 0.75rem; color: #64748b; }
 .imp-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
+/* Modal lebar berisi tabel (Tambah / Impor anggota group). */
+.imp.imp-lg { max-width: 48rem; }
+.gm-scroll {
+  max-height: min(50vh, 26rem);
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+.adm-main .gm-scroll table thead th { position: sticky; top: 0; z-index: 1; }
+.adm-main .gm-scroll table tbody tr.is-sel { background: #eff6ff; }
 @media (max-width: 479px) {
   .imp-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .imp-actions .btn { min-height: 2.75rem; }

@@ -315,6 +315,38 @@ func (s *StudentService) MajorLookup(ctx context.Context) (map[string]string, er
 	return out, nil
 }
 
+// StudentBrief adalah ringkasan peserta untuk halaman pengecekan impor.
+type StudentBrief struct {
+	ID        uuid.UUID
+	ExamNo    string
+	Name      string
+	MajorName string
+	IsActive  bool
+}
+
+// BriefByExamNo mencari peserta berdasarkan nomor ujian; kunci map = nomor ujian.
+func (s *StudentService) BriefByExamNo(ctx context.Context, nos []string) (map[string]StudentBrief, error) {
+	out := make(map[string]StudentBrief, len(nos))
+	if len(nos) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT s.id, s.exam_no, s.name, COALESCE(m.name, ''), s.is_active
+		FROM students s LEFT JOIN majors m ON m.id = s.major_id
+		WHERE s.exam_no = ANY($1)`, nos)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var b StudentBrief
+		if err := rows.Scan(&b.ID, &b.ExamNo, &b.Name, &b.MajorName, &b.IsActive); err != nil {
+			return nil, err
+		}
+		out[b.ExamNo] = b
+	}
+	return out, rows.Err()
+}
+
 // ExistingExamNos mengembalikan nomor ujian dari daftar yang sudah terdaftar.
 func (s *StudentService) ExistingExamNos(ctx context.Context, nos []string) (map[string]bool, error) {
 	out := make(map[string]bool)
