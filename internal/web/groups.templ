@@ -40,52 +40,83 @@ templ groupListBody(nodes []GroupNode, parents []SelectOption, flash, errMsg, cs
 		if errMsg != "" {
 			<div class="alert alert-err">{ errMsg }</div>
 		}
-		<div class="card overflow-x-auto">
-			<table class="min-w-full divide-y divide-slate-200 text-sm">
-				<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-					<tr>
-						<th class="px-4 py-3">Nama</th>
-						<th class="px-4 py-3">Induk</th>
-						<th class="px-4 py-3 text-center">Anggota</th>
-						<th class="px-4 py-3 text-right">Aksi</th>
-					</tr>
-				</thead>
-				<tbody class="divide-y divide-slate-100">
-					if len(nodes) == 0 {
-						<tr><td colspan="4" class="px-4 py-6 text-center text-slate-500">Belum ada group.</td></tr>
-					}
-					for _, n := range nodes {
+		<form id="grp-bulk" method="post" action="/adm/group/hapus" hidden>
+			@csrfField(csrf)
+		</form>
+		<div class="card overflow-hidden" data-client-rows>
+			<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+				<label class="relative block w-full max-w-md">
+					<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
+						@templ.Raw(iconSVG("search", "size-[18px]"))
+					</span>
+					<input type="search" class="field w-full pl-10" placeholder="Cari group" aria-label="Cari group" autocomplete="off" data-row-filter/>
+				</label>
+				if can("group.delete") {
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="text-sm font-semibold text-slate-500"><span data-selcount>0</span> dipilih</span>
+						<button type="submit" form="grp-bulk" class="btn btn-danger-soft btn-sm" data-confirm="Hapus group terpilih? Tindakan ini tidak dapat dibatalkan." data-needs-selection disabled>Hapus terpilih</button>
+					</div>
+				}
+			</div>
+			<div class="overflow-x-auto">
+				<table class="min-w-full divide-y divide-slate-100 text-left">
+					<thead>
 						<tr>
-							<td class="px-4 py-2">
-								<span style={ groupIndent(n.Depth) }></span>
-								<span class="font-medium text-slate-800">{ n.Name }</span>
-							</td>
-							<td class="px-4 py-2 text-slate-600">{ n.ParentName }</td>
-							<td class="px-4 py-2 text-center text-slate-600">{ fmtInt(int(n.MemberCount)) }</td>
-							<td class="whitespace-nowrap text-right">
-								<div class="row-acts">
-									<a href={ templ.SafeURL("/adm/group/" + n.ID + "/anggota") } class="row-act row-act-primary">
-										@templ.Raw(iconSVG("users", ""))
-										Anggota
-									</a>
-									<a href={ templ.SafeURL("/adm/group/" + n.ID + "/edit") } class="row-act">
-										@templ.Raw(iconSVG("pen", ""))
-										Edit
-									</a>
-									<form method="post" action="/adm/group/hapus" class="contents" data-confirm={ "Hapus group " + n.Name + "? Tindakan ini tidak dapat dibatalkan." }>
-										@csrfField(csrf)
-										<input type="hidden" name="ids" value={ n.ID }/>
-										<button type="submit" class="row-act row-act-danger">
-											@templ.Raw(iconSVG("trash", ""))
-											Hapus
-										</button>
-									</form>
-								</div>
-							</td>
+							if can("group.delete") {
+								<th class="w-10"><input type="checkbox" class="chk" aria-label="Pilih semua group" data-select-all/></th>
+							}
+							<th>Nama</th>
+							<th>Induk</th>
+							<th class="text-right">Anggota</th>
+							<th class="text-right">Aksi</th>
 						</tr>
-					}
-				</tbody>
-			</table>
+					</thead>
+					<tbody class="divide-y divide-slate-100">
+						if len(nodes) == 0 {
+							<tr><td colspan="5" class="py-10 text-center text-slate-500">Belum ada group. Tambahkan lewat tombol Tambah atau Import Excel.</td></tr>
+						}
+						<tr data-row-empty hidden><td colspan="5" class="py-10 text-center text-slate-500">Tidak ada group yang cocok dengan pencarian.</td></tr>
+						for _, n := range nodes {
+							<tr data-row>
+								if can("group.delete") {
+									<td><input type="checkbox" class="chk" name="ids" value={ n.ID } form="grp-bulk" aria-label={ "Pilih " + n.Name }/></td>
+								}
+								<td>
+									<span style={ groupIndent(n.Depth) }></span>
+									<span class="font-bold text-slate-900">{ n.Name }</span>
+								</td>
+								<td class="text-slate-600">{ n.ParentName }</td>
+								<td class="text-right font-mono text-slate-600">{ fmtInt(int(n.MemberCount)) }</td>
+								<td class="whitespace-nowrap text-right">
+									<div class="row-acts">
+										<a href={ templ.SafeURL("/adm/group/" + n.ID + "/anggota") } class="row-act row-act-primary">
+											@templ.Raw(iconSVG("users", ""))
+											Anggota
+										</a>
+										<a href={ templ.SafeURL("/adm/group/" + n.ID + "/edit") } class="row-act">
+											@templ.Raw(iconSVG("pen", ""))
+											Edit
+										</a>
+										if can("group.delete") {
+											<form method="post" action="/adm/group/hapus" class="contents" data-confirm={ "Hapus group " + n.Name + "? Tindakan ini tidak dapat dibatalkan." }>
+												@csrfField(csrf)
+												<input type="hidden" name="ids" value={ n.ID }/>
+												<button type="submit" class="row-act row-act-danger">
+													@templ.Raw(iconSVG("trash", ""))
+													Hapus
+												</button>
+											</form>
+										}
+									</div>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<div class="border-t border-slate-100 px-5 py-3.5">
+				@pagerBar()
+			</div>
 		</div>
 	</div>
 }
@@ -138,16 +169,15 @@ type GroupMemberView struct {
 templ groupMemberBody(groupName, groupID string, members []GroupMemberView, majors []SelectOption, flash, errMsg, csrf string, can CanFunc) {
 	<div class="space-y-5">
 		<div class="flex flex-wrap items-center justify-between gap-3">
-			<div>
-				<h1 class="page-title">Anggota: { groupName }</h1>
-				<p class="mt-1 text-sm text-slate-600"><span class="font-mono font-bold text-slate-900">{ fmtInt(len(members)) }</span> peserta di group ini</p>
+			<div class="flex items-center gap-3">
+				@pageBack("/adm/group", "Kembali ke daftar group")
+				<div>
+					<h1 class="page-title">Anggota: { groupName }</h1>
+					<p class="mt-0.5 text-sm text-slate-600"><span class="font-mono font-bold text-slate-900">{ fmtInt(len(members)) }</span> anggota</p>
+				</div>
 			</div>
-			<div class="flex flex-wrap items-center gap-3">
-				<a href="/adm/group" class="btn btn-secondary">
-					@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
-					Kembali
-				</a>
-				if can("group.update") {
+			if can("group.update") {
+				<div class="flex flex-wrap items-center gap-3">
 					<button type="button" class="btn btn-secondary" data-gm-open="impor">
 						@templ.Raw(iconSVG("upload", "size-[18px]"))
 						Impor nomor ujian
@@ -156,8 +186,8 @@ templ groupMemberBody(groupName, groupID string, members []GroupMemberView, majo
 						@templ.Raw(iconSVG("plus", "size-[18px]"))
 						Tambah
 					</button>
-				}
-			</div>
+				</div>
+			}
 		</div>
 		if can("group.update") {
 			@groupMemberModals(groupID, majors, csrf)
@@ -168,39 +198,72 @@ templ groupMemberBody(groupName, groupID string, members []GroupMemberView, majo
 		if errMsg != "" {
 			<div class="alert alert-err">{ errMsg }</div>
 		}
-		<div class="card overflow-x-auto">
-			<table class="min-w-full divide-y divide-slate-200 text-sm">
-				<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-					<tr>
-						<th class="px-4 py-3">No Ujian</th>
-						<th class="px-4 py-3">Nama</th>
-						<th class="px-4 py-3">Jurusan</th>
-						<th class="px-4 py-3 text-right">Aksi</th>
-					</tr>
-				</thead>
-				<tbody class="divide-y divide-slate-100">
-					if len(members) == 0 {
-						<tr><td colspan="4" class="py-10 text-center text-slate-500">Belum ada anggota. Pakai tombol Tambah untuk memilih peserta, atau Impor nomor ujian untuk menempel daftar.</td></tr>
-					}
-					for _, m := range members {
+		<form id="gm-bulk" method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota/hapus") } hidden>
+			@csrfField(csrf)
+		</form>
+		<div class="card overflow-hidden" data-client-rows>
+			<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+				<label class="relative block w-full max-w-md">
+					<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
+						@templ.Raw(iconSVG("search", "size-[18px]"))
+					</span>
+					<input type="search" class="field w-full pl-10" placeholder="Cari anggota" aria-label="Cari anggota" autocomplete="off" data-row-filter/>
+				</label>
+				if can("group.update") {
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="text-sm font-semibold text-slate-500"><span data-selcount>0</span> dipilih</span>
+						<button type="submit" form="gm-bulk" class="btn btn-danger-soft btn-sm" data-confirm="Keluarkan peserta terpilih dari group ini?" data-needs-selection disabled>Keluarkan dari group</button>
+					</div>
+				}
+			</div>
+			<div class="overflow-x-auto">
+				<table class="min-w-full divide-y divide-slate-100 text-left">
+					<thead>
 						<tr>
-							<td class="px-4 py-2 font-mono text-slate-700">{ m.ExamNo }</td>
-							<td class="px-4 py-2 text-slate-800">{ m.Name }</td>
-							<td class="px-4 py-2 text-slate-600">{ m.MajorName }</td>
-							<td class="whitespace-nowrap text-right">
-								<form method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota/hapus") } class="row-acts" data-confirm={ "Keluarkan " + m.Name + " dari group ini?" }>
-									@csrfField(csrf)
-									<input type="hidden" name="ids" value={ m.ID }/>
-									<button type="submit" class="row-act row-act-danger">
-										@templ.Raw(iconSVG("logout", ""))
-										Keluarkan
-									</button>
-								</form>
-							</td>
+							if can("group.update") {
+								<th class="w-10"><input type="checkbox" class="chk" aria-label="Pilih semua anggota" data-select-all/></th>
+							}
+							<th>No ujian</th>
+							<th>Nama</th>
+							<th>Jurusan</th>
+							if can("group.update") {
+								<th class="text-right">Aksi</th>
+							}
 						</tr>
-					}
-				</tbody>
-			</table>
+					</thead>
+					<tbody class="divide-y divide-slate-100">
+						if len(members) == 0 {
+							<tr><td colspan="5" class="py-10 text-center text-slate-500">Belum ada anggota. Pakai tombol Tambah untuk memilih peserta, atau Impor nomor ujian untuk menempel daftar.</td></tr>
+						}
+						<tr data-row-empty hidden><td colspan="5" class="py-10 text-center text-slate-500">Tidak ada anggota yang cocok dengan pencarian.</td></tr>
+						for _, m := range members {
+							<tr data-row>
+								if can("group.update") {
+									<td><input type="checkbox" class="chk" name="ids" value={ m.ID } form="gm-bulk" aria-label={ "Pilih " + m.Name }/></td>
+								}
+								<td class="whitespace-nowrap font-mono font-bold text-slate-900">{ m.ExamNo }</td>
+								<td class="text-slate-900">{ m.Name }</td>
+								<td class="text-slate-600">{ m.MajorName }</td>
+								if can("group.update") {
+									<td class="whitespace-nowrap text-right">
+										<form method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota/hapus") } class="row-acts" data-confirm={ "Keluarkan " + m.Name + " dari group ini?" }>
+											@csrfField(csrf)
+											<input type="hidden" name="ids" value={ m.ID }/>
+											<button type="submit" class="row-act row-act-danger">
+												@templ.Raw(iconSVG("logout", ""))
+												Keluarkan
+											</button>
+										</form>
+									</td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<div class="border-t border-slate-100 px-5 py-3.5">
+				@pagerBar()
+			</div>
 		</div>
 	</div>
 }

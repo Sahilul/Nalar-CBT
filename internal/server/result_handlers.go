@@ -2,11 +2,13 @@ package server
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
 	"nalar/internal/service"
+	"nalar/internal/web"
 )
 
 // registerResultRoutes mendaftarkan rute hasil ujian.
@@ -25,15 +27,20 @@ func (a *App) handleResultList(c *fiber.Ctx) error {
 	if page < 1 {
 		page = 1
 	}
-	const perPage = 50
+	perPage := web.ParsePerPage(c.Query("per"), 50)
 	var (
 		rows  []service.ResultRow
 		total int64
 	)
-	if f := studentFilterFromQuery(c); !f.IsEmpty() {
-		set, ferr := a.students.IDSet(c.UserContext(), f)
-		if ferr != nil {
-			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat filter")
+	q := strings.ToLower(strings.TrimSpace(c.Query("q")))
+	if f := studentFilterFromQuery(c); !f.IsEmpty() || q != "" {
+		var set map[uuid.UUID]bool
+		if !f.IsEmpty() {
+			var ferr error
+			set, ferr = a.students.IDSet(c.UserContext(), f)
+			if ferr != nil {
+				return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat filter")
+			}
 		}
 		all, _, lerr := a.results.ListBySchedule(c.UserContext(), sid, 100000, 0)
 		if lerr != nil {
@@ -41,9 +48,13 @@ func (a *App) handleResultList(c *fiber.Ctx) error {
 		}
 		kept := make([]service.ResultRow, 0, len(all))
 		for _, r := range all {
-			if set[r.StudentID] {
-				kept = append(kept, r)
+			if set != nil && !set[r.StudentID] {
+				continue
 			}
+			if q != "" && !strings.Contains(strings.ToLower(r.ExamNo), q) && !strings.Contains(strings.ToLower(r.StudentName), q) {
+				continue
+			}
+			kept = append(kept, r)
 		}
 		total = int64(len(kept))
 		start := min((page-1)*perPage, len(kept))
@@ -51,7 +62,7 @@ func (a *App) handleResultList(c *fiber.Ctx) error {
 		rows = kept[start:end]
 	} else {
 		var lerr error
-		rows, total, lerr = a.results.ListBySchedule(c.UserContext(), sid, perPage, pageOffset(page, perPage))
+		rows, total, lerr = a.results.ListBySchedule(c.UserContext(), sid, int32(perPage), pageOffset(page, perPage)) //nolint:gosec // perPage dibatasi ParsePerPage
 		if lerr != nil {
 			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat hasil")
 		}

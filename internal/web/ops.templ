@@ -55,8 +55,12 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 		if errMsg != "" {
 			<div class="alert alert-err">{ errMsg }</div>
 		}
-		<div class="card overflow-x-auto">
-			<table class="w-full text-sm">
+		<div class="card overflow-hidden" data-client-rows>
+			<div class="border-b border-slate-100 px-5 py-4">
+				<h2 class="text-lg font-extrabold text-slate-900">Token per jadwal</h2>
+			</div>
+			<div class="overflow-x-auto">
+			<table class="min-w-full divide-y divide-slate-100 text-left">
 				<thead>
 					<tr>
 						<th class="text-left">Jadwal</th>
@@ -67,12 +71,12 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 						<th class="text-right">Aksi</th>
 					</tr>
 				</thead>
-				<tbody>
+				<tbody class="divide-y divide-slate-100">
 					if len(d.Rows) == 0 {
 						<tr><td colspan="6" class="py-10 text-center text-slate-500">Belum ada jadwal. Buat jadwal di menu Jadwal, lalu token bisa dibuat di sini.</td></tr>
 					}
 					for _, r := range d.Rows {
-						<tr>
+						<tr data-row>
 							<td class="font-semibold">
 								{ r.Name }
 								if !r.Active {
@@ -129,10 +133,17 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 					}
 				</tbody>
 			</table>
+			</div>
+			<div class="border-t border-slate-100 px-5 py-3.5">
+				@pagerBar()
+			</div>
 		</div>
-		<div class="card overflow-x-auto">
-			<h2 class="px-5 pt-5 text-lg font-extrabold text-slate-900">Riwayat token</h2>
-			<table class="mt-2 w-full text-sm">
+		<div class="card overflow-hidden" data-client-rows>
+			<div class="border-b border-slate-100 px-5 py-4">
+				<h2 class="text-lg font-extrabold text-slate-900">Riwayat token</h2>
+			</div>
+			<div class="overflow-x-auto">
+			<table class="min-w-full divide-y divide-slate-100 text-left">
 				<thead>
 					<tr>
 						<th class="text-left">Waktu</th>
@@ -144,12 +155,12 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 						<th class="text-right">Dipakai</th>
 					</tr>
 				</thead>
-				<tbody>
+				<tbody class="divide-y divide-slate-100">
 					if len(d.Logs) == 0 {
 						<tr><td colspan="7" class="py-6 text-center text-slate-500">Belum ada riwayat.</td></tr>
 					}
 					for _, l := range d.Logs {
-						<tr>
+						<tr data-row>
 							<td>{ l.CreatedAt }</td>
 							<td>{ l.Schedule }</td>
 							<td class="font-mono font-bold tracking-widest">{ l.Token }</td>
@@ -170,6 +181,10 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 					}
 				</tbody>
 			</table>
+			</div>
+			<div class="border-t border-slate-100 px-5 py-3.5">
+				@pagerBar()
+			</div>
 		</div>
 	</div>
 }
@@ -295,6 +310,61 @@ templ opsBody(p OpsPage) {
 	</div>
 }
 
+// opsTableCard adalah kartu tabel halaman operasional, sama dengan pola
+// DataTable di Desain UI: toolbar (cari + aksi), tabel, footer (info + halaman).
+// searchPH kosong berarti tanpa kolom cari; extra boleh nil.
+templ opsTableCard(searchPH string, extra templ.Component) {
+	<div class="card overflow-hidden">
+		if searchPH != "" || extra != nil {
+			<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+				if searchPH != "" {
+					<label class="relative block w-full max-w-md">
+						<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
+							@templ.Raw(iconSVG("search", "size-[18px]"))
+						</span>
+						<input id="ops-q" type="search" class="field w-full pl-10" data-role="q" placeholder={ searchPH } aria-label={ searchPH } autocomplete="off"/>
+					</label>
+				}
+				if extra != nil {
+					<div class="flex flex-wrap items-center gap-2">
+						@extra
+					</div>
+				}
+			</div>
+		}
+		<div class="overflow-x-auto">
+			{ children... }
+		</div>
+		<div class="border-t border-slate-100 px-5 py-3.5">
+			@pagerBar()
+		</div>
+	</div>
+}
+
+// pagerBar adalah versi JS dari pagerSized (Acuan UI > Paginasi): pilihan
+// baris dan info jumlah di kiri, nomor halaman di kanan. Diisi
+// NalarUI.renderPager (ui.js) lewat pages.js atau tabel [data-client-rows]; pilihan baris dan nomor halaman tampil selama ada data.
+templ pagerBar() {
+	<div class="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600" data-pager-bar>
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+			<label class="flex items-center gap-2" data-role="per-wrap" hidden>
+				<span>Tampilkan</span>
+				<select class="field field-sm w-28" aria-label="Baris per halaman" data-role="per">
+					for _, n := range PerPageOptions {
+						<option value={ perValue(n) }>{ perLabel(n) }</option>
+					}
+				</select>
+			</label>
+			<span data-role="info" aria-live="polite"></span>
+		</div>
+		<nav class="flex flex-wrap items-center gap-1.5" data-role="pager" aria-label="Halaman"></nav>
+	</div>
+}
+
+templ loginResetAll() {
+	<button type="button" class="btn btn-danger-soft btn-sm" data-act="reset-login-all">Reset login semua</button>
+}
+
 templ monitorBody(p OpsPage) {
 	<div class="card flex flex-wrap items-end gap-3 p-5">
 		@schedulePicker(p)
@@ -320,25 +390,25 @@ templ monitorBody(p OpsPage) {
 		}
 	</div>
 	<div class="grid grid-cols-2 gap-3 sm:grid-cols-5" data-role="stats"></div>
-	<div class="card overflow-x-auto">
-		<table class="w-full text-sm">
-			<thead>
-				<tr>
-					<th class="text-left">No. Ujian</th>
-					<th class="text-left">Nama</th>
-					<th class="text-left">Status</th>
-					<th class="text-left">Bagian</th>
-					<th class="text-left">Keluar layar</th>
-					<th class="text-left">Sisa waktu</th>
-					<th class="text-left">Nilai</th>
-					<th class="text-right">Aksi</th>
-				</tr>
-			</thead>
-			<tbody data-role="rows">
-				<tr><td colspan="8" class="py-8 text-center text-slate-500">Pilih jadwal untuk memantau.</td></tr>
-			</tbody>
-		</table>
-	</div>
+	@opsTableCard("", nil) {
+			<table class="min-w-full divide-y divide-slate-100 text-left">
+				<thead>
+					<tr>
+						<th class="text-left">No. Ujian</th>
+						<th class="text-left">Nama</th>
+						<th class="text-left">Status</th>
+						<th class="text-left">Bagian</th>
+						<th class="text-left">Keluar layar</th>
+						<th class="text-left">Sisa waktu</th>
+						<th class="text-left">Nilai</th>
+						<th class="text-right">Aksi</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-100" data-role="rows">
+					<tr><td colspan="8" class="py-8 text-center text-slate-500">Pilih jadwal untuk memantau.</td></tr>
+				</tbody>
+			</table>
+	}
 	<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
 		<div class="card p-5">
 			<h2 class="mb-3 text-lg font-extrabold text-slate-900">Kirim pesan ke peserta</h2>
@@ -361,67 +431,59 @@ templ ujianPesertaBody(p OpsPage) {
 	<div class="card flex flex-wrap items-end gap-3 p-5">
 		@schedulePicker(p)
 		@studentFilters(p)
-		<div class="min-w-56 flex-1">
-			<label class="label" for="ops-q">Cari peserta</label>
-			<input id="ops-q" class="field w-full" data-role="q" placeholder="Nomor ujian atau nama"/>
-		</div>
 	</div>
-	<div class="card overflow-x-auto">
-		<table class="w-full text-sm">
-			<thead>
-				<tr>
-					<th class="text-left">No. Ujian</th>
-					<th class="text-left">Nama</th>
-					<th class="text-left">Status</th>
-					<th class="text-left">Mulai</th>
-					<th class="text-left">Selesai</th>
-					<th class="text-left">Nilai</th>
-					<th class="text-right">Aksi</th>
-				</tr>
-			</thead>
-			<tbody data-role="rows">
-				<tr><td colspan="7" class="py-8 text-center text-slate-500">Pilih jadwal.</td></tr>
-			</tbody>
-		</table>
-	</div>
+	@opsTableCard("Cari nomor ujian atau nama", nil) {
+			<table class="min-w-full divide-y divide-slate-100 text-left">
+				<thead>
+					<tr>
+						<th class="text-left">No. Ujian</th>
+						<th class="text-left">Nama</th>
+						<th class="text-left">Status</th>
+						<th class="text-left">Mulai</th>
+						<th class="text-left">Selesai</th>
+						<th class="text-left">Nilai</th>
+						<th class="text-right">Aksi</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-100" data-role="rows">
+					<tr><td colspan="7" class="py-8 text-center text-slate-500">Pilih jadwal.</td></tr>
+				</tbody>
+			</table>
+	}
 }
 
 templ loginPesertaBody(p OpsPage) {
 	<div class="card flex flex-wrap items-end gap-3 p-5">
 		@schedulePicker(p)
-		<div class="min-w-56 flex-1">
-			<label class="label" for="ops-q">Cari peserta</label>
-			<input id="ops-q" class="field w-full" data-role="q" placeholder="Nomor ujian atau nama"/>
-		</div>
-		<button type="button" class="btn btn-danger-soft" data-act="reset-login-all">Reset login semua</button>
 	</div>
 	<p class="text-sm text-slate-500">Reset login menghapus sesi peserta sehingga peserta dapat masuk kembali dari perangkat lain. Jawaban tidak hilang.</p>
-	<div class="card overflow-x-auto">
-		<table class="w-full text-sm">
-			<thead>
-				<tr>
-					<th class="text-left">No. Ujian</th>
-					<th class="text-left">Nama</th>
-					<th class="text-left">Status ujian</th>
-					<th class="text-right">Aksi</th>
-				</tr>
-			</thead>
-			<tbody data-role="rows">
-				<tr><td colspan="4" class="py-8 text-center text-slate-500">Pilih jadwal.</td></tr>
-			</tbody>
-		</table>
-	</div>
+	@opsTableCard("Cari nomor ujian atau nama", loginResetAll()) {
+			<table class="min-w-full divide-y divide-slate-100 text-left">
+				<thead>
+					<tr>
+						<th class="text-left">No. Ujian</th>
+						<th class="text-left">Nama</th>
+						<th class="text-left">Status ujian</th>
+						<th class="text-right">Aksi</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-100" data-role="rows">
+					<tr><td colspan="4" class="py-8 text-center text-slate-500">Pilih jadwal.</td></tr>
+				</tbody>
+			</table>
+	}
 }
 
 templ koreksiBody(p OpsPage) {
 	<div class="card flex flex-wrap items-end gap-3 p-5">
 		@schedulePicker(p)
-		<span class="text-sm text-slate-500" data-role="total"></span>
 	</div>
 	<div class="space-y-3" data-role="rows">
 		<div class="card p-8 text-center text-slate-500">Pilih jadwal untuk melihat jawaban uraian.</div>
 	</div>
-	<div class="flex justify-center gap-2" data-role="pager"></div>
+	<div class="card px-5 py-3.5">
+		@pagerBar()
+	</div>
 }
 
 templ hasilBody(p OpsPage) {
@@ -430,26 +492,25 @@ templ hasilBody(p OpsPage) {
 		@studentFilters(p)
 		<a class="btn btn-secondary hidden" data-role="export" href="#">Unduh Excel</a>
 	</div>
-	<div class="card overflow-x-auto">
-		<table class="w-full text-sm">
-			<thead>
-				<tr>
-					<th class="text-left">No. Ujian</th>
-					<th class="text-left">Nama</th>
-					<th class="text-left">Jurusan</th>
-					<th class="text-left">Status</th>
-					<th class="text-left">Keluar layar</th>
-					<th class="text-left">Selesai</th>
-					<th class="text-right">Nilai</th>
-					<th class="text-right">Aksi</th>
-				</tr>
-			</thead>
-			<tbody data-role="rows">
-				<tr><td colspan="8" class="py-8 text-center text-slate-500">Pilih jadwal.</td></tr>
-			</tbody>
-		</table>
-	</div>
-	<div class="flex justify-center gap-2" data-role="pager"></div>
+	@opsTableCard("Cari nomor ujian atau nama", nil) {
+			<table class="min-w-full divide-y divide-slate-100 text-left">
+				<thead>
+					<tr>
+						<th class="text-left">No. Ujian</th>
+						<th class="text-left">Nama</th>
+						<th class="text-left">Jurusan</th>
+						<th class="text-left">Status</th>
+						<th class="text-left">Keluar layar</th>
+						<th class="text-left">Selesai</th>
+						<th class="text-right">Nilai</th>
+						<th class="text-right">Aksi</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-100" data-role="rows">
+					<tr><td colspan="8" class="py-8 text-center text-slate-500">Pilih jadwal.</td></tr>
+				</tbody>
+			</table>
+	}
 }
 
 templ summaryBody(p OpsPage) {
@@ -466,25 +527,25 @@ templ summaryBody(p OpsPage) {
 		<a class="btn btn-secondary hidden" data-role="export" href="#">Unduh Excel</a>
 	</div>
 	<div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7" data-role="stats"></div>
-	<div class="card overflow-x-auto">
-		<table class="w-full text-sm">
-			<thead>
-				<tr>
-					<th class="text-left">No</th>
-					<th class="text-left">Tipe</th>
-					<th class="text-right">Sampel</th>
-					<th class="text-right">Benar</th>
-					<th class="text-right">Tingkat kesukaran (p)</th>
-					<th class="text-left">Kategori</th>
-					<th class="text-right">Daya beda</th>
-					<th class="text-left">Pengecoh</th>
-				</tr>
-			</thead>
-			<tbody data-role="rows">
-				<tr><td colspan="8" class="py-8 text-center text-slate-500">Pilih bank soal.</td></tr>
-			</tbody>
-		</table>
-	</div>
+	@opsTableCard("", nil) {
+			<table class="min-w-full divide-y divide-slate-100 text-left">
+				<thead>
+					<tr>
+						<th class="text-left">No</th>
+						<th class="text-left">Tipe</th>
+						<th class="text-right">Sampel</th>
+						<th class="text-right">Benar</th>
+						<th class="text-right">Tingkat kesukaran (p)</th>
+						<th class="text-left">Kategori</th>
+						<th class="text-right">Daya beda</th>
+						<th class="text-left">Pengecoh</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-slate-100" data-role="rows">
+					<tr><td colspan="8" class="py-8 text-center text-slate-500">Pilih bank soal.</td></tr>
+				</tbody>
+			</table>
+	}
 }
 
 templ ledgerBody(p OpsPage) {
@@ -502,8 +563,13 @@ templ ledgerBody(p OpsPage) {
 		<a class="btn btn-secondary hidden" data-role="export" href="#">Unduh Excel</a>
 		<a class="btn btn-secondary hidden" data-role="print" href="#" target="_blank">Cetak ledger</a>
 	</div>
-	<div class="card overflow-x-auto" data-role="table">
-		<p class="p-8 text-center text-slate-500">Pilih kegiatan.</p>
+	<div class="card overflow-hidden">
+		<div class="overflow-x-auto" data-role="table">
+			<p class="p-8 text-center text-slate-500">Pilih kegiatan.</p>
+		</div>
+		<div class="border-t border-slate-100 px-5 py-3.5">
+			@pagerBar()
+		</div>
 	</div>
 }
 
@@ -557,11 +623,19 @@ templ settingBody(p OpsPage) {
 					<div class="flex items-end"><button type="submit" class="btn btn-primary w-full">Tambah</button></div>
 				</form>
 			</div>
-			<div class="card overflow-x-auto">
-				<table class="w-full text-sm">
+			<div class="card overflow-hidden">
+				<div class="border-b border-slate-100 px-5 py-4">
+					<h2 class="text-lg font-extrabold text-slate-900">Daftar shortcut</h2>
+				</div>
+				<div class="overflow-x-auto">
+				<table class="min-w-full divide-y divide-slate-100 text-left">
 					<thead><tr><th class="text-left">Role</th><th class="text-left">Label</th><th class="text-left">Tautan</th><th class="text-left">Ikon</th><th class="text-right">Aksi</th></tr></thead>
-					<tbody data-role="shortcuts"></tbody>
+					<tbody class="divide-y divide-slate-100" data-role="shortcuts"></tbody>
 				</table>
+				</div>
+				<div class="border-t border-slate-100 px-5 py-3.5">
+					@pagerBar()
+				</div>
 			</div>
 		</section>
 	}
@@ -571,11 +645,19 @@ templ settingBody(p OpsPage) {
 				<img src="/adm/devices/qr" alt="QR pendaftaran perangkat" width="128" height="128" class="size-32 rounded-xl border border-slate-200" loading="lazy"/>
 				<p class="max-w-md text-sm text-slate-600">Pindai QR ini dari perangkat peserta untuk membuka aplikasi ujian. Perangkat yang login tercatat di bawah dan bisa diverifikasi bila setting verifikasi perangkat aktif.</p>
 			</div>
-			<div class="card overflow-x-auto">
-				<table class="w-full text-sm">
+			<div class="card overflow-hidden">
+				<div class="border-b border-slate-100 px-5 py-4">
+					<h2 class="text-lg font-extrabold text-slate-900">Perangkat tercatat</h2>
+				</div>
+				<div class="overflow-x-auto">
+				<table class="min-w-full divide-y divide-slate-100 text-left">
 					<thead><tr><th class="text-left">Peserta</th><th class="text-left">Perangkat</th><th class="text-left">IP</th><th class="text-left">Terakhir aktif</th><th class="text-left">Status</th><th class="text-right">Aksi</th></tr></thead>
-					<tbody data-role="devices"></tbody>
+					<tbody class="divide-y divide-slate-100" data-role="devices"></tbody>
 				</table>
+				</div>
+				<div class="border-t border-slate-100 px-5 py-3.5">
+					@pagerBar()
+				</div>
 			</div>
 		</section>
 	}

@@ -132,24 +132,43 @@
     if (e.key === "Escape" && !modal.classList.contains("hidden")) closeModal();
   });
 
+  // ---------- footer tabel: info jumlah data (pola Desain UI) ----------
+  // barOf: footer paginasi ([data-pager-bar], lihat opsPagerBar) milik elemen el.
+  function barOf(el) { return el && el.closest ? el.closest("[data-pager-bar]") : null; }
+  function setInfo(text, el) {
+    var b = barOf(el);
+    var t = b ? b.querySelector("[data-role=info]") : $("[data-role=info]");
+    if (t) t.textContent = text || "";
+  }
+  // rangeInfo: teks sama dengan pagerInfo di components.templ
+  // ("Menampilkan 1 sampai 50 dari 120") untuk daftar berhalaman.
+  function rangeInfo(page, perPage, shown, total) {
+    if (!total) return "";
+    var from = (page - 1) * perPage + 1;
+    return "Menampilkan " + from + " sampai " + (from + shown - 1) + " dari " + total;
+  }
+
   // ---------- pager ----------
-  function renderPager(el, page, total, perPage, onPage) {
-    if (!el) return;
-    var pages = Math.max(1, Math.ceil(total / perPage));
-    if (pages <= 1) { el.innerHTML = ""; return; }
-    var html = "";
-    for (var i = 1; i <= pages; i++) {
-      if (pages > 9 && i > 2 && i < pages - 1 && Math.abs(i - page) > 1) {
-        if (i === 3 || i === pages - 2) html += '<span class="px-1 text-slate-400">...</span>';
-        continue;
-      }
-      html += '<button type="button" class="pg' + (i === page ? " pg-on" : "") + '" data-page-no="' + i + '">' + i + "</button>";
-    }
-    el.innerHTML = html;
-    el.onclick = function (e) {
-      var b = e.target.closest("[data-page-no]");
-      if (b) onPage(Number(b.getAttribute("data-page-no")));
-    };
+  // Penggambar nomor halaman ada di ui.js (NalarUI.renderPager) agar sama
+  // persis dengan tabel lain; lihat opsPagerBar/pagerBar di templ.
+  function renderPager(el, page, total, perPage, onPage, onPer) {
+    window.NalarUI.renderPager(el, page, total, perPage, onPage, onPer);
+  }
+
+  // localPage memotong daftar yang sudah dimuat utuh menjadi halaman, lalu
+  // menggambar info + pager di footer yang sama. st = { page, per } disimpan
+  // pemanggil agar halaman bertahan saat data diperbarui (mis. monitor live).
+  function localPage(pagerEl, list, st, redraw) {
+    var per = st.per || 25;
+    var pages = Math.max(1, Math.ceil(list.length / per));
+    if (!st.page || st.page < 1) st.page = 1;
+    if (st.page > pages) st.page = pages;
+    var start = (st.page - 1) * per, slice = list.slice(start, start + per);
+    setInfo(rangeInfo(st.page, per, slice.length, list.length), pagerEl);
+    renderPager(pagerEl, st.page, list.length, per,
+      function (p) { st.page = p; redraw(); },
+      function (v) { st.per = v === "all" ? 5000 : Number(v); st.page = 1; redraw(); });
+    return slice;
   }
 
   // Simpan pilihan jadwal antar halaman agar operator tidak memilih ulang.
@@ -215,6 +234,7 @@
       }).join("");
     }
 
+    var mst = { page: 1, per: 25 }, mPager = $("[data-role=pager]");
     function renderRows() {
       if (!snap) return;
       var f = filterEl.value;
@@ -223,12 +243,14 @@
         if (f === "blocked") return r.blocked || r.status === "blocked";
         return r.status === f;
       });
+      var shown = localPage(mPager, list, mst, renderRows);
       if (!list.length) {
-        rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Belum ada peserta yang mulai.</td></tr>';
+        rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">' +
+          ((snap.rows || []).length ? "Tidak ada peserta dengan status ini." : "Belum ada peserta yang mulai.") + "</td></tr>";
         return;
       }
       var act = can("monitor.reset"), fin = can("monitor.finish");
-      rowsEl.innerHTML = list.map(function (r) {
+      rowsEl.innerHTML = shown.map(function (r) {
         var running = r.status === "in_progress" || r.status === "paused" || r.status === "transition" || r.status === "blocked";
         var btns = "";
         if (act) {
@@ -335,6 +357,7 @@
 
     function select(v) {
       sid = v;
+      mst.page = 1;
       snap = null;
       clearInterval(pollTimer);
       if (!sid) {
@@ -355,7 +378,7 @@
       }, 20000);
     }
 
-    filterEl.addEventListener("change", renderRows);
+    filterEl.addEventListener("change", function () { mst.page = 1; renderRows(); });
     onSF(function () { if (sid) { loadSnapshot(); loadNotStarted(); } });
     setInterval(function () {
       $$("[data-deadline]", rowsEl).forEach(function (td) {
@@ -411,19 +434,21 @@
   function pageParticipants(isLogin) {
     var rowsEl = $("[data-role=rows]"), qEl = $("[data-role=q]");
     var cols = isLogin ? 4 : 7;
-    var sid = "", list = [];
+    var sid = "", list = [], pst = { page: 1, per: 25 }, pPager = $("[data-role=pager]");
 
     function render() {
       var q = qEl.value.trim().toLowerCase();
       var f = list.filter(function (r) {
         return !q || (r.exam_no || "").toLowerCase().indexOf(q) >= 0 || (r.name || "").toLowerCase().indexOf(q) >= 0;
       });
+      var shown = localPage(pPager, f, pst, render);
       if (!f.length) {
-        rowsEl.innerHTML = '<tr><td colspan="' + cols + '" class="py-8 text-center text-slate-500">Tidak ada peserta.</td></tr>';
+        rowsEl.innerHTML = '<tr><td colspan="' + cols + '" class="py-8 text-center text-slate-500">' +
+          (list.length ? "Tidak ada peserta yang cocok dengan pencarian." : "Belum ada peserta di jadwal ini.") + "</td></tr>";
         return;
       }
       var canReset = can("monitor.reset") || isLogin;
-      rowsEl.innerHTML = f.map(function (r) {
+      rowsEl.innerHTML = shown.map(function (r) {
         var head = '<tr data-attempt="' + esc(r.attempt_id || "") + '" data-student="' + esc(r.student_id) + '"><td class="font-mono">' + esc(r.exam_no) +
           '</td><td class="font-semibold">' + esc(r.name) + "</td><td>" + statusBadge(r.status, r.blocked) + "</td>";
         if (isLogin) {
@@ -456,7 +481,7 @@
       }).catch(fail);
     }
 
-    qEl.addEventListener("input", render);
+    qEl.addEventListener("input", function () { pst.page = 1; render(); });
     onSF(load);
     var allBtn = $("[data-act=reset-login-all]");
     if (allBtn) allBtn.addEventListener("click", function () {
@@ -478,7 +503,7 @@
         });
       }
     });
-    rememberSchedule(function (v) { sid = v; if (v) load(); });
+    rememberSchedule(function (v) { sid = v; pst.page = 1; if (v) load(); });
   }
 
   // =====================================================================
@@ -540,15 +565,22 @@
   // =====================================================================
   function pageHasil() {
     var rowsEl = $("[data-role=rows]"), exportEl = $("[data-role=export]"), pagerEl = $("[data-role=pager]");
-    var sid = "", page = 1;
+    var qEl = $("[data-role=q]"), qTimer = null;
+    var sid = "", page = 1, per = "50";
+    if (qEl) qEl.addEventListener("input", function () {
+      clearTimeout(qTimer);
+      qTimer = setTimeout(function () { page = 1; load(); }, 300);
+    });
 
     function load() {
       if (!sid) return;
       rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Memuat...</td></tr>';
-      get("/adm/hasil/list?schedule_id=" + encodeURIComponent(sid) + "&page=" + page + sfQS()).then(function (j) {
+      var qv = qEl ? qEl.value.trim() : "";
+      get("/adm/hasil/list?schedule_id=" + encodeURIComponent(sid) + "&page=" + page + "&per=" + per + sfQS() + (qv ? "&q=" + encodeURIComponent(qv) : "")).then(function (j) {
         var list = j.results || [];
+        setInfo(rangeInfo(j.page || page, j.per_page || 50, list.length, j.total || 0, "peserta"));
         if (!list.length) {
-          rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Belum ada hasil.</td></tr>';
+          rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">' + (qv ? "Tidak ada peserta yang cocok dengan pencarian." : "Belum ada hasil.") + "</td></tr>";
         } else {
           rowsEl.innerHTML = list.map(function (r) {
             var btn = can("hasil.detail") ? rowAct("Detail", "detail", "primary", "eye", ' data-id="' + esc(r.attempt_id) + '"') : "";
@@ -557,7 +589,8 @@
               '</td><td class="text-right font-mono font-bold">' + fmtScore(r.score) + '</td><td class="whitespace-nowrap text-right">' + rowActs(btn) + "</td></tr>";
           }).join("");
         }
-        renderPager(pagerEl, j.page || page, j.total || 0, j.per_page || 50, function (p) { page = p; load(); });
+        renderPager(pagerEl, j.page || page, j.total || 0, j.per_page || 50, function (p) { page = p; load(); },
+          function (v) { per = v; page = 1; load(); });
       }).catch(fail);
     }
 
@@ -605,15 +638,15 @@
   // KOREKSI
   // =====================================================================
   function pageKoreksi() {
-    var rowsEl = $("[data-role=rows]"), pagerEl = $("[data-role=pager]"), totalEl = $("[data-role=total]");
-    var sid = "", page = 1, editable = can("koreksi.save");
+    var rowsEl = $("[data-role=rows]"), pagerEl = $("[data-role=pager]");
+    var sid = "", page = 1, per = "25", editable = can("koreksi.save");
 
     function load() {
       if (!sid) return;
       rowsEl.innerHTML = '<div class="card p-8 text-center text-slate-500">Memuat...</div>';
-      get("/adm/koreksi/answers?schedule_id=" + encodeURIComponent(sid) + "&page=" + page).then(function (j) {
+      get("/adm/koreksi/answers?schedule_id=" + encodeURIComponent(sid) + "&page=" + page + "&per=" + per).then(function (j) {
         var list = j.answers || [];
-        totalEl.textContent = (j.total || 0) + " jawaban";
+        setInfo(rangeInfo(j.page || page, j.per_page || 25, list.length, j.total || 0, "jawaban"));
         if (!list.length) {
           rowsEl.innerHTML = '<div class="card p-8 text-center text-slate-500">Tidak ada jawaban uraian pada jadwal ini.</div>';
         } else {
@@ -633,7 +666,8 @@
               esc(keyText || "-") + "</div></div></div>" + form + "</div>";
           }).join("");
         }
-        renderPager(pagerEl, j.page || page, j.total || 0, j.per_page || 25, function (p) { page = p; load(); });
+        renderPager(pagerEl, j.page || page, j.total || 0, j.per_page || 25, function (p) { page = p; load(); },
+          function (v) { per = v; page = 1; load(); });
       }).catch(fail);
     }
 
@@ -674,7 +708,10 @@
     }).catch(fail);
 
     function load() {
+      setInfo("");
       if (!bid) {
+        items = [];
+        localPage(sPager, items, sst, drawItems);
         statsEl.innerHTML = "";
         rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Pilih bank soal.</td></tr>';
         return;
@@ -697,9 +734,17 @@
           (e.status === 404 ? "Analisis belum dihitung. Klik Hitung analisis." : esc(e.message)) + "</div>";
       });
       get("/adm/summary/items?bank_id=" + q).then(function (j) {
-        var list = j.items || [];
-        if (!list.length) {
-          rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Belum ada data analisis.</td></tr>';
+        items = j.items || [];
+        sst.page = 1;
+        drawItems();
+      }).catch(fail);
+    }
+
+    var items = [], sst = { page: 1, per: 25 }, sPager = $("[data-role=pager]");
+    function drawItems() {
+        var list = localPage(sPager, items, sst, drawItems);
+        if (!items.length) {
+          rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Belum ada data analisis. Klik Hitung analisis setelah ujian selesai.</td></tr>';
           return;
         }
         rowsEl.innerHTML = list.map(function (it) {
@@ -714,7 +759,6 @@
             '</td><td class="text-right">' + it.correct_count + '</td><td class="text-right font-mono">' + fmtNum(it.p_value) + "</td><td>" + category(it.p_value) +
             '</td><td class="text-right font-mono ' + dbCls + '">' + fmtNum(db) + '</td><td class="text-xs">' + (dist || "-") + "</td></tr>";
         }).join("");
-      }).catch(fail);
     }
 
     bankEl.addEventListener("change", function () {
@@ -741,6 +785,20 @@
   // =====================================================================
   function pageLedger() {
     var evEl = $("[data-role=event]"), exportEl = $("[data-role=export]"), printEl = $("[data-role=print]"), tableEl = $("[data-role=table]");
+    var lPager = $("[data-role=pager]"), lst = { page: 1, per: 25 }, cols = [], rows = [];
+    function drawLedger() {
+      var shown = localPage(lPager, rows, lst, drawLedger);
+      if (!rows.length) { tableEl.innerHTML = '<p class="p-8 text-center text-slate-500">Belum ada nilai pada kegiatan ini.</p>'; return; }
+      var head = '<tr><th class="text-left">No. Ujian</th><th class="text-left">Nama</th><th class="text-left">Jurusan</th>' +
+        cols.map(function (c) { return '<th class="text-right"><div>' + esc(c.subject_name || c.schedule_name) + '</div><div class="text-[11px] font-normal text-slate-500">' + esc(c.schedule_name) + "</div></th>"; }).join("") +
+        '<th class="text-right">Total</th></tr>';
+      var body = shown.map(function (r) {
+        return '<tr><td class="font-mono">' + esc(r.exam_no) + '</td><td class="font-semibold">' + esc(r.student_name) + "</td><td>" + esc(r.major_name || "-") + "</td>" +
+          (r.cells || []).map(function (c) { return '<td class="text-right">' + fmtScore(c.score) + "</td>"; }).join("") +
+          '<td class="text-right font-bold">' + fmtScore(r.total) + "</td></tr>";
+      }).join("");
+      tableEl.innerHTML = '<table class="min-w-full divide-y divide-slate-100 text-left"><thead>' + head + '</thead><tbody class="divide-y divide-slate-100">' + body + "</tbody></table>";
+    }
     function loadLedger() {
       var id = evEl.value;
       exportEl.classList.toggle("hidden", !id);
@@ -748,26 +806,22 @@
         printEl.classList.toggle("hidden", !id);
         printEl.href = "/adm/ledger/cetak?event_id=" + encodeURIComponent(id) + sfQS();
       }
+      rows = []; cols = []; lst.page = 1;
+      localPage(lPager, rows, lst, drawLedger);
       if (!id) { tableEl.innerHTML = '<p class="p-8 text-center text-slate-500">Pilih kegiatan.</p>'; return; }
       exportEl.href = "/adm/ledger/export?event_id=" + encodeURIComponent(id) + sfQS();
       tableEl.innerHTML = '<p class="p-8 text-center text-slate-500">Memuat...</p>';
       get("/adm/ledger/event?event_id=" + encodeURIComponent(id) + sfQS()).then(function (j) {
-        var l = j.ledger || {}, cols = l.columns || [], rows = l.rows || [];
-        if (!rows.length) { tableEl.innerHTML = '<p class="p-8 text-center text-slate-500">Belum ada nilai pada kegiatan ini.</p>'; return; }
-        var head = '<tr><th class="text-left">No. Ujian</th><th class="text-left">Nama</th><th class="text-left">Jurusan</th>' +
-          cols.map(function (c) { return '<th class="text-right"><div>' + esc(c.subject_name || c.schedule_name) + '</div><div class="text-[11px] font-normal text-slate-400">' + esc(c.schedule_name) + "</div></th>"; }).join("") +
-          '<th class="text-right">Total</th></tr>';
-        var body = rows.map(function (r) {
-          return '<tr><td class="font-mono">' + esc(r.exam_no) + '</td><td class="font-semibold">' + esc(r.student_name) + "</td><td>" + esc(r.major_name || "-") + "</td>" +
-            (r.cells || []).map(function (c) { return '<td class="text-right">' + fmtScore(c.score) + "</td>"; }).join("") +
-            '<td class="text-right font-bold">' + fmtScore(r.total) + "</td></tr>";
-        }).join("");
-        tableEl.innerHTML = '<table class="w-full text-sm"><thead>' + head + "</thead><tbody>" + body + "</tbody></table>";
+        var l = j.ledger || {};
+        cols = l.columns || [];
+        rows = l.rows || [];
+        drawLedger();
       }).catch(fail);
     }
     evEl.addEventListener("change", loadLedger);
     onSF(loadLedger);
   }
+
 
   // =====================================================================
   // SETTING
@@ -846,12 +900,20 @@
       var tb = $("[data-role=shortcuts]");
       if (!tb) return;
       get("/adm/setting/shortcuts").then(function (j) {
-        var list = j.shortcuts || [];
+        scList = j.shortcuts || [];
+        drawShortcuts();
+      }).catch(fail);
+    }
+    var scList = [], scSt = { page: 1, per: 25 };
+    function drawShortcuts() {
+      var tb = $("[data-role=shortcuts]");
+      var list = localPage(tb.closest(".card").querySelector("[data-role=pager]"), scList, scSt, drawShortcuts);
+      {
         tb.innerHTML = list.length ? list.map(function (s) {
           return "<tr><td>" + esc(ROLES[s.role_code] || s.role_code) + '</td><td class="font-semibold">' + esc(s.label) + '</td><td class="font-mono text-xs">' + esc(s.href) +
             "</td><td>" + esc(s.icon) + '</td><td class="whitespace-nowrap text-right">' + rowActs(rowAct("Hapus", "del-shortcut", "danger", "trash", ' data-id="' + esc(s.id) + '"')) + "</td></tr>";
         }).join("") : '<tr><td colspan="5" class="py-6 text-center text-slate-500">Belum ada shortcut.</td></tr>';
-      }).catch(fail);
+      }
     }
     var scForm = $("form[data-role=shortcut-form]");
     if (scForm) {
@@ -880,7 +942,15 @@
       var tb = $("[data-role=devices]");
       if (!tb) return;
       get("/adm/devices").then(function (j) {
-        var list = j.devices || [];
+        dvList = j.devices || [];
+        drawDevices();
+      }).catch(fail);
+    }
+    var dvList = [], dvSt = { page: 1, per: 25 };
+    function drawDevices() {
+      var tb = $("[data-role=devices]");
+      var list = localPage(tb.closest(".card").querySelector("[data-role=pager]"), dvList, dvSt, drawDevices);
+      {
         tb.innerHTML = list.length ? list.map(function (d) {
           return '<tr><td><div class="font-semibold">' + esc(d.student_name) + '</div><div class="font-mono text-xs text-slate-500">' + esc(d.exam_no) + "</div></td><td>" +
             esc(d.name || "-") + '<div class="text-xs text-slate-500">' + esc(d.os || "") + "</div></td><td class=\"font-mono text-xs\">" + esc(d.ip || "-") + "</td><td>" + fmtTime(d.last_seen_at) +
@@ -888,8 +958,8 @@
             '</td><td class="whitespace-nowrap text-right">' + rowActs(
               rowAct(d.verified ? "Batalkan" : "Verifikasi", "verify", d.verified ? "" : "primary", d.verified ? "x" : "check", ' data-id="' + esc(d.id) + '" data-v="' + (!d.verified) + '"') +
               rowAct("Hapus", "del-device", "danger", "trash", ' data-id="' + esc(d.id) + '"')) + "</td></tr>";
-        }).join("") : '<tr><td colspan="6" class="py-6 text-center text-slate-500">Belum ada perangkat tercatat.</td></tr>';
-      }).catch(fail);
+        }).join("") : '<tr><td colspan="6" class="py-6 text-center text-slate-500">Belum ada perangkat tercatat. Perangkat muncul setelah peserta login dari aplikasi ujian.</td></tr>';
+      }
     }
     var devTb = $("[data-role=devices]");
     if (devTb) devTb.addEventListener("click", function (e) {

@@ -21,11 +21,12 @@ const PerPageAll = 5000
 var PerPageOptions = []int{25, 50, 100, PerPageAll}
 
 // pagerSized sama dengan pager, ditambah pilihan jumlah baris per halaman.
+// Pilihan baris dan nomor halaman tetap tampil selama ada data, walau hanya satu halaman.
 // base tidak boleh berisi per=; komponen ini yang menambahkannya.
 templ pagerSized(page int, total int64, perPage int, base string) {
 	<div class="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
 		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-			if total > int64(PerPageOptions[0]) {
+			if total > 0 {
 				<label class="flex items-center gap-2">
 					<span>Tampilkan</span>
 					<select class="field field-sm w-28" data-nav aria-label="Baris per halaman">
@@ -42,7 +43,7 @@ templ pagerSized(page int, total int64, perPage int, base string) {
 }
 
 templ pagerNav(page int, total int64, perPage int, base string) {
-		if pageCount(total, perPage) > 1 {
+		if total > 0 {
 			<nav class="flex flex-wrap items-center gap-1.5" aria-label="Halaman">
 				if page > 1 {
 					<a href={ templ.SafeURL(pageURL(base, page-1)) } class="pg" aria-label="Sebelumnya">
@@ -168,3 +169,11 @@ func pageURL(base string, page int) string {
 }
 
 func fmtInt(n int) string { return fmt.Sprintf("%d", n) }
+
+// pageBack adalah tombol kembali ikon di kiri judul halaman turunan (Desain UI:
+// Anggota group, Referensi). label menjadi nama aksesibel dan tooltip.
+templ pageBack(href, label string) {
+	<a href={ templ.SafeURL(href) } class="btn btn-secondary btn-icon shrink-0" aria-label={ label } title={ label }>
+		@templ.Raw(iconSVG("chevron", "size-5 rotate-180"))
+	</a>
+}

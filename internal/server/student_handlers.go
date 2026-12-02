@@ -61,8 +61,8 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 		})
 	}
 	cfg := web.TableConfig{
-		Title:      "Peserta",
-		BasePath:   "/adm/peserta",
+		Title:       "Peserta",
+		BasePath:    "/adm/peserta",
 		CreateURL:   "/adm/peserta/baru",
 		CreatePerm:  "peserta.create",
 		CreateTitle: "Tambah peserta",

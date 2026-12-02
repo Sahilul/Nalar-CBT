@@ -8,6 +8,7 @@ import (
 
 	"nalar/internal/domain/attempt"
 	"nalar/internal/http/authmw"
+	"nalar/internal/web"
 )
 
 // registerCorrectionRoutes mendaftarkan rute koreksi esai.
@@ -45,8 +46,8 @@ func (a *App) handleCorrectionAnswers(c *fiber.Ctx) error {
 	if page < 1 {
 		page = 1
 	}
-	const perPage = 25
-	rows, total, err := a.corrections.ListAnswers(c.UserContext(), sid, perPage, pageOffset(page, perPage))
+	perPage := web.ParsePerPage(c.Query("per"), 25)
+	rows, total, err := a.corrections.ListAnswers(c.UserContext(), sid, int32(perPage), pageOffset(page, perPage)) //nolint:gosec // perPage dibatasi ParsePerPage
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jawaban")
 	}

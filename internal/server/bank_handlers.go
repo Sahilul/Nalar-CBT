@@ -65,6 +65,8 @@ func (a *App) handleBankList(c *fiber.Ctx) error {
 			Badge: map[string]string{"status": status},
 		})
 	}
+	total := len(rows)
+	rows, page, per := pageTableRows(c, rows, 25)
 	cfg := web.TableConfig{
 		Title:             "Bank Soal",
 		BasePath:          "/adm/banksoal",
@@ -76,9 +78,10 @@ func (a *App) handleBankList(c *fiber.Ctx) error {
 		Selectable:        can("bank.delete"),
 		BulkActions:       []web.TableAction{{Label: "Hapus terpilih", Method: "POST", Perm: "bank.delete", Danger: true}},
 		Query:             q,
-		Page:              1,
-		PerPage:           len(rows),
-		Total:             int64(len(rows)),
+		Page:              page,
+		PerPage:           per,
+		PerPageChoice:     true,
+		Total:             int64(total),
 		Flash:             c.Query("ok"),
 		Error:             c.Query("err"),
 		CSRF:              csrf,

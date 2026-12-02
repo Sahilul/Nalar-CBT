@@ -61,6 +61,7 @@ func (a *App) handleReligionList(c *fiber.Ctx) error {
 			Cells: map[string]string{"code": r.Code, "name": r.Name},
 		})
 	}
+	paged, page, per := pageTableRows(c, out, 25)
 	cfg := web.TableConfig{
 		Title:       "Agama",
 		BasePath:    "/adm/agama",
@@ -72,14 +73,15 @@ func (a *App) handleReligionList(c *fiber.Ctx) error {
 			{Key: "code", Label: "Kode", Mono: true},
 			{Key: "name", Label: "Nama"},
 		},
-		Rows:      out,
-		Total:     int64(len(out)),
-		Page:      1,
-		PerPage:   len(out),
-		Flash:     c.Query("ok"),
-		Error:     c.Query("err"),
-		CSRF:      csrf,
-		EmptyText: "Belum ada agama.",
+		Rows:          paged,
+		Total:         int64(len(out)),
+		Page:          page,
+		PerPage:       per,
+		PerPageChoice: true,
+		Flash:         c.Query("ok"),
+		Error:         c.Query("err"),
+		CSRF:          csrf,
+		EmptyText:     "Belum ada agama.",
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.MasterPage("Agama", view, groups, can, cfg))
@@ -118,8 +120,8 @@ func (a *App) handleMajorList(c *fiber.Ctx) error {
 		})
 	}
 	cfg := web.TableConfig{
-		Title:      "Jurusan",
-		BasePath:   "/adm/jurusan",
+		Title:       "Jurusan",
+		BasePath:    "/adm/jurusan",
 		CreateURL:   "/adm/jurusan/baru",
 		CreatePerm:  "jurusan.create",
 		CreateForm:  web.MajorFields(),
@@ -257,8 +259,8 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 		})
 	}
 	cfg := web.TableConfig{
-		Title:      "Mapel",
-		BasePath:   "/adm/matpel",
+		Title:       "Mapel",
+		BasePath:    "/adm/matpel",
 		CreateURL:   "/adm/matpel/baru",
 		CreatePerm:  "matpel.create",
 		CreateTitle: "Tambah mata pelajaran",

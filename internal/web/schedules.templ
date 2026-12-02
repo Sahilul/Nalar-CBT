@@ -323,7 +323,7 @@ templ scheduleDetailBody(v ScheduleDetailView, errMsg string, csrf string) {
 				</div>
 			}
 		</section>
-		<section class="card p-6">
+		<section class="card p-6" data-client-rows>
 			<h2 class="mb-3 text-lg font-extrabold text-slate-900">Peserta</h2>
 			<form method="post" action={ templ.SafeURL("/adm/jadwal/" + v.Schedule.ID + "/peserta") } class="mb-2 flex flex-wrap items-end gap-2">
 				@csrfField(csrf)
@@ -348,13 +348,16 @@ templ scheduleDetailBody(v ScheduleDetailView, errMsg string, csrf string) {
 						</thead>
 						<tbody class="divide-y divide-slate-100">
 							for _, st := range v.Students {
-								<tr>
+								<tr data-row>
 									<td class="font-mono font-bold text-slate-900">{ st.ExamNo }</td>
 									<td>{ st.StudentName }</td>
 								</tr>
 							}
 						</tbody>
 					</table>
+				</div>
+				<div class="-mx-6 -mb-6 mt-4 border-t border-slate-100 px-5 py-3.5">
+					@pagerBar()
 				</div>
 			}
 		</section>

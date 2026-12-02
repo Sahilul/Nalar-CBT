@@ -45,9 +45,12 @@ templ SupportListPage(sess SessionView, groups []NavGroup, can CanFunc, bankID, 
 templ supportListBody(bankID, bankName string, rows []SupportRowView, flash, errMsg, csrf string) {
 	<div>
 		<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-			<div>
-				<h1 class="page-title">Referensi: { bankName }</h1>
-				<p class="mt-1 text-sm text-slate-600">Teks bacaan, gambar, atau audio yang dipakai bersama oleh beberapa soal.</p>
+			<div class="flex items-center gap-3">
+				@pageBack("/adm/banksoal/"+bankID+"/soal", "Kembali ke daftar soal")
+				<div>
+					<h1 class="page-title">Referensi: { bankName }</h1>
+					<p class="mt-0.5 text-sm text-slate-600">Teks bacaan, gambar, atau audio yang dipakai bersama oleh beberapa soal.</p>
+				</div>
 			</div>
 			<div class="flex flex-wrap items-center gap-3">
 				<span class="text-sm font-semibold text-slate-500">{ fmtInt(len(rows)) } data</span>
@@ -64,17 +67,25 @@ templ supportListBody(bankID, bankName string, rows []SupportRowView, flash, err
 		if errMsg != "" {
 			<div class="alert alert-err mb-4">{ errMsg }</div>
 		}
-		<form method="post" action={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/hapus") } class="card overflow-hidden">
+		<form method="post" action={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/hapus") } class="card overflow-hidden" data-client-rows>
 			@csrfField(csrf)
-			<div class="flex flex-wrap items-center justify-end gap-2 border-b border-slate-100 px-5 py-4">
-				<span class="text-sm font-semibold text-slate-500"><span data-selcount>0</span> dipilih</span>
-				<button type="submit" class="btn btn-danger-soft btn-sm" data-confirm="Hapus referensi terpilih? Tindakan ini tidak dapat dibatalkan.">Hapus terpilih</button>
+			<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+				<label class="relative block w-full max-w-md">
+					<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
+						@templ.Raw(iconSVG("search", "size-[18px]"))
+					</span>
+					<input type="search" class="field w-full pl-10" placeholder="Cari kode, nama, atau isi" aria-label="Cari referensi" autocomplete="off" data-row-filter/>
+				</label>
+				<div class="flex flex-wrap items-center gap-2">
+					<span class="text-sm font-semibold text-slate-500"><span data-selcount>0</span> dipilih</span>
+					<button type="submit" class="btn btn-danger-soft btn-sm" data-confirm="Hapus referensi terpilih? Tindakan ini tidak dapat dibatalkan." data-needs-selection disabled>Hapus terpilih</button>
+				</div>
 			</div>
 			<div class="overflow-x-auto">
 				<table class="min-w-full divide-y divide-slate-100 text-left">
 					<thead>
 						<tr>
-							<th class="w-10"><input type="checkbox" class="chk" aria-label="Pilih semua" onclick="this.closest('table').querySelectorAll('tbody input[name=ids]').forEach(c=>c.checked=this.checked);this.closest('table').tBodies[0].dispatchEvent(new Event('change'))"/></th>
+							<th class="w-10"><input type="checkbox" class="chk" aria-label="Pilih semua" data-select-all/></th>
 							<th>Kode</th>
 							<th>Jenis</th>
 							<th>Nama</th>
@@ -83,12 +94,13 @@ templ supportListBody(bankID, bankName string, rows []SupportRowView, flash, err
 							<th class="text-right">Aksi</th>
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-slate-100" onchange="var n=this.closest('.card').querySelector('[data-selcount]');if(n){n.textContent=this.querySelectorAll('input[name=ids]:checked').length}">
+					<tbody class="divide-y divide-slate-100">
 						if len(rows) == 0 {
 							<tr><td colspan="7" class="py-10 text-center text-slate-500">Belum ada referensi pada bank ini. Tambahkan lewat tombol Tambah.</td></tr>
 						}
+						<tr data-row-empty hidden><td colspan="7" class="py-10 text-center text-slate-500">Tidak ada referensi yang cocok dengan pencarian.</td></tr>
 						for _, r := range rows {
-							<tr>
+							<tr data-row>
 								<td><input type="checkbox" name="ids" value={ r.ID } class="chk" aria-label={ "Pilih " + r.Code }/></td>
 								<td class="whitespace-nowrap font-mono font-bold text-slate-900">{ r.Code }</td>
 								<td class="text-slate-600">{ r.KindLabel }</td>
@@ -107,6 +119,9 @@ templ supportListBody(bankID, bankName string, rows []SupportRowView, flash, err
 						}
 					</tbody>
 				</table>
+			</div>
+			<div class="border-t border-slate-100 px-5 py-3.5">
+				@pagerBar()
 			</div>
 		</form>
 	</div>

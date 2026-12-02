@@ -88,6 +88,8 @@ func (a *App) handleEventList(c *fiber.Ctx) error {
 			Badge: map[string]string{"status": status},
 		})
 	}
+	total := len(rows)
+	rows, page, per := pageTableRows(c, rows, 25)
 	cfg := web.TableConfig{
 		Title:             "Event",
 		BasePath:          "/adm/event",
@@ -99,9 +101,10 @@ func (a *App) handleEventList(c *fiber.Ctx) error {
 		Selectable:        can("event.delete"),
 		BulkActions:       []web.TableAction{{Label: "Hapus terpilih", Method: "POST", Perm: "event.delete", Danger: true}},
 		Query:             q,
-		Page:              1,
-		PerPage:           len(rows),
-		Total:             int64(len(rows)),
+		Page:              page,
+		PerPage:           per,
+		PerPageChoice:     true,
+		Total:             int64(total),
 		Flash:             c.Query("ok"),
 		Error:             c.Query("err"),
 		CSRF:              csrf,
@@ -602,6 +605,8 @@ func (a *App) handleScheduleList(c *fiber.Ctx) error {
 			Badge: map[string]string{"status": status},
 		})
 	}
+	total := len(rows)
+	rows, page, per := pageTableRows(c, rows, 25)
 	cfg := web.TableConfig{
 		Title:             "Jadwal Ujian",
 		BasePath:          "/adm/jadwal",
@@ -613,9 +618,10 @@ func (a *App) handleScheduleList(c *fiber.Ctx) error {
 		Selectable:        can("jadwal.delete"),
 		BulkActions:       []web.TableAction{{Label: "Hapus terpilih", Method: "POST", Perm: "jadwal.delete", Danger: true}},
 		Query:             c.Query("q"),
-		Page:              1,
-		PerPage:           len(rows),
-		Total:             int64(len(rows)),
+		Page:              page,
+		PerPage:           per,
+		PerPageChoice:     true,
+		Total:             int64(total),
 		Flash:             c.Query("ok"),
 		Error:             c.Query("err"),
 		CSRF:              csrf,

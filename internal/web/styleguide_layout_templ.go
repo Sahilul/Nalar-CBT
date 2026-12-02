@@ -187,7 +187,7 @@ func sgTable() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = pager(1, 3, 20, "#").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = pagerSized(1, 3, 25, "#tabel?").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -266,7 +266,7 @@ func sgPager(page, per int) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = sgSection("paginasi", "Paginasi", "Daftar data memakai pagerSized(page, total, perPage, base): pilihan baris 25 / 50 / 100 / Semua dan info jumlah di kiri, nomor halaman di kanan. Pilihan disimpan di URL (?per=), jadi ikut saat pindah halaman, dan kembali ke halaman 1 saat diganti. Handler membaca nilainya dengan ParsePerPage. \"Semua\" dibatasi 5.000 baris. Pilihan baris disembunyikan bila data ≤ 25. Letaknya di bawah tabel, di dalam card, dipisah border-t.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var11), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = sgSection("paginasi", "Paginasi", "Daftar data memakai pagerSized(page, total, perPage, base): pilihan baris 25 / 50 / 100 / Semua dan info jumlah di kiri, nomor halaman di kanan. Pilihan disimpan di URL (?per=), jadi ikut saat pindah halaman, dan kembali ke halaman 1 saat diganti. Handler membaca nilainya dengan ParsePerPage. \"Semua\" dibatasi 5.000 baris. Pilihan baris dan nomor halaman selalu tampil selama ada data, walau hanya satu halaman; keduanya hilang hanya bila data kosong. Letaknya di bawah tabel, di dalam card, dipisah border-t.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var11), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

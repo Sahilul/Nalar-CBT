@@ -274,6 +274,7 @@
   window.NalarUI = {
     enhance: scan,
     refresh: function (sel) { if (sel && sel._ddRefresh) sel._ddRefresh(); },
+    renderPager: renderPager,
     confirm: function (message, o) { o = o || {}; o.message = message; return dialog(o); },
     alert: function (message, o) { o = o || {}; o.message = message; o.alert = true; o.okText = o.okText || "Tutup"; return dialog(o); },
     prompt: function (message, value, o) { o = o || {}; o.message = message; o.prompt = true; o.value = value; o.okText = o.okText || "Simpan"; return dialog(o); }
@@ -308,6 +309,109 @@
       if (f.requestSubmit) f.requestSubmit(b); else { b._confirmed = true; b.click(); }
     });
   }, true);
+
+  // ---------- paginasi bersama ----------
+  // renderPager meniru pagerSized (Acuan UI > Paginasi): nomor halaman dengan
+  // panah dan elipsis (pola pageWindow di components.templ) di nav el, plus
+  // pilihan baris [data-role=per] di footer [data-pager-bar] yang sama.
+  // Keduanya tampil selama ada data. Dipakai pages.js dan tabel klien di bawah.
+  var CHEV = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4%s"><path d="M9 6l6 6-6 6"/></svg>';
+  function pageWindow(cur, n) {
+    var out = [], p;
+    if (n <= 7) { for (p = 1; p <= n; p++) out.push(p); return out; }
+    out.push(1);
+    var lo = cur - 1, hi = cur + 1;
+    if (lo < 2) { lo = 2; hi = 4; }
+    if (hi > n - 1) { lo = n - 3; hi = n - 1; }
+    if (lo > 2) out.push(0);
+    for (p = lo; p <= hi; p++) out.push(p);
+    if (hi < n - 1) out.push(0);
+    out.push(n);
+    return out;
+  }
+  function renderPager(el, page, total, perPage, onPage, onPer) {
+    if (!el) return;
+    var bar = el.closest("[data-pager-bar]");
+    var wrap = bar && bar.querySelector("[data-role=per-wrap]"), sel = bar && bar.querySelector("[data-role=per]");
+    if (wrap) wrap.hidden = !onPer || total <= 0;
+    if (sel && onPer) {
+      sel.value = perPage >= 5000 ? "all" : String(perPage);
+      if (window.NalarUI) window.NalarUI.refresh(sel);
+      sel.onchange = function () { onPer(sel.value); };
+    }
+    var pages = Math.max(1, Math.ceil(total / perPage));
+    if (total <= 0) { el.innerHTML = ""; return; }
+    var html = page > 1 ? '<button type="button" class="pg" data-page-no="' + (page - 1) + '" aria-label="Sebelumnya">' + CHEV.replace("%s", " rotate-180") + "</button>" : "";
+    pageWindow(page, pages).forEach(function (p) {
+      html += p === 0 ? '<span class="px-1 text-slate-400">...</span>'
+        : '<button type="button" class="pg' + (p === page ? " pg-on" : "") + '" data-page-no="' + p + '"' + (p === page ? ' aria-current="page"' : "") + ">" + p + "</button>";
+    });
+    if (page < pages) html += '<button type="button" class="pg" data-page-no="' + (page + 1) + '" aria-label="Berikutnya">' + CHEV.replace("%s", "") + "</button>";
+    el.innerHTML = html;
+    el.onclick = function (e) {
+      var b = e.target.closest("[data-page-no]");
+      if (b) onPage(Number(b.getAttribute("data-page-no")));
+    };
+  }
+  function pagerInfo(page, perPage, shown, total) {
+    if (!total) return "";
+    var from = (page - 1) * perPage + 1;
+    return "Menampilkan " + from + " sampai " + (from + shown - 1) + " dari " + total;
+  }
+
+  // Tabel yang dimuat utuh ([data-client-rows]: Group, Anggota, Referensi, Token):
+  // input[data-row-filter] menyaring tbody tr[data-row], lalu hasilnya dipotong
+  // per halaman di footer [data-pager-bar]. [data-row-empty] tampil bila
+  // pencarian tidak menemukan apa pun.
+  function rowFilter(card) {
+    if (!card) return;
+    var st = card._cp || (card._cp = { page: 1, per: 25 });
+    var inp = card.querySelector("[data-row-filter]");
+    var q = inp ? inp.value.trim().toLowerCase() : "";
+    var rows = Array.prototype.slice.call(card.querySelectorAll("tbody tr[data-row]"));
+    var hits = rows.filter(function (r) { return !q || r.textContent.toLowerCase().indexOf(q) >= 0; });
+    var pages = Math.max(1, Math.ceil(hits.length / st.per));
+    if (st.page > pages) st.page = pages;
+    var start = (st.page - 1) * st.per, end = start + st.per;
+    rows.forEach(function (r) { r.hidden = true; });
+    hits.slice(start, end).forEach(function (r) { r.hidden = false; });
+    var bar = card.querySelector("[data-pager-bar]");
+    if (bar) {
+      var info = bar.querySelector("[data-role=info]");
+      if (info) info.textContent = pagerInfo(st.page, st.per, Math.min(end, hits.length) - start, hits.length);
+      renderPager(bar.querySelector("[data-role=pager]"), st.page, hits.length, st.per,
+        function (p) { st.page = p; rowFilter(card); },
+        function (v) { st.per = v === "all" ? 5000 : Number(v); st.page = 1; rowFilter(card); });
+    }
+    var empty = card.querySelector("[data-row-empty]");
+    if (empty) empty.hidden = !(rows.length && hits.length === 0);
+  }
+  document.querySelectorAll("[data-client-rows]").forEach(rowFilter);
+  document.addEventListener("input", function (e) {
+    var inp = e.target.closest && e.target.closest("[data-row-filter]");
+    if (!inp) return;
+    var card = inp.closest(".card");
+    if (card && card._cp) card._cp.page = 1;
+    rowFilter(card);
+  });
+  // Enter di kolom saring tidak boleh mengirim form pembungkus (mis. hapus terpilih).
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && e.target.matches && e.target.matches("[data-row-filter]")) e.preventDefault();
+  });
+  // Pilih banyak: [data-select-all] mencentang baris yang tampil; [data-selcount]
+  // di kartu yang sama menghitung input[name=ids] yang tercentang.
+  document.addEventListener("change", function (e) {
+    var t = e.target;
+    if (!t.matches || !t.matches("[data-select-all], input[type=checkbox][name=ids]")) return;
+    var card = t.closest(".card");
+    if (!card) return;
+    if (t.matches("[data-select-all]")) {
+      card.querySelectorAll("tbody tr:not([hidden]) input[type=checkbox][name=ids]").forEach(function (c) { c.checked = t.checked; });
+    }
+    var n = card.querySelectorAll("input[type=checkbox][name=ids]:checked").length;
+    card.querySelectorAll("[data-selcount]").forEach(function (el) { el.textContent = n; });
+    card.querySelectorAll("[data-needs-selection]").forEach(function (b) { b.disabled = n === 0; });
+  });
 
   // Kirim berkas (multipart, field "file") lalu tampilkan respons JSON {ok, summary, errors[], error} lewat dialog kustom.
   function sendUpload(url, file, csrf, redirect, okMsg) {
