@@ -24,7 +24,7 @@ templ DashboardPage(sess SessionView, groups []NavGroup, can CanFunc, shortcuts 
 
 templ dashboardBody(sess SessionView, groups []NavGroup, can CanFunc, shortcuts []DashShortcut, guide []DashGuideStep) {
 	<div class="space-y-6">
-		<div class="grid gap-6 lg:grid-cols-[1.8fr_1fr]">
+		<div class="grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr]">
 			<section class="rounded-[20px] bg-white p-7 shadow-[0_1px_3px_rgba(15,23,42,0.06)]">
 				<div class="flex flex-wrap gap-2 text-[13px] font-semibold">
 					<span class="rounded-full bg-blue-100 px-3 py-[5px] text-blue-900">{ sess.RoleName }</span>
@@ -65,9 +65,9 @@ templ dashboardBody(sess SessionView, groups []NavGroup, can CanFunc, shortcuts 
 							</span>
 							<div class="min-w-0 flex-1 pt-0.5">
 								if st.Href != "" {
-									<a href={ templ.SafeURL(st.Href) } class={ "text-sm font-semibold hover:underline", templ.KV("text-slate-400 line-through", st.Done), templ.KV("text-slate-900", !st.Done) }>{ st.Title }</a>
+									<a href={ templ.SafeURL(st.Href) } class={ "text-sm font-semibold hover:underline", templ.KV("text-slate-500 line-through", st.Done), templ.KV("text-slate-900", !st.Done) }>{ st.Title }</a>
 								} else {
-									<p class={ "text-sm font-semibold", templ.KV("text-slate-400 line-through", st.Done), templ.KV("text-slate-900", !st.Done) }>{ st.Title }</p>
+									<p class={ "text-sm font-semibold", templ.KV("text-slate-500 line-through", st.Done), templ.KV("text-slate-900", !st.Done) }>{ st.Title }</p>
 								}
 								if st.Desc != "" {
 									<p class="text-xs text-slate-500">{ st.Desc }</p>
@@ -80,7 +80,7 @@ templ dashboardBody(sess SessionView, groups []NavGroup, can CanFunc, shortcuts 
 		</div>
 		<section>
 			<h2 class="mb-4 text-lg font-extrabold text-slate-900">Akses cepat</h2>
-			<div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+			<div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
 				for _, g := range groups {
 					if firstHref(g, can) != "" {
 						<div class="rounded-[20px] bg-white p-[22px] shadow-[0_1px_3px_rgba(15,23,42,0.06)]">

@@ -6,7 +6,7 @@ TOOLS := $(COMPOSE) run --rm --no-deps tools
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down dev sh check fmt vet lint test test-integration build sqlc templ css assets goose migrate image reset ps logs
+.PHONY: help up down dev sh check fmt vet lint test test-integration build sqlc templ css assets goose migrate image reset ps logs seed-demo
 
 help: ## Tampilkan daftar target
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -67,6 +67,9 @@ goose: ## Jalankan migrasi goose (up)
 	$(TOOLS) goose -dir internal/db/migrations postgres "$${DATABASE_URL:-postgres://nalar:nalar@postgres:5432/nalar?sslmode=disable}" up
 
 migrate: goose ## Alias goose
+
+seed-demo: ## Isi data contoh ujian untuk akun DEMO001 (bisa diulang)
+	$(COMPOSE) exec -T postgres psql -U nalar -d nalar -v ON_ERROR_STOP=1 -q -f - < scripts/seed-demo.sql
 
 image: ## Build image produksi (distroless)
 	docker build -f deploy/Dockerfile -t nalar/server:dev .

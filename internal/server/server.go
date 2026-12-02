@@ -31,43 +31,50 @@ import (
 
 // App membungkus dependency runtime.
 type App struct {
-	cfg         config.Config
-	log         *slog.Logger
-	pool        *pgxpool.Pool
-	replica     *pgxpool.Pool
-	rdb         *redis.Client
-	met         *metrics.Metrics
-	auth        *service.AuthService
-	users       *service.UserService
-	perms       *service.PermissionService
-	audits      *service.AuditService
-	master      *service.MasterService
-	students    *service.StudentService
-	banks       *service.BankService
-	questions   *service.QuestionService
-	supports    *service.SupportService
-	media       *service.MediaService
-	events      *service.EventService
-	exams       *service.ExamService
-	examStore   *exam.Store
-	loginGate   *exam.LoginGate
-	monitors    *service.MonitorService
-	devices     *service.DeviceService
-	corrections *service.CorrectionService
-	results     *service.ResultService
-	ledgers     *service.LedgerService
-	statistics  *service.StatisticService
-	backups     *service.BackupService
-	sysbackups  *service.SystemBackupService
-	purges      *service.PurgeService
-	settings    *service.SettingService
-	hub         *monitor.Hub
-	store       storage.Storage
-	fiber       *fiber.App
+	cfg       config.Config
+	log       *slog.Logger
+	pool      *pgxpool.Pool
+	replica   *pgxpool.Pool
+	rdb       *redis.Client
+	met       *metrics.Metrics
+	auth      *service.AuthService
+	users     *service.UserService
+	perms     *service.PermissionService
+	audits    *service.AuditService
+	master    *service.MasterService
+	students  *service.StudentService
+	banks     *service.BankService
+	questions *service.QuestionService
+	supports  *service.SupportService
+	media     *service.MediaService
+	events    *service.EventService
+	exams     *service.ExamService
+	examStore *exam.Store
+	loginGate *exam.LoginGate
+	// pesertaLimiter membatasi tebakan password per nomor ujian (bukan per IP:
+	// satu lab sekolah umumnya berbagi satu IP NAT).
+	pesertaLimiter *auth.LoginLimiter
+	monitors       *service.MonitorService
+	devices        *service.DeviceService
+	corrections    *service.CorrectionService
+	results        *service.ResultService
+	ledgers        *service.LedgerService
+	statistics     *service.StatisticService
+	backups        *service.BackupService
+	sysbackups     *service.SystemBackupService
+	purges         *service.PurgeService
+	settings       *service.SettingService
+	hub            *monitor.Hub
+	store          storage.Storage
+	fiber          *fiber.App
 }
 
 // New membuat App lengkap dengan koneksi DB dan Redis.
 func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error) {
+	// Dev: baca aset dari disk agar edit JS/CSS langsung terlihat tanpa rebuild.
+	if !cfg.IsProduction() && web.UseDiskStatic("internal/web/static") {
+		log.Info("aset statis dibaca dari disk (dev)")
+	}
 	pool, err := db.NewPool(ctx, db.PoolConfig{
 		URL:            cfg.Postgres.URL,
 		MaxConns:       cfg.Postgres.MaxConns,
@@ -140,6 +147,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	app := &App{cfg: cfg, log: log, pool: pool, replica: replica, rdb: rdb, met: met, auth: authSvc, users: userSvc, perms: permSvc, audits: auditSvc, master: masterSvc, students: studentSvc, banks: bankSvc, questions: questionSvc, supports: supportSvc, media: service.NewMediaService(pool, store), events: service.NewEventService(pool), store: store}
 	app.examStore = exam.NewStore(rdb)
 	app.loginGate = exam.NewLoginGate(rdb, 2000, time.Second)
+	app.pesertaLimiter = auth.NewLoginLimiter(rdb, 10, 5*time.Minute)
 	app.exams = service.NewExamService(pool, app.examStore)
 	app.monitors = service.NewMonitorService(gen.New(pool))
 	app.devices = service.NewDeviceService(gen.New(pool))
@@ -183,7 +191,7 @@ func (a *App) buildFiber() *fiber.App {
 	f.Get("/healthz", a.handleHealthz)
 	f.Get("/pub/logo", a.handlePublicLogo)
 	f.Get("/readyz", a.handleReadyz)
-	f.Get("/metrics", a.met.Handler())
+	f.Get("/metrics", a.metricsGuard(), a.met.Handler())
 
 	f.Get("/static/*", func(c *fiber.Ctx) error {
 		name := strings.TrimPrefix(c.Params("*"), "/")
@@ -195,7 +203,11 @@ func (a *App) buildFiber() *fiber.App {
 			return fiber.ErrNotFound
 		}
 		c.Set(fiber.HeaderContentType, contentTypeFor(name))
-		c.Set(fiber.HeaderCacheControl, "public, max-age=3600")
+		if web.DiskStatic() {
+			c.Set(fiber.HeaderCacheControl, "no-store")
+		} else {
+			c.Set(fiber.HeaderCacheControl, "public, max-age=3600")
+		}
 		return c.Send(data)
 	})
 
@@ -208,7 +220,7 @@ func (a *App) buildFiber() *fiber.App {
 	a.registerPesertaRoutes(f)
 
 	// Area admin: wajib login, izin dimuat per request.
-	admin := f.Group("/adm", authmw.RequireAuth(a.auth.SessionStore()), a.loadPermissions)
+	admin := f.Group("/adm", authmw.RequireAuth(a.auth.SessionStore()), authmw.CSRF(), a.loadPermissions)
 	a.registerAdminRoutes(admin)
 	a.registerUserRoutes(admin)
 	a.registerHakAksesRoutes(admin)
@@ -228,6 +240,7 @@ func (a *App) buildFiber() *fiber.App {
 	a.registerFocusRoutes(admin)
 	a.registerMediaRoutes(admin)
 	a.registerEditorRoutes(admin)
+	a.registerStyleguideRoutes(admin)
 	a.registerMonitorRoutes(admin)
 	a.registerDeviceRoutes(admin)
 	a.registerQRRoutes(admin)

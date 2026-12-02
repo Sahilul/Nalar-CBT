@@ -7,10 +7,12 @@ tmp_dir = "tmp"
   cmd = "go build -o ./tmp/main ./cmd/server"
   bin = "./tmp/main"
   full_bin = ""
-  include_ext = ["go", "templ", "html", "css", "js"]
-  exclude_dir = ["tmp", "web/exam/node_modules", "web/exam/dist", "docs", "deploy"]
+  # Aset statis (JS/CSS) dibaca dari disk saat dev, jadi tidak memicu rebuild.
+  include_ext = ["go", "templ", "html"]
+  exclude_dir = ["tmp", "web/exam/node_modules", "web/exam/dist", "docs", "deploy", "internal/web/static"]
   exclude_regex = ["_test\\.go"]
-  delay = 500
+  delay = 1500
+  rerun_delay = 1000
   stop_on_error = true
   send_interrupt = true
   kill_delay = "2s"

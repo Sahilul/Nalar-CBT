@@ -62,7 +62,7 @@ func (s *UserService) List(ctx context.Context, q, roleCode string, page, perPag
 	if page < 1 {
 		page = 1
 	}
-	if perPage < 1 || perPage > 200 {
+	if perPage < 1 || perPage > 5000 { // 5000 = pilihan "Semua" (web.PerPageAll)
 		perPage = 25
 	}
 	params := gen.ListUsersParams{

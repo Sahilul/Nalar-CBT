@@ -141,4 +141,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
       name: {{ include "nalar.appSecretName" . }}
       key: exam-exo-secret
       optional: true
+- name: METRICS_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "nalar.appSecretName" . }}
+      key: metrics-token
+      optional: true
 {{- end -}}

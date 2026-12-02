@@ -24,12 +24,12 @@ templ profileBody(p ProfileView, errMsg, flash, csrf string) {
 		<form method="post" action="/adm/profil" class="card p-6 space-y-4">
 			@csrfField(csrf)
 			<div>
-				<label class="label">Username</label>
-				<input type="text" value={ p.Username } disabled class="field w-full"/>
+				<label class="label" for="profile-username">Username</label>
+				<input id="profile-username" type="text" value={ p.Username } readonly class="field w-full"/>
 			</div>
 			<div>
-				<label class="label">Role</label>
-				<input type="text" value={ p.RoleName } disabled class="field w-full"/>
+				<label class="label" for="profile-role">Role</label>
+				<input id="profile-role" type="text" value={ p.RoleName } readonly class="field w-full"/>
 			</div>
 			<div>
 				<label for="name" class="label">Nama</label>
@@ -39,8 +39,10 @@ templ profileBody(p ProfileView, errMsg, flash, csrf string) {
 				<label for="email" class="label">Email</label>
 				<input id="email" name="email" type="email" value={ p.Email } class="field w-full"/>
 			</div>
-			<hr class="border-slate-200"/>
-			<p class="text-sm text-slate-500">Kosongkan kolom password bila tidak ingin mengganti.</p>
+			<div class="border-t border-slate-100 pt-4">
+				<p class="text-xs font-bold uppercase tracking-wide text-slate-500">Ganti password</p>
+				<p class="mt-1 text-sm text-slate-600">Kosongkan kedua kolom bila tidak ingin mengganti.</p>
+			</div>
 			<div>
 				<label for="current_password" class="label">Password lama</label>
 				<input id="current_password" name="current_password" type="password" autocomplete="current-password" class="field w-full"/>

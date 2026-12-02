@@ -43,9 +43,12 @@ templ BankFormPage(sess SessionView, groups []NavGroup, can CanFunc, b *BankForm
 
 templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []BankLimitOption, errMsg string, csrf string) {
 	<div class="mx-auto max-w-4xl">
-		<div class="mb-4 flex items-center justify-between">
+		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<h1 class="page-title">{ bankFormTitle(b) }</h1>
-			<a href="/adm/banksoal" class="text-sm text-brand-600 hover:underline">Kembali</a>
+			<a href="/adm/banksoal" class="btn btn-secondary">
+				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
+				Kembali
+			</a>
 		</div>
 		if errMsg != "" {
 			<div class="alert alert-err mb-4">{ errMsg }</div>
@@ -55,54 +58,54 @@ templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []Bank
 		}
 		<form method="post" action={ templ.SafeURL(bankFormAction(b)) } class="card p-6 space-y-4">
 			@csrfField(csrf)
-			<div class="grid gap-4 sm:grid-cols-2">
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				<label class="block">
-					<span class="mb-1 block text-sm font-medium text-slate-700">Kode</span>
+					<span class="label">Kode</span>
 					<input name="code" value={ bankCode(b) } required class="field w-full"/>
 				</label>
 				<label class="block">
-					<span class="mb-1 block text-sm font-medium text-slate-700">Nama</span>
+					<span class="label">Nama</span>
 					<input name="name" value={ bankName(b) } required class="field w-full"/>
 				</label>
 				<label class="block">
-					<span class="mb-1 block text-sm font-medium text-slate-700">Mata Pelajaran</span>
+					<span class="label">Mata Pelajaran</span>
 					<select name="subject_id" required class="field w-full">
-						<option value="">— pilih —</option>
+						<option value="">Pilih mata pelajaran</option>
 						for _, s := range subjects {
 							<option value={ s.Value } selected?={ s.Selected }>{ s.Label }</option>
 						}
 					</select>
 				</label>
 				<label class="block">
-					<span class="mb-1 block text-sm font-medium text-slate-700">Urutan</span>
+					<span class="label">Urutan</span>
 					<input name="sequence" type="number" value={ fmt.Sprintf("%d", b.Sequence) } class="field w-full"/>
 				</label>
 			</div>
 			<label class="block">
-				<span class="mb-1 block text-sm font-medium text-slate-700">Keterangan</span>
+				<span class="label">Keterangan</span>
 				<textarea name="description" rows="2" class="field w-full">{ b.Description }</textarea>
 			</label>
 			<div>
-				<h2 class="mb-2 text-sm font-semibold text-slate-700">Komposisi Soal per Tipe</h2>
-				<p class="mb-3 text-xs text-slate-500">Isi jumlah maksimal soal dan bobot persentase. Kosongkan bila tidak dipakai.</p>
-				<div class="overflow-x-auto">
-					<table class="w-full text-sm">
-						<thead class="bg-slate-50 text-left text-xs uppercase text-slate-500">
+				<h2 class="mb-3 text-lg font-extrabold text-slate-900">Komposisi Soal per Tipe</h2>
+				<p class="mb-3 text-sm text-slate-600">Isi jumlah maksimal soal dan bobot persentase. Kosongkan bila tidak dipakai.</p>
+				<div class="-mx-6 overflow-x-auto border-y border-slate-100">
+					<table class="min-w-full divide-y divide-slate-100 text-left">
+						<thead>
 							<tr>
-								<th class="px-3 py-2">Tipe Soal</th>
-								<th class="px-3 py-2 w-32">Maks Soal</th>
-								<th class="px-3 py-2 w-32">Bobot %</th>
+								<th>Tipe soal</th>
+								<th class="w-32">Maks. soal</th>
+								<th class="w-32">Bobot %</th>
 							</tr>
 						</thead>
-						<tbody>
+						<tbody class="divide-y divide-slate-100">
 							for _, o := range limitOptions {
-								<tr class="border-t border-slate-100">
-									<td class="px-3 py-2">{ o.TypeName }</td>
-									<td class="px-3 py-2">
-										<input name={ fmt.Sprintf("max_%d", o.QuestionType) } type="number" min="0" value={ o.MaxQuestions } class="field field-sm w-24"/>
+								<tr>
+									<td class="font-semibold text-slate-900">{ o.TypeName }</td>
+									<td>
+										<input name={ fmt.Sprintf("max_%d", o.QuestionType) } type="number" min="0" value={ o.MaxQuestions } aria-label={ "Maks. soal " + o.TypeName } class="field field-sm w-24"/>
 									</td>
-									<td class="px-3 py-2">
-										<input name={ fmt.Sprintf("weight_%d", o.QuestionType) } type="number" step="0.01" min="0" value={ o.Weight } class="field field-sm w-24"/>
+									<td>
+										<input name={ fmt.Sprintf("weight_%d", o.QuestionType) } type="number" step="0.01" min="0" value={ o.Weight } aria-label={ "Bobot % " + o.TypeName } class="field field-sm w-24"/>
 									</td>
 								</tr>
 							}
@@ -110,19 +113,19 @@ templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []Bank
 					</table>
 				</div>
 			</div>
-			<div class="flex gap-2 pt-2">
-				<button type="submit" class="btn btn-primary">Simpan</button>
+			<div class="flex justify-between">
 				<a href="/adm/banksoal" class="btn btn-secondary">Batal</a>
+				<button type="submit" class="btn btn-primary">Simpan</button>
 			</div>
 		</form>
 		if b != nil && b.ID != "" && len(b.Owners) > 0 {
 			<form method="post" action={ templ.SafeURL("/adm/banksoal/" + b.ID + "/transfer") } class="card mt-4 p-6" data-confirm="Pindahkan kepemilikan bank soal ini?">
 				@csrfField(csrf)
-				<h2 class="text-base font-bold text-slate-900">Transfer pemilik</h2>
-				<p class="mb-3 text-sm text-slate-500">Bank soal akan berpindah ke pengguna yang dipilih.</p>
+				<h2 class="text-lg font-extrabold text-slate-900">Transfer pemilik</h2>
+				<p class="mt-1 mb-3 text-sm text-slate-600">Bank soal akan berpindah ke pengguna yang dipilih.</p>
 				<div class="flex flex-wrap items-end gap-2">
 					<label class="block min-w-64 flex-1">
-						<span class="mb-1 block text-sm font-medium text-slate-700">Pemilik</span>
+						<span class="label">Pemilik</span>
 						<select name="author_id" required class="field w-full">
 							for _, o := range b.Owners {
 								<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>

@@ -18,6 +18,9 @@ type Answer struct {
 	Order []string `json:"order,omitempty"`
 	// Booleans untuk tipe 8.
 	Booleans []bool `json:"booleans,omitempty"`
+	// BooleansSet menandai elemen Booleans yang benar-benar dijawab
+	// (diisi DecodeAnswer). Nil berarti semua elemen dianggap dijawab.
+	BooleansSet []bool `json:"-"`
 	// Cells untuk tipe 11.
 	Cells []string `json:"cells,omitempty"`
 	// Checks untuk tipe 12.
@@ -98,6 +101,14 @@ func (a Answer) isBlank(t Type) bool {
 	case TypeOrdering:
 		return len(a.Order) == 0
 	case TypeTrueFalseMulti:
+		if a.BooleansSet != nil {
+			for _, set := range a.BooleansSet {
+				if set {
+					return false
+				}
+			}
+			return true
+		}
 		return len(a.Booleans) == 0
 	case TypeMatrixText:
 		return len(a.Cells) == 0
@@ -126,7 +137,7 @@ func compare(q Question, a Answer) (correct, total int) {
 	case TypeOrdering:
 		return compareOrder(q.AnswerKey.Order, a.Order), len(q.AnswerKey.Order)
 	case TypeTrueFalseMulti:
-		return compareBools(q.AnswerKey.Booleans, a.Booleans), len(q.AnswerKey.Booleans)
+		return compareBoolsSet(q.AnswerKey.Booleans, a.Booleans, a.BooleansSet), len(q.AnswerKey.Booleans)
 	case TypeMatrixText:
 		return compareCells(q.AnswerKey.Cells, a.Cells, q.CaseSensitive), len(q.AnswerKey.Cells)
 	case TypeMatrixCheck:
@@ -215,6 +226,21 @@ func compareBools(key, ans []bool) int {
 	n := 0
 	for i := 0; i < len(key) && i < len(ans); i++ {
 		if key[i] == ans[i] {
+			n++
+		}
+	}
+	return n
+}
+
+// compareBoolsSet seperti compareBools, tetapi elemen yang tidak dijawab
+// (set[i] == false) tidak dihitung benar.
+func compareBoolsSet(key, ans, set []bool) int {
+	if set == nil {
+		return compareBools(key, ans)
+	}
+	n := 0
+	for i := 0; i < len(key) && i < len(ans) && i < len(set); i++ {
+		if set[i] && key[i] == ans[i] {
 			n++
 		}
 	}

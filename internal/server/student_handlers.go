@@ -36,7 +36,7 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 	f := studentFilterFromQuery(c)
 	q := f.Q
 	page, _ := strconv.Atoi(c.Query("page", "1"))
-	const perPage = 25
+	perPage := web.ParsePerPage(c.Query("per"), 25)
 
 	rows, total, err := a.students.List(c.UserContext(), f, page, perPage)
 	if err != nil {
@@ -63,8 +63,9 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 	cfg := web.TableConfig{
 		Title:      "Peserta",
 		BasePath:   "/adm/peserta",
-		CreateURL:  "/adm/peserta/baru",
-		CreatePerm: "peserta.create",
+		CreateURL:   "/adm/peserta/baru",
+		CreatePerm:  "peserta.create",
+		CreateTitle: "Tambah peserta",
 		Columns: []web.TableColumn{
 			{Key: "exam_no", Label: "No Ujian", Mono: true, Nowrap: true},
 			{Key: "name", Label: "Nama"},
@@ -86,8 +87,9 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 		Query:             q,
 		Page:              page,
 		PerPage:           perPage,
+		PerPageChoice:     true,
 		Total:             total,
-		Flash:             c.Query("ok"),
+		Flash:             a.takeFlash(c, c.Query("ok")),
 		Error:             c.Query("err"),
 		CSRF:              csrf,
 		SearchPlaceholder: "Cari no ujian atau nama",
@@ -96,7 +98,7 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 			{Label: "Upload foto", Href: "/adm/peserta/foto-upload", Perm: "peserta.update"},
 		},
 		Uploads: []web.TableUpload{
-			{Label: "Import Excel", Title: "Import peserta", URL: "/adm/peserta/import", Template: "/adm/peserta/template", Perm: "peserta.create", Accept: ".xlsx", Note: "Setiap baris dibuat sebagai peserta baru; baris yang gagal dilaporkan per nomor baris."},
+			{Label: "Import Excel", Title: "Import peserta", URL: "/adm/peserta/import", Template: "/adm/peserta/template", Perm: "peserta.create", Accept: ".xlsx", Note: "No Ujian dan Nama wajib diisi. No Ujian harus unik.", Staged: true},
 		},
 		Filters: []web.TableFilter{
 			{Name: "major_id", Label: "jurusan", Value: f.MajorID, Options: a.majorFilterOpts(c)},
@@ -105,6 +107,13 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 			{Name: "room_id", Label: "ruang", Value: f.RoomID, Options: a.roomFilterOpts(c, f.EventID)},
 			{Name: "session_id", Label: "sesi", Value: f.SessionID, Options: a.sessionFilterOpts(c, f.EventID)},
 		},
+	}
+	if can("peserta.create") {
+		majOpts, relOpts, err := a.studentOptions(c, nil)
+		if err != nil {
+			return err
+		}
+		cfg.CreateForm = web.StudentFields(majOpts, relOpts)
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.MasterPage("Peserta", view, groups, can, cfg))
@@ -118,10 +127,14 @@ func (a *App) handleStudentCreate(c *fiber.Ctx) error {
 	in := studentInputFrom(c)
 	_, plain, err := a.students.Create(c.UserContext(), in)
 	if err != nil {
+		if fromModal(c) {
+			return modalFail(c, masterErrMsg(err))
+		}
 		return a.renderStudentForm(c, studentViewFrom(in), masterErrMsg(err))
 	}
 	a.audit(c, "student.create", "", map[string]any{"exam_no": in.ExamNo})
-	return c.Redirect("/adm/peserta?ok="+url.QueryEscape("Peserta ditambahkan. Password: "+plain), fiber.StatusSeeOther)
+	a.setFlash(c, "Peserta ditambahkan. Password: "+plain)
+	return createDone(c, "/adm/peserta")
 }
 
 func (a *App) handleStudentEdit(c *fiber.Ctx) error {
@@ -202,7 +215,8 @@ func (a *App) handleStudentRegenerate(c *fiber.Ctx) error {
 	for id, p := range pw {
 		parts = append(parts, id+":"+p)
 	}
-	return c.Redirect("/adm/peserta?ok="+url.QueryEscape("Password baru: "+strings.Join(parts, ", ")), fiber.StatusSeeOther)
+	a.setFlash(c, "Password baru: "+strings.Join(parts, ", "))
+	return c.Redirect("/adm/peserta", fiber.StatusSeeOther)
 }
 
 func (a *App) renderStudentForm(c *fiber.Ctx, s *web.StudentFormView, errMsg string) error {
@@ -210,15 +224,25 @@ func (a *App) renderStudentForm(c *fiber.Ctx, s *web.StudentFormView, errMsg str
 	if !ok {
 		return fiber.ErrUnauthorized
 	}
-	majors, _, err := a.master.Majors(c.UserContext(), "", 1, 200)
+	majOpts, relOpts, err := a.studentOptions(c, s)
 	if err != nil {
 		return err
+	}
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.StudentFormPage(view, groups, can, s, majOpts, relOpts, errMsg, csrf))
+}
+
+// studentOptions menyusun pilihan dropdown jurusan dan agama.
+func (a *App) studentOptions(c *fiber.Ctx, s *web.StudentFormView) (majOpts, relOpts []web.SelectOption, err error) {
+	majors, _, err := a.master.Majors(c.UserContext(), "", 1, 200)
+	if err != nil {
+		return nil, nil, err
 	}
 	religions, err := a.master.Religions(c.UserContext())
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	majOpts := make([]web.SelectOption, 0, len(majors))
+	majOpts = make([]web.SelectOption, 0, len(majors))
 	for _, m := range majors {
 		majOpts = append(majOpts, web.SelectOption{
 			Value:    m.ID.String(),
@@ -226,7 +250,7 @@ func (a *App) renderStudentForm(c *fiber.Ctx, s *web.StudentFormView, errMsg str
 			Selected: s != nil && s.MajorID == m.ID.String(),
 		})
 	}
-	relOpts := make([]web.SelectOption, 0, len(religions))
+	relOpts = make([]web.SelectOption, 0, len(religions))
 	for _, r := range religions {
 		relOpts = append(relOpts, web.SelectOption{
 			Value:    strconv.Itoa(int(r.ID)),
@@ -234,8 +258,7 @@ func (a *App) renderStudentForm(c *fiber.Ctx, s *web.StudentFormView, errMsg str
 			Selected: s != nil && s.ReligionID == r.ID,
 		})
 	}
-	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.StudentFormPage(view, groups, can, s, majOpts, relOpts, errMsg, csrf))
+	return majOpts, relOpts, nil
 }
 
 func studentInputFrom(c *fiber.Ctx) service.StudentInput {

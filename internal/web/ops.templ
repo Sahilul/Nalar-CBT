@@ -46,7 +46,7 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 		<div class="flex flex-wrap items-end justify-between gap-3">
 			<div>
 				<h1 class="page-title">Token Ujian</h1>
-				<p class="mt-1 text-sm text-slate-500">Token berlaku { d.TTLText } sejak dibuat (atur di Setting &gt; Keamanan). Bagikan ke peserta di ruang ujian.</p>
+				<p class="mt-1 text-sm text-slate-600">Token berlaku { d.TTLText } sejak dibuat (atur di Setting &gt; Keamanan). Bagikan ke peserta di ruang ujian.</p>
 			</div>
 		</div>
 		if flash != "" {
@@ -69,7 +69,7 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 				</thead>
 				<tbody>
 					if len(d.Rows) == 0 {
-						<tr><td colspan="6" class="py-8 text-center text-slate-500">Belum ada jadwal.</td></tr>
+						<tr><td colspan="6" class="py-10 text-center text-slate-500">Belum ada jadwal. Buat jadwal di menu Jadwal, lalu token bisa dibuat di sini.</td></tr>
 					}
 					for _, r := range d.Rows {
 						<tr>
@@ -85,7 +85,7 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 								if r.Token == "" {
 									<span class="text-slate-400">-</span>
 								} else if r.Expired {
-									<span class="font-mono text-base font-bold tracking-widest text-slate-400 line-through">{ r.Token }</span>
+									<span class="font-mono text-base font-bold tracking-widest text-slate-500 line-through">{ r.Token }</span>
 								} else {
 									<span class="font-mono text-lg font-extrabold tracking-widest text-brand-700" data-token>{ r.Token }</span>
 								}
@@ -99,25 +99,31 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 									<span class="badge badge-ok">{ r.ExpiresAt }</span>
 								}
 							</td>
-							<td class="text-right">
-								if can("token.create") {
-									<form method="post" action={ templ.SafeURL("/adm/jadwal/" + r.ID + "/token?back=token") } class="inline">
-										@csrfField(csrf)
-										<button type="submit" class="btn btn-primary btn-sm">
-											if r.Token == "" {
-												Buat token
-											} else {
-												Buat ulang
-											}
-										</button>
-									</form>
-								}
-								if can("token.delete") && r.Token != "" && !r.Expired {
-									<form method="post" action={ templ.SafeURL("/adm/jadwal/" + r.ID + "/token/revoke?back=token") } class="inline" data-confirm="Cabut token jadwal ini? Peserta yang belum mulai tidak bisa masuk sampai token baru dibuat.">
-										@csrfField(csrf)
-										<button type="submit" class="btn btn-danger-soft btn-sm">Cabut</button>
-									</form>
-								}
+							<td class="whitespace-nowrap text-right">
+								<div class="row-acts">
+									if can("token.create") {
+										<form method="post" action={ templ.SafeURL("/adm/jadwal/" + r.ID + "/token?back=token") } class="contents">
+											@csrfField(csrf)
+											<button type="submit" class="row-act row-act-primary">
+												@templ.Raw(iconSVG("key", ""))
+												if r.Token == "" {
+													Buat token
+												} else {
+													Buat ulang
+												}
+											</button>
+										</form>
+									}
+									if can("token.delete") && r.Token != "" && !r.Expired {
+										<form method="post" action={ templ.SafeURL("/adm/jadwal/" + r.ID + "/token/revoke?back=token") } class="contents" data-confirm="Cabut token jadwal ini? Peserta yang belum mulai tidak bisa masuk sampai token baru dibuat.">
+											@csrfField(csrf)
+											<button type="submit" class="row-act row-act-danger">
+												@templ.Raw(iconSVG("x", ""))
+												Cabut
+											</button>
+										</form>
+									}
+								</div>
 							</td>
 						</tr>
 					}
@@ -125,7 +131,7 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 			</table>
 		</div>
 		<div class="card overflow-x-auto">
-			<h2 class="px-4 pt-4 text-base font-semibold text-slate-800">Riwayat token</h2>
+			<h2 class="px-5 pt-5 text-lg font-extrabold text-slate-900">Riwayat token</h2>
 			<table class="mt-2 w-full text-sm">
 				<thead>
 					<tr>
@@ -278,8 +284,10 @@ templ opsBody(p OpsPage) {
 		<div class="modal hidden" data-role="modal">
 			<div class="modal-card card">
 				<div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
-					<h2 class="text-lg font-bold" data-role="modal-title"></h2>
-					<button type="button" class="btn btn-secondary btn-sm" data-act="modal-close">Tutup</button>
+					<h2 class="text-lg font-extrabold text-slate-900" data-role="modal-title"></h2>
+					<button type="button" class="btn btn-secondary btn-icon btn-sm" data-act="modal-close" aria-label="Tutup" title="Tutup">
+						@templ.Raw(iconSVG("x", "size-5"))
+					</button>
 				</div>
 				<div class="max-h-[70vh] overflow-y-auto p-5" data-role="modal-body"></div>
 			</div>
@@ -288,7 +296,7 @@ templ opsBody(p OpsPage) {
 }
 
 templ monitorBody(p OpsPage) {
-	<div class="card flex flex-wrap items-end gap-3 p-4">
+	<div class="card flex flex-wrap items-end gap-3 p-5">
 		@schedulePicker(p)
 		<div class="min-w-48">
 			<label class="label" for="ops-filter">Status</label>
@@ -331,17 +339,17 @@ templ monitorBody(p OpsPage) {
 			</tbody>
 		</table>
 	</div>
-	<div class="grid gap-4 lg:grid-cols-2">
-		<div class="card p-4">
-			<h2 class="mb-3 font-bold">Kirim pesan ke peserta</h2>
+	<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+		<div class="card p-5">
+			<h2 class="mb-3 text-lg font-extrabold text-slate-900">Kirim pesan ke peserta</h2>
 			<form data-role="broadcast" class="space-y-3">
-				<textarea name="message" class="field w-full" maxlength="500" placeholder="Contoh: Waktu tinggal 10 menit."></textarea>
+				<textarea name="message" class="field w-full" maxlength="500" placeholder="Contoh: Waktu tinggal 10 menit." aria-label="Isi pesan untuk peserta" required></textarea>
 				<button type="submit" class="btn btn-primary">Kirim</button>
 			</form>
 		</div>
-		<div class="card p-4">
+		<div class="card p-5">
 			<div class="mb-3 flex items-center justify-between">
-				<h2 class="font-bold">Belum mengerjakan</h2>
+				<h2 class="text-lg font-extrabold text-slate-900">Belum mengerjakan</h2>
 				<span class="badge badge-warn" data-role="ns-count">0</span>
 			</div>
 			<div class="max-h-64 overflow-y-auto text-sm" data-role="not-started"><p class="text-slate-500">-</p></div>
@@ -350,7 +358,7 @@ templ monitorBody(p OpsPage) {
 }
 
 templ ujianPesertaBody(p OpsPage) {
-	<div class="card flex flex-wrap items-end gap-3 p-4">
+	<div class="card flex flex-wrap items-end gap-3 p-5">
 		@schedulePicker(p)
 		@studentFilters(p)
 		<div class="min-w-56 flex-1">
@@ -379,7 +387,7 @@ templ ujianPesertaBody(p OpsPage) {
 }
 
 templ loginPesertaBody(p OpsPage) {
-	<div class="card flex flex-wrap items-end gap-3 p-4">
+	<div class="card flex flex-wrap items-end gap-3 p-5">
 		@schedulePicker(p)
 		<div class="min-w-56 flex-1">
 			<label class="label" for="ops-q">Cari peserta</label>
@@ -406,7 +414,7 @@ templ loginPesertaBody(p OpsPage) {
 }
 
 templ koreksiBody(p OpsPage) {
-	<div class="card flex flex-wrap items-end gap-3 p-4">
+	<div class="card flex flex-wrap items-end gap-3 p-5">
 		@schedulePicker(p)
 		<span class="text-sm text-slate-500" data-role="total"></span>
 	</div>
@@ -417,7 +425,7 @@ templ koreksiBody(p OpsPage) {
 }
 
 templ hasilBody(p OpsPage) {
-	<div class="card flex flex-wrap items-end gap-3 p-4">
+	<div class="card flex flex-wrap items-end gap-3 p-5">
 		@schedulePicker(p)
 		@studentFilters(p)
 		<a class="btn btn-secondary hidden" data-role="export" href="#">Unduh Excel</a>
@@ -445,7 +453,7 @@ templ hasilBody(p OpsPage) {
 }
 
 templ summaryBody(p OpsPage) {
-	<div class="card flex flex-wrap items-end gap-3 p-4">
+	<div class="card flex flex-wrap items-end gap-3 p-5">
 		<div class="min-w-72">
 			<label class="label" for="ops-bank">Bank soal</label>
 			<select id="ops-bank" class="field w-full" data-role="bank">
@@ -480,7 +488,7 @@ templ summaryBody(p OpsPage) {
 }
 
 templ ledgerBody(p OpsPage) {
-	<div class="card flex flex-wrap items-end gap-3 p-4">
+	<div class="card flex flex-wrap items-end gap-3 p-5">
 		<div class="min-w-72">
 			<label class="label" for="ops-event">Kegiatan</label>
 			<select id="ops-event" class="field w-full" data-role="event">
@@ -519,28 +527,28 @@ templ settingBody(p OpsPage) {
 	</section>
 	if p.can("setting.shortcut") {
 		<section data-pane="shortcut" class="hidden space-y-4">
-			<div class="card p-4">
-				<h2 class="mb-3 font-bold">Tambah shortcut dashboard</h2>
-				<form data-role="shortcut-form" class="grid gap-3 sm:grid-cols-5">
+			<div class="card p-5">
+				<h2 class="mb-3 text-lg font-extrabold text-slate-900">Tambah shortcut dashboard</h2>
+				<form data-role="shortcut-form" class="grid grid-cols-1 gap-3 sm:grid-cols-5">
 					<div>
-						<label class="label">Role</label>
-						<select name="role_code" class="field w-full">
+						<label class="label" for="ops-f-role_code">Role</label>
+						<select id="ops-f-role_code" name="role_code" class="field w-full">
 							<option value="admin">Head Master</option>
 							<option value="operator">Operator</option>
 							<option value="guru">Pengampu</option>
 						</select>
 					</div>
 					<div>
-						<label class="label">Label</label>
-						<input name="label" class="field w-full" required/>
+						<label class="label" for="ops-f-label">Label</label>
+						<input id="ops-f-label" name="label" class="field w-full" required/>
 					</div>
 					<div>
-						<label class="label">Tautan</label>
-						<input name="href" class="field w-full" placeholder="/adm/monitor" required/>
+						<label class="label" for="ops-f-href">Tautan</label>
+						<input id="ops-f-href" name="href" class="field w-full" placeholder="/adm/monitor" required/>
 					</div>
 					<div>
-						<label class="label">Ikon</label>
-						<select name="icon" class="field w-full">
+						<label class="label" for="ops-f-icon">Ikon</label>
+						<select id="ops-f-icon" name="icon" class="field w-full">
 							for _, ic := range []string{"monitor", "key", "chart", "users", "book", "calendar", "clipboard", "award", "table", "cog"} {
 								<option value={ ic }>{ ic }</option>
 							}
@@ -559,8 +567,8 @@ templ settingBody(p OpsPage) {
 	}
 	if p.can("setting.device") {
 		<section data-pane="device" class="hidden space-y-4">
-			<div class="card flex flex-wrap items-center gap-4 p-4">
-				<img src="/adm/devices/qr" alt="QR pendaftaran perangkat" class="size-32 rounded-xl border border-slate-200" loading="lazy"/>
+			<div class="card flex flex-wrap items-center gap-4 p-5">
+				<img src="/adm/devices/qr" alt="QR pendaftaran perangkat" width="128" height="128" class="size-32 rounded-xl border border-slate-200" loading="lazy"/>
 				<p class="max-w-md text-sm text-slate-600">Pindai QR ini dari perangkat peserta untuk membuka aplikasi ujian. Perangkat yang login tercatat di bawah dan bisa diverifikasi bila setting verifikasi perangkat aktif.</p>
 			</div>
 			<div class="card overflow-x-auto">
@@ -572,24 +580,24 @@ templ settingBody(p OpsPage) {
 		</section>
 	}
 	if p.can("setting.backup") {
-		<section data-pane="backup" class="hidden grid gap-4 lg:grid-cols-2">
+		<section data-pane="backup" class="hidden grid grid-cols-1 gap-4 lg:grid-cols-2">
 			<div class="card space-y-3 p-5">
-				<h2 class="font-bold">Backup sistem</h2>
+				<h2 class="text-lg font-extrabold text-slate-900">Backup sistem</h2>
 				<p class="text-sm text-slate-600">Unduh arsip zip berisi seluruh data master, bank soal, dan setting.</p>
 				<a href="/adm/backup/system" class="btn btn-primary">Unduh backup</a>
 				<form data-role="restore" class="space-y-3 border-t border-slate-200 pt-3">
-					<label class="label">Restore dari arsip</label>
-					<input type="file" name="file" accept=".zip" class="field w-full" required/>
-					<button type="submit" class="btn btn-danger">Restore</button>
+					<label class="label" for="ops-f-file">Restore dari arsip</label>
+					<input id="ops-f-file" type="file" name="file" accept=".zip" class="field w-full" required/>
+					<button type="submit" class="btn btn-danger-soft">Restore</button>
 				</form>
 			</div>
 			<div class="card space-y-3 p-5">
-				<h2 class="font-bold text-red-700">Hapus data transaksi</h2>
+				<h2 class="text-lg font-extrabold text-red-700">Hapus data transaksi</h2>
 				<p class="text-sm text-slate-600">Menghapus attempt, jawaban, dan hasil ujian. Data master dan bank soal tetap ada.</p>
 				<div class="text-sm" data-role="purge-counts">Memuat...</div>
 				<form data-role="purge" class="space-y-3">
-					<label class="label">Ketik <b data-role="purge-text">HAPUS DATA</b> untuk konfirmasi</label>
-					<input name="confirm" class="field w-full" autocomplete="off" required/>
+					<label class="label" for="ops-f-confirm">Ketik <b data-role="purge-text">HAPUS DATA</b> untuk konfirmasi</label>
+					<input id="ops-f-confirm" name="confirm" class="field w-full" autocomplete="off" required/>
 					<button type="submit" class="btn btn-danger">Hapus data transaksi</button>
 				</form>
 			</div>

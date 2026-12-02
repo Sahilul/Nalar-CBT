@@ -41,9 +41,12 @@ templ importBody(v ImportPageView, csrf string) {
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<div>
 				<h1 class="page-title">Import Soal</h1>
-				<p class="mt-1 text-sm text-slate-500">{ v.BankName }</p>
+				<p class="mt-1 text-sm text-slate-600">{ v.BankName }</p>
 			</div>
-			<a class="btn btn-secondary" href={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/soal") }>Kembali</a>
+			<a class="btn btn-secondary" href={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/soal") }>
+				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
+				Kembali
+			</a>
 		</div>
 
 		if v.Message != "" {
@@ -54,7 +57,7 @@ templ importBody(v ImportPageView, csrf string) {
 		}
 
 		<div class="card space-y-4 p-6">
-			<h2 class="text-lg font-bold text-slate-900">Unggah berkas atau tempel teks</h2>
+			<h2 class="text-lg font-extrabold text-slate-900">Unggah berkas atau tempel teks</h2>
 			<form method="post" action={ templ.SafeURL("/adm/banksoal/" + v.BankID + "/import") } enctype="multipart/form-data" class="space-y-4">
 				<input type="hidden" name="_csrf" value={ csrf }/>
 				<input type="hidden" name="mode" value="preview"/>
@@ -75,7 +78,7 @@ templ importBody(v ImportPageView, csrf string) {
 
 		if v.Total > 0 || len(v.Errors) > 0 {
 			<div class="card space-y-4 p-6">
-				<h2 class="text-lg font-bold text-slate-900">Pratinjau</h2>
+				<h2 class="text-lg font-extrabold text-slate-900">Pratinjau</h2>
 				<p class="text-sm text-slate-500">Total { fmt.Sprintf("%d", v.Total) } soal, valid { fmt.Sprintf("%d", v.Valid) }, gagal { fmt.Sprintf("%d", v.Invalid) }.</p>
 
 				if len(v.Errors) > 0 {

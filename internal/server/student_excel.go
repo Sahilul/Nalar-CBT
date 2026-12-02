@@ -26,6 +26,9 @@ func (a *App) registerStudentExcelRoutes(g fiber.Router) {
 	g.Get("/template", authmw.RequirePerm("peserta.create"), a.handleStudentTemplate)
 	g.Get("/export", authmw.RequirePerm("peserta.view"), a.handleStudentExport)
 	g.Post("/import", authmw.RequirePerm("peserta.create"), a.handleStudentImport)
+	g.Post("/import/cek", authmw.RequirePerm("peserta.create"), a.handleStudentImportCheck)
+	g.Post("/import/mulai", authmw.RequirePerm("peserta.create"), a.handleStudentImportStart)
+	g.Get("/import/progres", authmw.RequirePerm("peserta.create"), a.handleStudentImportProgress)
 }
 
 // handleStudentImport mengimpor peserta dari berkas Excel.

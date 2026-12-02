@@ -59,7 +59,7 @@ func editorDemoBody(csrf, value, flash, errMsg string) templ.Component {
 			templ_7745c5c3_Var2 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"space-y-4\"><div class=\"flex items-center justify-between\"><h1 class=\"page-title\">Editor Rich Text</h1><a href=\"/adm/media\" class=\"text-sm text-brand-600 hover:underline\">Buka Media</a></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"space-y-4\"><div class=\"flex flex-wrap items-center justify-between gap-3\"><h1 class=\"page-title\">Editor Rich Text</h1><a href=\"/adm/media\" class=\"btn btn-secondary\">Buka Media</a></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -109,7 +109,7 @@ func editorDemoBody(csrf, value, flash, errMsg string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<label class=\"label\">Isi soal</label>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<span class=\"label\">Isi soal</span>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -117,12 +117,12 @@ func editorDemoBody(csrf, value, flash, errMsg string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<div class=\"flex items-center gap-2\"><button type=\"submit\" class=\"btn btn-primary\">Simpan</button> <span class=\"text-xs text-slate-500\">Rumus ditulis di antara $...$ (inline) atau $$...$$ (blok).</span></div></form>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<p class=\"text-xs text-slate-500\">Rumus ditulis di antara $...$ (inline) atau $$...$$ (blok).</p><div class=\"flex justify-end\"><button type=\"submit\" class=\"btn btn-primary\">Simpan</button></div></form>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if value != "" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<div class=\"card p-6\"><p class=\"mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400\">Hasil tersimpan</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<div class=\"card p-6\"><p class=\"mb-2 text-xs font-bold uppercase tracking-wide text-slate-500\">Hasil tersimpan</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

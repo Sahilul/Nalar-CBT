@@ -104,7 +104,7 @@ templ subjectFormBody(s *SubjectFormView, religions []CheckOption, majors []Chec
 		}
 		<form method="post" action={ subjectFormAction(s) } class="card p-6 space-y-5">
 			@csrfField(csrf)
-			<div class="grid gap-4 sm:grid-cols-2">
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				<div>
 					<label for="code" class="label">Kode</label>
 					<input id="code" name="code" type="text" value={ subjectCode(s) } required class="field w-full"/>
@@ -114,33 +114,33 @@ templ subjectFormBody(s *SubjectFormView, religions []CheckOption, majors []Chec
 					<input id="name" name="name" type="text" value={ subjectName(s) } required class="field w-full"/>
 				</div>
 			</div>
-			<div>
-				<span class="mb-2 block text-sm font-medium text-slate-700">Agama</span>
-				<div class="flex flex-wrap gap-3">
+			<div role="group" aria-label="Agama">
+				<span class="label">Agama</span>
+				<div class="flex flex-wrap gap-x-5 gap-y-3">
 					for _, o := range religions {
-						<label class="flex items-center gap-2 text-sm text-slate-700">
+						<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
 							<input type="checkbox" name="religion_ids" value={ o.Value } checked?={ o.Checked } class="chk"/>
 							{ o.Label }
 						</label>
 					}
 				</div>
 			</div>
-			<div>
-				<span class="mb-2 block text-sm font-medium text-slate-700">Jurusan</span>
-				<div class="flex flex-wrap gap-3">
+			<div role="group" aria-label="Jurusan">
+				<span class="label">Jurusan</span>
+				<div class="flex flex-wrap gap-x-5 gap-y-3">
 					for _, o := range majors {
-						<label class="flex items-center gap-2 text-sm text-slate-700">
+						<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
 							<input type="checkbox" name="major_ids" value={ o.Value } checked?={ o.Checked } class="chk"/>
 							{ o.Label }
 						</label>
 					}
 				</div>
 			</div>
-			<div>
-				<span class="mb-2 block text-sm font-medium text-slate-700">Korektor (Guru)</span>
-				<div class="flex flex-wrap gap-3">
+			<div role="group" aria-label="Korektor (Guru)">
+				<span class="label">Korektor (Guru)</span>
+				<div class="flex flex-wrap gap-x-5 gap-y-3">
 					for _, o := range gurus {
-						<label class="flex items-center gap-2 text-sm text-slate-700">
+						<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
 							<input type="checkbox" name="corrector_ids" value={ o.Value } checked?={ o.Checked } class="chk"/>
 							{ o.Label }
 						</label>

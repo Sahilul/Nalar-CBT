@@ -76,7 +76,7 @@ func dashboardBody(sess SessionView, groups []NavGroup, can CanFunc, shortcuts [
 			templ_7745c5c3_Var2 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"space-y-6\"><div class=\"grid gap-6 lg:grid-cols-[1.8fr_1fr]\"><section class=\"rounded-[20px] bg-white p-7 shadow-[0_1px_3px_rgba(15,23,42,0.06)]\"><div class=\"flex flex-wrap gap-2 text-[13px] font-semibold\"><span class=\"rounded-full bg-blue-100 px-3 py-[5px] text-blue-900\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"space-y-6\"><div class=\"grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr]\"><section class=\"rounded-[20px] bg-white p-7 shadow-[0_1px_3px_rgba(15,23,42,0.06)]\"><div class=\"flex flex-wrap gap-2 text-[13px] font-semibold\"><span class=\"rounded-full bg-blue-100 px-3 py-[5px] text-blue-900\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -256,7 +256,7 @@ func dashboardBody(sess SessionView, groups []NavGroup, can CanFunc, shortcuts [
 				return templ_7745c5c3_Err
 			}
 			if st.Href != "" {
-				var templ_7745c5c3_Var14 = []any{"text-sm font-semibold hover:underline", templ.KV("text-slate-400 line-through", st.Done), templ.KV("text-slate-900", !st.Done)}
+				var templ_7745c5c3_Var14 = []any{"text-sm font-semibold hover:underline", templ.KV("text-slate-500 line-through", st.Done), templ.KV("text-slate-900", !st.Done)}
 				templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_Var14...)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -305,7 +305,7 @@ func dashboardBody(sess SessionView, groups []NavGroup, can CanFunc, shortcuts [
 					return templ_7745c5c3_Err
 				}
 			} else {
-				var templ_7745c5c3_Var18 = []any{"text-sm font-semibold", templ.KV("text-slate-400 line-through", st.Done), templ.KV("text-slate-900", !st.Done)}
+				var templ_7745c5c3_Var18 = []any{"text-sm font-semibold", templ.KV("text-slate-500 line-through", st.Done), templ.KV("text-slate-900", !st.Done)}
 				templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_Var18...)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -365,7 +365,7 @@ func dashboardBody(sess SessionView, groups []NavGroup, can CanFunc, shortcuts [
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "</ol></section></div><section><h2 class=\"mb-4 text-lg font-extrabold text-slate-900\">Akses cepat</h2><div class=\"grid gap-5 sm:grid-cols-2 lg:grid-cols-3\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "</ol></section></div><section><h2 class=\"mb-4 text-lg font-extrabold text-slate-900\">Akses cepat</h2><div class=\"grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -19,6 +19,7 @@ func (a *App) adminPage(perm, active string, render func(c *fiber.Ctx, sess web.
 			Username: sess.Username,
 			RoleCode: sess.RoleCode,
 			RoleName: sess.RoleName,
+			CSRF:     sess.CSRFToken,
 		}
 		groups := web.MenuGroups(active)
 		can := func(p string) bool { return authmw.Can(c, p) }

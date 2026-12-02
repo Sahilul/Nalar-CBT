@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -315,6 +316,12 @@ func ParseAutosave(msg redis.XMessage) (AutosaveEntry, error) {
 	var e AutosaveEntry
 	if err := json.Unmarshal([]byte(raw), &e); err != nil {
 		return AutosaveEntry{}, err
+	}
+	// Versi server (dari SaveAnswer) menggantikan nomor urut klien.
+	if v, ok := msg.Values["v"].(string); ok {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			e.Version = n
+		}
 	}
 	return e, nil
 }

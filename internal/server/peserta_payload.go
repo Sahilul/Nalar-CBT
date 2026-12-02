@@ -7,6 +7,7 @@ import (
 	"regexp"
 
 	"nalar/internal/domain/question"
+	"nalar/internal/richtext"
 )
 
 type clientOption struct {
@@ -55,12 +56,12 @@ func sanitizePayload(raw json.RawMessage, seed string, shuffleOpt bool) clientPa
 		rng.Shuffle(len(s), func(i, j int) { s[i], s[j] = s[j], s[i] })
 	}
 	out := clientPayload{
-		Text: pesertaMediaURLs(p.Text), MediaID: p.MediaID, AudioID: p.AudioID, MaxPlay: p.MaxPlay,
+		Text: pesertaMediaURLs(richtext.Normalize(p.Text)), MediaID: p.MediaID, AudioID: p.AudioID, MaxPlay: p.MaxPlay,
 		Layout: p.Layout, ImageID: p.ImageID, ClozeText: p.ClozeText,
 		Columns: p.Columns, BlankCount: len(p.Blanks),
 	}
 	for _, o := range p.Options {
-		out.Options = append(out.Options, clientOption{Key: o.Key, Text: pesertaMediaURLs(o.Text), MediaID: o.MediaID})
+		out.Options = append(out.Options, clientOption{Key: o.Key, Text: pesertaMediaURLs(richtext.Normalize(o.Text)), MediaID: o.MediaID})
 	}
 	if shuffleOpt {
 		rng.Shuffle(len(out.Options), func(i, j int) { out.Options[i], out.Options[j] = out.Options[j], out.Options[i] })
@@ -77,7 +78,7 @@ func sanitizePayload(raw json.RawMessage, seed string, shuffleOpt bool) clientPa
 		shuffle(out.Items)
 	}
 	for _, s := range p.Statements {
-		out.Statements = append(out.Statements, s.Text)
+		out.Statements = append(out.Statements, richtext.Normalize(s.Text))
 	}
 	for _, r := range p.Rows {
 		out.Rows = append(out.Rows, r.Label)

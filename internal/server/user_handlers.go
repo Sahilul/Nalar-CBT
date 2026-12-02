@@ -36,7 +36,7 @@ func (a *App) userPageCtx(c *fiber.Ctx) (web.SessionView, []web.NavGroup, web.Ca
 	if !ok {
 		return web.SessionView{}, nil, nil, "", false
 	}
-	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName}
+	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName, CSRF: sess.CSRFToken}
 	groups := web.MenuGroups("pengguna")
 	can := func(p string) bool { return authmw.Can(c, p) }
 	return view, groups, can, sess.CSRFToken, true
@@ -62,7 +62,7 @@ func (a *App) handleUserList(c *fiber.Ctx) error {
 	q := c.Query("q")
 	role := c.Query("role")
 	page, _ := strconv.Atoi(c.Query("page", "1"))
-	const perPage = 25
+	perPage := web.ParsePerPage(c.Query("per"), 25)
 
 	rows, total, err := a.users.List(c.UserContext(), q, role, page, perPage)
 	if err != nil {
@@ -114,12 +114,15 @@ func (a *App) handleUserCreate(c *fiber.Ctx) error {
 		return err
 	}
 	if _, err := a.users.Create(c.UserContext(), in); err != nil {
+		if fromModal(c) {
+			return modalFail(c, userErrMsg(err))
+		}
 		c.Status(fiber.StatusBadRequest)
 		c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 		return renderHTML(c, web.UserFormPage(view, groups, can, false, "", in.Username, in.Email, in.Name, in.RoleCode, in.IsActive, roles, userErrMsg(err), csrf))
 	}
 	a.audit(c, "user.create", in.Username, map[string]any{"role": in.RoleCode})
-	return c.Redirect("/adm/pengguna?ok="+url.QueryEscape("Pengguna dibuat"), fiber.StatusSeeOther)
+	return createDone(c, "/adm/pengguna?ok="+url.QueryEscape("Pengguna dibuat"))
 }
 
 func (a *App) handleUserEdit(c *fiber.Ctx) error {

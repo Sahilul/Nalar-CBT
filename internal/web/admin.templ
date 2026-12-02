@@ -28,13 +28,16 @@ templ AdminLayout(title string, sess SessionView, groups []NavGroup, can CanFunc
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<title>{ title } — Nalar CBT</title>
+			<title>{ title } · Nalar CBT</title>
+			<meta name="csrf-token" content={ sess.CSRF }/>
 			<link rel="stylesheet" href={ Asset("app.css") }/>
 			<link rel="stylesheet" href={ Asset("vendor/katex/katex.min.css") }/>
 			<script src={ Asset("vendor/katex/katex.min.js") } defer></script>
 			<script src={ Asset("vendor/katex/auto-render.min.js") } defer></script>
+			<script src={ Asset("csrf.js") } defer></script>
 			<script src={ Asset("editor.js") } defer></script>
 			<script src={ Asset("ui.js") } defer></script>
+			<script src={ Asset("import.js") } defer></script>
 			<script src={ Asset("pages.js") } defer></script>
 		</head>
 		<body class="min-h-screen bg-page font-sans text-slate-900 antialiased">
@@ -63,6 +66,7 @@ templ AdminLayout(title string, sess SessionView, groups []NavGroup, can CanFunc
 							</span>
 						</a>
 						<form method="post" action="/logout">
+							@csrfField(sess.CSRF)
 							<button type="submit" title="Keluar" aria-label="Keluar" class="flex size-11 items-center justify-center rounded-xl bg-white/16 text-white hover:bg-red-600">
 								@templ.Raw(iconSVG("logout", "size-5"))
 							</button>
@@ -89,7 +93,10 @@ templ AdminLayout(title string, sess SessionView, groups []NavGroup, can CanFunc
 						for _, it := range ag.Items {
 							if it.Perm == "" || can(it.Perm) {
 								<a href={ templ.SafeURL(it.Href) }
-									class={ "rounded-full px-3 py-1 font-semibold transition", templ.KV("bg-white text-slate-900 shadow-sm", it.Active), templ.KV("text-slate-500 hover:text-slate-900", !it.Active) }>
+									if it.Active {
+										aria-current="page"
+									}
+									class={ "rounded-full px-3 py-1 font-semibold transition", templ.KV(groupTone(ag.Color).SubOn, it.Active), templ.KV("text-slate-600 hover:bg-white hover:text-slate-900", !it.Active) }>
 									{ it.Label }
 								</a>
 							}
@@ -113,4 +120,6 @@ type SessionView struct {
 	// InstName dan InstCity diisi dari Setting Instansi (F10); kosong = fallback.
 	InstName string
 	InstCity string
+	// CSRF adalah token anti-CSRF sesi; dipasang di <meta> dan form.
+	CSRF string
 }

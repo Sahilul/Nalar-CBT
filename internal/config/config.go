@@ -51,6 +51,9 @@ type HTTP struct {
 	WriteTimeout    time.Duration
 	IdleTimeout     time.Duration
 	ShutdownTimeout time.Duration
+	// MetricsToken (METRICS_TOKEN) bila diisi wajib dikirim sebagai Bearer
+	// token untuk mengakses /metrics. Kosong = hanya jaringan internal.
+	MetricsToken string
 }
 
 // Addr mengembalikan alamat listen, mis. "0.0.0.0:9989".
@@ -224,6 +227,10 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if v, ok := lookup("S3_REGION"); ok {
 		cfg.S3.Region = v
+	}
+
+	if v, ok := lookup("METRICS_TOKEN"); ok {
+		cfg.HTTP.MetricsToken = v
 	}
 
 	if v, ok := lookup("EXAM_FINISH_TEXT"); ok {

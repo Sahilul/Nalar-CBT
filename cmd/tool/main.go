@@ -36,6 +36,7 @@ Pemakaian:
   tool create-admin [flags]        Buat akun admin
   tool import-legacy -file <path>  Impor data master dari dump referensi
   tool healthcheck                 Cek endpoint /healthz server lokal
+  tool fix-question-html [-dry-run] Normalkan teks soal ter-escape ganda
 
 Flag create-admin:
   -username  (wajib) username admin
@@ -88,6 +89,8 @@ func run(args []string) error {
 		return createAdmin(ctx, pool, args[1:])
 	case "import-legacy":
 		return importLegacy(ctx, pool, args[1:])
+	case "fix-question-html":
+		return fixQuestionHTML(ctx, pool, args[1:])
 	default:
 		usage()
 		return fmt.Errorf("perintah tidak dikenal: %s", args[0])

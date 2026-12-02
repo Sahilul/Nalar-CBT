@@ -116,33 +116,33 @@ func profileBody(p ProfileView, errMsg, flash, csrf string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<div><label class=\"label\">Username</label> <input type=\"text\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<div><label class=\"label\" for=\"profile-username\">Username</label> <input id=\"profile-username\" type=\"text\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var5 string
 		templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(p.Username)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/profile.templ`, Line: 28, Col: 41}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/profile.templ`, Line: 28, Col: 63}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "\" disabled class=\"field w-full\"></div><div><label class=\"label\">Role</label> <input type=\"text\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "\" readonly class=\"field w-full\"></div><div><label class=\"label\" for=\"profile-role\">Role</label> <input id=\"profile-role\" type=\"text\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var6 string
 		templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(p.RoleName)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/profile.templ`, Line: 32, Col: 41}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/profile.templ`, Line: 32, Col: 59}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "\" disabled class=\"field w-full\"></div><div><label for=\"name\" class=\"label\">Nama</label> <input id=\"name\" name=\"name\" type=\"text\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "\" readonly class=\"field w-full\"></div><div><label for=\"name\" class=\"label\">Nama</label> <input id=\"name\" name=\"name\" type=\"text\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -168,7 +168,7 @@ func profileBody(p ProfileView, errMsg, flash, csrf string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "\" class=\"field w-full\"></div><hr class=\"border-slate-200\"><p class=\"text-sm text-slate-500\">Kosongkan kolom password bila tidak ingin mengganti.</p><div><label for=\"current_password\" class=\"label\">Password lama</label> <input id=\"current_password\" name=\"current_password\" type=\"password\" autocomplete=\"current-password\" class=\"field w-full\"></div><div><label for=\"new_password\" class=\"label\">Password baru</label> <input id=\"new_password\" name=\"new_password\" type=\"password\" autocomplete=\"new-password\" class=\"field w-full\"></div><div class=\"flex justify-end\"><button type=\"submit\" class=\"btn btn-primary\">Simpan</button></div></form></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "\" class=\"field w-full\"></div><div class=\"border-t border-slate-100 pt-4\"><p class=\"text-xs font-bold uppercase tracking-wide text-slate-500\">Ganti password</p><p class=\"mt-1 text-sm text-slate-600\">Kosongkan kedua kolom bila tidak ingin mengganti.</p></div><div><label for=\"current_password\" class=\"label\">Password lama</label> <input id=\"current_password\" name=\"current_password\" type=\"password\" autocomplete=\"current-password\" class=\"field w-full\"></div><div><label for=\"new_password\" class=\"label\">Password baru</label> <input id=\"new_password\" name=\"new_password\" type=\"password\" autocomplete=\"new-password\" class=\"field w-full\"></div><div class=\"flex justify-end\"><button type=\"submit\" class=\"btn btn-primary\">Simpan</button></div></form></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

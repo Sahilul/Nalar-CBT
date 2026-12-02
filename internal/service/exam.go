@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"math"
 	"strings"
 	"time"
 
@@ -50,6 +49,7 @@ type ExamService struct {
 	q     *gen.Queries
 	pool  *pgxpool.Pool
 	store *exam.Store
+	pidx  paketIndexCache
 }
 
 // NewExamService membuat ExamService.
@@ -188,6 +188,13 @@ func (s *ExamService) applyEvent(ctx context.Context, id uuid.UUID, ev attempt.E
 	if err := s.saveState(ctx, id, next); err != nil {
 		return Attempt{}, err
 	}
+	if next.Status == attempt.StatusSubmitted {
+		// Kunci jawaban agar kiriman yang masih di jalan ditolak secara
+		// atomik; penilaian sesudah ini membaca keadaan final.
+		if err := s.store.LockAnswers(ctx, id.String()); err != nil {
+			return Attempt{}, err
+		}
+	}
 	if err := s.q.InsertAttemptEvent(ctx, gen.InsertAttemptEventParams{
 		AttemptID: id,
 		Kind:      string(ev),
@@ -237,24 +244,28 @@ func RandomSeed() int64 {
 	return int64(binary.BigEndian.Uint64(b[:])) //nolint:gosec // seed acak
 }
 
-// SaveAnswer menyimpan jawaban ke Redis Stream (jalur panas).
-func (s *ExamService) SaveAnswer(ctx context.Context, attemptID, questionID uuid.UUID, partIndex int, answer json.RawMessage, doubtful bool, version int64) error {
-	return s.store.PushAutosave(ctx, exam.AutosaveEntry{
-		AttemptID:  attemptID.String(),
-		QuestionID: questionID.String(),
-		PartIndex:  partIndex,
-		Answer:     answer,
-		Doubtful:   doubtful,
-		Version:    version,
-		At:         time.Now(),
-	})
-}
-
 // FlushAnswers menulis entri autosave ke Postgres (dipakai worker).
+//
+// Entri yang dibuat sebelum attempt dimulai (misalnya sisa antrean sebelum
+// pengawas mereset attempt) dibuang agar jawaban lama tidak hidup kembali.
 func (s *ExamService) FlushAnswers(ctx context.Context, entries []exam.AutosaveEntry) error {
+	started := make(map[uuid.UUID]*time.Time)
 	for _, e := range entries {
 		attemptID, err := uuid.Parse(e.AttemptID)
 		if err != nil {
+			continue
+		}
+		st, seen := started[attemptID]
+		if !seen {
+			att, gerr := s.GetAttempt(ctx, attemptID)
+			if gerr != nil {
+				started[attemptID] = nil
+				continue
+			}
+			st = att.StartedAt
+			started[attemptID] = st
+		}
+		if st == nil || e.At.Before(*st) {
 			continue
 		}
 		questionID, err := uuid.Parse(e.QuestionID)
@@ -284,8 +295,21 @@ type Answer struct {
 	Version    int64
 }
 
-// ListAnswers mengambil jawaban tersimpan dari Postgres.
+// ListAnswers mengambil jawaban terbaru attempt: Postgres digabung dengan
+// cache Redis (yang selalu lebih baru karena Postgres ditulis worker).
 func (s *ExamService) ListAnswers(ctx context.Context, attemptID uuid.UUID) ([]Answer, error) {
+	db, err := s.listStoredAnswers(ctx, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	cached, err := s.store.ListCachedAnswers(ctx, attemptID.String())
+	if err != nil {
+		return nil, err
+	}
+	return mergeCachedAnswers(db, cached), nil
+}
+
+func (s *ExamService) listStoredAnswers(ctx context.Context, attemptID uuid.UUID) ([]Answer, error) {
 	rows, err := s.q.ListAnswers(ctx, attemptID)
 	if err != nil {
 		return nil, err
@@ -429,6 +453,51 @@ func (s *ExamService) ListTodaySchedules(ctx context.Context, studentID uuid.UUI
 	return out, nil
 }
 
+// StudentResult adalah ringkasan hasil ujian milik peserta.
+type StudentResult struct {
+	AttemptID    uuid.UUID
+	ScheduleID   uuid.UUID
+	ScheduleName string
+	EventName    string
+	ShowResult   bool
+	DurationMin  int32
+	Status       string
+	Score        *float64
+	StartedAt    *time.Time
+	SubmittedAt  *time.Time
+}
+
+// ListStudentResults mengambil riwayat ujian selesai milik peserta.
+func (s *ExamService) ListStudentResults(ctx context.Context, studentID uuid.UUID) ([]StudentResult, error) {
+	rows, err := s.q.ListStudentResults(ctx, studentID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]StudentResult, 0, len(rows))
+	for _, r := range rows {
+		res := StudentResult{
+			AttemptID:    r.AttemptID,
+			ScheduleID:   r.ScheduleID,
+			ScheduleName: r.ScheduleName,
+			EventName:    r.EventName,
+			ShowResult:   r.ShowResult,
+			DurationMin:  r.DurationMin,
+			Status:       r.Status,
+			StartedAt:    timePtr(r.StartedAt),
+			SubmittedAt:  timePtr(r.SubmittedAt),
+		}
+		if r.Score.Valid {
+			f, _ := r.Score.Float64Value()
+			if f.Valid {
+				v := f.Float64
+				res.Score = &v
+			}
+		}
+		out = append(out, res)
+	}
+	return out, nil
+}
+
 // ErrTokenInvalid dikembalikan bila token salah.
 var ErrTokenInvalid = errors.New("token tidak valid")
 
@@ -545,6 +614,7 @@ func (s *ExamService) GetPaket(ctx context.Context, scheduleID uuid.UUID, ttl ti
 
 // InvalidatePaket menghapus cache paket untuk jadwal tertentu.
 func (s *ExamService) InvalidatePaket(ctx context.Context, scheduleIDs ...uuid.UUID) error {
+	s.pidx.drop(scheduleIDs...)
 	ids := make([]string, 0, len(scheduleIDs))
 	for _, id := range scheduleIDs {
 		ids = append(ids, id.String())
@@ -566,8 +636,8 @@ func (s *ExamService) InvalidatePaketByBank(ctx context.Context, bankID uuid.UUI
 
 // Grade menghitung nilai attempt dari jawaban tersimpan.
 //
-// Bobot part dipakai sebagai persentase; nilai akhir dinormalisasi 0-100.
-// Soal manual (esai) dilewati dan ditandai perlu koreksi.
+// Penyebut adalah seluruh soal paket (lihat ScoreAttempt). Bila ada esai
+// terjawab yang belum dikoreksi, nilai tidak disimpan dan needsManual=true.
 func (s *ExamService) Grade(ctx context.Context, attemptID uuid.UUID) (float64, bool, error) {
 	att, err := s.GetAttempt(ctx, attemptID)
 	if err != nil {
@@ -577,14 +647,18 @@ func (s *ExamService) Grade(ctx context.Context, attemptID uuid.UUID) (float64, 
 	if err != nil {
 		return 0, false, err
 	}
-	parts, err := s.q.ListScheduleParts(ctx, att.ScheduleID)
+	paket, err := s.GetPaket(ctx, att.ScheduleID, DefaultPaketTTL)
 	if err != nil {
 		return 0, false, err
 	}
-	// Kumpulkan soal yang dijawab.
-	ids := make([]uuid.UUID, 0, len(answers))
-	for _, a := range answers {
-		ids = append(ids, a.QuestionID)
+	// Kunci jawaban seluruh soal paket (bukan hanya yang dijawab).
+	ids := make([]uuid.UUID, 0, 64)
+	for _, p := range paket.Parts {
+		for _, pq := range p.Questions {
+			if id, perr := uuid.Parse(pq.ID); perr == nil {
+				ids = append(ids, id)
+			}
+		}
 	}
 	questions := map[uuid.UUID]gen.ListQuestionsForGradingRow{}
 	if len(ids) > 0 {
@@ -610,66 +684,37 @@ func (s *ExamService) Grade(ctx context.Context, attemptID uuid.UUID) (float64, 
 			reviews[r.QuestionID] = f.Float64
 		}
 	}
-	// Hitung per part.
-	partScore := make(map[int32]float64)
-	partMax := make(map[int32]float64)
-	needsManual := false
+	// Susun paket untuk penilaian; soal tanpa kunci di DB tetap menjadi
+	// penyebut (nilai 0) agar soal yang hilang tidak menaikkan nilai.
+	gparts := make([]GradePart, 0, len(paket.Parts))
+	for _, p := range paket.Parts {
+		gp := GradePart{Weight: p.Weight}
+		for _, pq := range p.Questions {
+			id, perr := uuid.Parse(pq.ID)
+			if perr != nil {
+				continue
+			}
+			q := question.Question{Type: question.Type(pq.Type)}
+			if row, ok := questions[id]; ok {
+				// Payload tidak diperlukan untuk penilaian, jadi kunci
+				// jawaban di-unmarshal langsung tanpa validasi payload.
+				q.Type = question.Type(row.QuestionType)
+				q.AbsoluteEval = row.AbsoluteEval
+				q.CaseSensitive = row.CaseSensitive
+				if len(row.AnswerKey) > 0 {
+					_ = json.Unmarshal(row.AnswerKey, &q.AnswerKey)
+				}
+			}
+			gp.Questions = append(gp.Questions, GradeQuestion{ID: id, Question: q})
+		}
+		gparts = append(gparts, gp)
+	}
+	ansMap := make(map[uuid.UUID]json.RawMessage, len(answers))
 	for _, a := range answers {
-		row, ok := questions[a.QuestionID]
-		if !ok {
-			continue
-		}
-		// Payload tidak diperlukan untuk penilaian, jadi kunci jawaban
-		// di-unmarshal langsung tanpa melewati validasi payload.
-		q := question.Question{
-			Type:          question.Type(row.QuestionType),
-			AbsoluteEval:  row.AbsoluteEval,
-			CaseSensitive: row.CaseSensitive,
-		}
-		if len(row.AnswerKey) > 0 {
-			if jerr := json.Unmarshal(row.AnswerKey, &q.AnswerKey); jerr != nil {
-				continue
-			}
-		}
-		var ans question.Answer
-		if len(a.Answer) > 0 {
-			if jerr := json.Unmarshal(a.Answer, &ans); jerr != nil {
-				continue
-			}
-		}
-		scorer := question.Scorer{Point: 1}
-		res := scorer.Score(q, ans)
-		if res.Manual {
-			rv, reviewed := reviews[a.QuestionID]
-			if !reviewed {
-				needsManual = true
-				continue
-			}
-			res.Score = math.Min(math.Max(rv, 0), 100) / 100
-		}
-		partMax[a.PartIndex] += 1
-		partScore[a.PartIndex] += res.Score
+		ansMap[a.QuestionID] = a.Answer
 	}
-	// Normalisasi berbobot.
-	var total, weightSum float64
-	for _, p := range parts {
-		w, _ := p.Weight.Float64Value()
-		weight := w.Float64
-		if weight <= 0 {
-			weight = 1
-		}
-		idx := p.Position - 1
-		max := partMax[idx]
-		if max <= 0 {
-			continue
-		}
-		total += (partScore[idx] / max) * weight
-		weightSum += weight
-	}
-	score := 0.0
-	if weightSum > 0 {
-		score = total / weightSum * 100
-	}
+	res := ScoreAttempt(gparts, ansMap, reviews)
+	score, needsManual := res.Score, res.NeedsManual
 	if !needsManual {
 		if err := s.q.SetAttemptScore(ctx, gen.SetAttemptScoreParams{
 			ID:    attemptID,

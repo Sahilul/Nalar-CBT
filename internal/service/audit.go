@@ -36,7 +36,7 @@ func (s *AuditService) List(ctx context.Context, q string, page, perPage int) ([
 	if page < 1 {
 		page = 1
 	}
-	if perPage < 1 || perPage > 200 {
+	if perPage < 1 || perPage > 5000 { // 5000 = pilihan "Semua" (web.PerPageAll)
 		perPage = 50
 	}
 	params := gen.ListAuditLogsParams{

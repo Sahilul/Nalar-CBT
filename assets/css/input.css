@@ -4,18 +4,31 @@
 @source "../../internal/web/**/*.go";
 @source "../../internal/web/static/*.js";
 
-/* Plus Jakarta Sans (SIL OFL 1.1, lihat static/vendor/fonts/OFL.txt), di-host lokal
-   agar tetap tampil di jaringan sekolah tanpa internet. */
+/* Font di-host lokal agar tetap tampil di jaringan sekolah tanpa internet.
+   Lexend dan Noto Naskh Arabic: SIL OFL 1.1, lihat static/vendor/fonts/OFL-*.txt.
+   Huruf Arab otomatis memakai Noto Naskh Arabic lewat unicode-range; size-adjust
+   membesarkannya karena naskh tampak kecil di ukuran yang sama dengan Latin. */
 @font-face {
-  font-family: "Plus Jakarta Sans";
+  font-family: "Lexend";
   font-style: normal;
-  font-weight: 200 800;
+  font-weight: 100 900;
   font-display: swap;
-  src: url("/static/vendor/fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2");
+  src: url("/static/vendor/fonts/lexend-latin-wght-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Noto Naskh Arabic";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  size-adjust: 125%;
+  src: url("/static/vendor/fonts/noto-naskh-arabic-arabic-wght-normal.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200F, U+FB50-FDFF, U+FE70-FEFC;
 }
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Lexend", "Noto Naskh Arabic", ui-sans-serif, system-ui, sans-serif;
+  --font-arab: "Noto Naskh Arabic", "Lexend", serif;
   --color-brand-50: #eff6ff;
   --color-brand-100: #dbeafe;
   --color-brand-500: #3b82f6;
@@ -147,6 +160,131 @@
   }
   .btn-link:hover {
     text-decoration: underline;
+  }
+  /* Tombol ikon saja: wajib aria-label + title. */
+  .btn-icon {
+    width: 2.75rem;
+    padding: 0;
+  }
+  .btn-icon.btn-sm {
+    width: 2.25rem;
+  }
+
+  /* Tautan teks: aksi baris tabel, "Kembali", tautan sekunder. */
+  .link,
+  .link-danger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--color-brand-600);
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  .link-danger {
+    color: #dc2626;
+  }
+  .link:hover,
+  .link-danger:hover {
+    text-decoration: underline;
+  }
+  /* Aksi per baris tabel. Aksi utama (Edit/Ubah) diberi tint brand supaya
+     mudah ditemukan saat memindai baris; aksi berbahaya sengaja tenang
+     (abu) dan baru merah saat hover/fokus, agar kolom aksi tidak berisi
+     deretan merah di setiap baris. Tinggi 2.25rem = area sentuh nyata. */
+  .row-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .row-act {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: 2.25rem;
+    padding: 0 0.75rem;
+    border-radius: 0.5rem;
+    border: 0;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--color-slate-600);
+    background: transparent;
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .row-act svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+  }
+  .row-act:hover {
+    background: var(--color-slate-100);
+    color: var(--color-slate-900);
+  }
+  .row-act-primary {
+    background: var(--color-brand-50);
+    color: var(--color-brand-700);
+    box-shadow: inset 0 0 0 1px var(--color-brand-100);
+  }
+  /* Baris terpilih sudah bertint brand-50; tombol utama pindah ke putih
+     supaya tetap terbaca sebagai tombol. */
+  tr:has(input[name="ids"]:checked) .row-act-primary {
+    background: #fff;
+  }
+  .row-act-primary:hover {
+    background: var(--color-brand-100);
+    color: var(--color-brand-900);
+  }
+  .row-act-danger {
+    color: var(--color-slate-500);
+  }
+  .row-act-danger:hover,
+  .row-act-danger:focus-visible {
+    background: #fef2f2;
+    color: #b91c1c;
+  }
+  .row-act:active {
+    transform: translateY(1px);
+  }
+  .row-act:focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 1px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .row-act {
+      transition: none;
+    }
+    .row-act:active {
+      transform: none;
+    }
+  }
+
+  /* Teks Arab (soal PAI, bahasa Arab): kanan-ke-kiri, naskh, baris lebih
+     renggang agar harakat tidak bertabrakan. dir="rtl" atau lang="ar" di
+     konten soal mendapat gaya yang sama. */
+  .arab,
+  [lang="ar"],
+  [dir="rtl"] {
+    font-family: var(--font-arab);
+    direction: rtl;
+    text-align: right;
+    line-height: 2;
+  }
+  .arab-lg {
+    font-size: 1.5rem;
+    line-height: 2.25;
+  }
+
+  .link:focus-visible,
+  .link-danger:focus-visible,
+  .btn:focus-visible,
+  .pg:focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
   }
 
   .field {
@@ -305,7 +443,9 @@
 .adm-main table tbody tr:hover {
   background: #f8fafc;
 }
-.adm-main table tbody tr:has(input[type="checkbox"]:checked) {
+/* Hanya checkbox pemilih baris (name="ids"); checkbox data seperti matriks
+   Hak Akses tidak mewarnai baris. */
+.adm-main table tbody tr:has(input[name="ids"]:checked) {
   background: #eff6ff;
 }
 
@@ -610,6 +750,655 @@
   width: 100%;
   max-width: 48rem;
   overflow: hidden;
+}
+
+/* Soal ujian: ukuran huruf mengikuti tombol A-/A+ (font-size di #ex-q) */
+.ex-q {
+  font-size: 1em;
+}.ex-q .ex-text {
+  font-size: 1em;
+  line-height: 1.7;
+}
+.ex-q .text-sm,
+.ex-q .text-\[15px\] {
+  font-size: 0.9375em;
+}
+.ex-q .text-xs {
+  font-size: 0.8125em;
+}
+.ex-q .text-base {
+  font-size: 1em;
+}
+.ex-q .text-lg {
+  font-size: 1.125em;
+}
+.ex-q .text-xl {
+  font-size: 1.25em;
+}
+.ex-q .text-2xl {
+  font-size: 1.5em;
+}
+
+/* Tab jadwal / hasil ujian peserta */
+.ex-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-top: 1rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+.ex-tab {
+  margin-bottom: -1px;
+  padding: 0.625rem 1rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #64748b;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ex-tab:hover {
+  color: #0f172a;
+}
+.ex-tab:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.ex-tab[aria-selected="true"] {
+  border-bottom-color: var(--color-brand-600, #2563eb);
+  color: var(--color-brand-600, #2563eb);
+}
+
+/* Kartu jadwal: kolom jam di kiri jadi jangkar, karena peserta mencari
+   ujiannya berdasarkan jam sesi. Kolom diisi warna brand hanya untuk jadwal
+   yang bisa dikerjakan sekarang, sehingga satu kartu itu yang paling menonjol. */
+.ex-sch {
+  display: flex;
+  overflow: hidden;
+}
+.ex-sch-time {
+  flex: 0 0 5.25rem;
+  padding: 1.125rem 0.5rem;
+  border-right: 1px solid #e2e8f0;
+  background: #f8fafc;
+  text-align: center;
+}
+.ex-sch-start {
+  font-size: 1.375rem;
+  line-height: 1.1;
+  font-weight: 800;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+.ex-sch.is-open .ex-sch-time {
+  border-right-color: var(--color-brand-700);
+  background: var(--color-brand-600);
+}
+.ex-sch.is-open .ex-sch-time p {
+  color: #fff;
+}
+@media (max-width: 399px) {
+  .ex-sch {
+    flex-direction: column;
+  }
+  .ex-sch-time {
+    display: flex;
+    flex-basis: auto;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.625rem 1rem;
+    border-right: 0;
+    border-bottom: 1px solid #e2e8f0;
+    text-align: left;
+  }
+}
+
+.ex-score {
+  font-size: 1.875rem;
+  line-height: 1;
+  font-weight: 800;
+  color: var(--color-brand-700);
+}
+
+.ex-fin {
+  overflow: hidden;
+  padding: 0;
+}
+.ex-fin-head {
+  padding: 2rem 1.5rem 1.5rem;
+  text-align: center;
+}
+.ex-fin-head h1:focus {
+  outline: none;
+}
+.ex-fin-icon {
+  display: inline-flex;
+  width: 3rem;
+  height: 3rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: #059669;
+  color: #fff;
+  box-shadow: 0 0 0 6px #d1fae5;
+}
+.ex-fin-score {
+  margin: 0 1.5rem;
+  padding: 1rem;
+  border-radius: 0.875rem;
+  background: #eff6ff;
+  text-align: center;
+}
+.ex-fin-score .ex-score {
+  font-size: 2.5rem;
+}
+.ex-fin-list {
+  margin: 1rem 1.5rem 0;
+}
+.ex-fin-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid #e2e8f0;
+  font-size: 0.875rem;
+}
+.ex-fin-row:last-child {
+  border-bottom: 1px solid #e2e8f0;
+}
+.ex-fin-row dt {
+  color: #475569;
+}
+.ex-fin-row dd {
+  text-align: right;
+  font-weight: 600;
+  color: #0f172a;
+}
+.ex-fin-note {
+  margin: 1rem 1.5rem 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #475569;
+}
+.ex-fin-actions {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+  padding: 1rem 1.5rem 1.5rem;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.ex-spin {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+  border: 2px solid #cbd5e1;
+  border-top-color: var(--color-brand-600);
+  border-radius: 9999px;
+  animation: ex-spin 0.8s linear infinite;
+}
+@keyframes ex-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ex-spin {
+    animation-duration: 2.4s;
+  }
+}
+
+/* Modal nomor soal */
+.modal.ex-navwrap {
+  align-items: center;
+  padding: 1rem;
+}
+.ex-navcard {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 26rem;
+  max-height: calc(100dvh - 2rem);
+  padding: 1.25rem;
+  overflow: auto;
+  border-radius: 16px;
+  box-shadow: 0 20px 40px -12px rgb(15 23 42 / 0.35);
+}
+.ex-navclose {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin: -0.375rem -0.375rem 0 0;
+  border-radius: 10px;
+  color: #475569;
+}
+.ex-navclose:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.ex-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.ex-nb {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #334155;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+button.ex-nb:hover {
+  border-color: var(--color-brand-600);
+}
+.ex-nb:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+.ex-nb.is-done {
+  border-color: #059669;
+  background: #059669;
+  color: #fff;
+}
+.ex-nb.is-doubt {
+  border-color: #f59e0b;
+  background: #fef3c7;
+  color: #92400e;
+}
+/* Titik di pojok: penanda ragu-ragu yang tidak hanya bergantung warna isi */
+.ex-nb.is-doubt::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #d97706;
+}
+.ex-nb.is-current {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--color-brand-600);
+}
+.ex-navlegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 0.8125rem;
+}
+.ex-navlegend li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.ex-navlegend .ex-nb {
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 5px;
+}
+.ex-navlegend .ex-nb.is-doubt::after {
+  top: 2px;
+  right: 2px;
+  width: 4px;
+  height: 4px;
+}
+@media (min-width: 400px) {
+  .ex-nav {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* Layar mengerjakan soal */
+.ex-timer {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 1rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ex-timer.is-low {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+.ex-progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: #e2e8f0;
+}
+.ex-progress i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: #059669;
+  transition: width 0.2s ease-out;
+}
+
+/* Pilihan jawaban: huruf A-D sekaligus jadi penanda pilihan, radio asli
+   disembunyikan tapi tetap fokus dan terbaca pembaca layar. */
+.ex-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.875rem;
+  min-height: 3.25rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+.ex-opt:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+.ex-opt:focus-within {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+.ex-opt-key {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  border: 1.5px solid #94a3b8;
+  border-radius: 9999px;
+  color: #334155;
+  font-size: 0.875em;
+  font-weight: 800;
+}
+.ex-opt.is-multi .ex-opt-key {
+  border-radius: 8px;
+}
+.ex-opt-text {
+  min-width: 0;
+  flex: 1;
+  padding-top: 0.2rem;
+  line-height: 1.55;
+}
+.ex-opt.is-on {
+  border-color: var(--color-brand-600);
+  background: #eff6ff;
+  box-shadow: inset 0 0 0 1px var(--color-brand-600);
+}
+.ex-opt.is-on .ex-opt-key {
+  border-color: var(--color-brand-600);
+  background: var(--color-brand-600);
+  color: #fff;
+}
+
+.ex-ragu {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 1px solid #fcd34d;
+  border-radius: 12px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ex-ragu:has(input:checked) {
+  border-color: #f59e0b;
+  background: #fef3c7;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ex-opt,
+  .ex-progress i {
+    transition: none;
+  }
+}
+
+/* Dialog konfirmasi (selesai ujian, keluar) */
+.modal.ex-confirm-wrap {
+  z-index: 70;
+  align-items: center;
+  padding: 1rem;
+}
+.ex-confirm {
+  width: 100%;
+  max-width: 26rem;
+  padding: 1.5rem;
+  border-radius: 16px;
+  box-shadow: 0 20px 40px -12px rgb(15 23 42 / 0.35);
+}
+.ex-cf-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.ex-cf-stat {
+  display: flex;
+  flex-direction: column;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.ex-cf-num {
+  order: -1;
+  color: #0f172a;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ex-cf-stat.is-done .ex-cf-num {
+  color: #047857;
+}
+.ex-cf-stat.is-empty {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+.ex-cf-stat.is-empty .ex-cf-num {
+  color: #b91c1c;
+}
+.ex-cf-stat.is-doubt {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+}
+.ex-cf-stat.is-doubt .ex-cf-num {
+  color: #b45309;
+}
+.ex-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+}
+.ex-confirm-actions .btn {
+  min-height: 2.75rem;
+  width: 100%;
+}
+
+/* Dialog import Excel (datatable ImportDialog + import.js) */
+.modal.imp-wrap { align-items: center; padding: 1rem; }
+.imp {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 34rem;
+  max-height: calc(100dvh - 2rem);
+  border-radius: 16px;
+  box-shadow: 0 20px 40px -12px rgb(15 23 42 / 0.35);
+  overflow: hidden;
+}
+.imp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1rem 0.75rem 1.25rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+.imp-title { font-size: 1.0625rem; font-weight: 800; color: #0f172a; }
+.imp-x {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 10px;
+  color: #64748b;
+}
+.imp-x:hover { background: #f1f5f9; color: #0f172a; }
+.imp-x:focus-visible { outline: 2px solid var(--color-brand-600); outline-offset: 2px; }
+[data-imp-busy] .imp-x { visibility: hidden; }
+.imp-body { padding: 1.25rem; overflow-y: auto; }
+.imp-steps { display: grid; gap: 0.875rem; }
+.imp-step { display: flex; align-items: center; gap: 0.75rem; }
+.imp-num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: var(--color-brand-700);
+  font-size: 0.8125rem;
+  font-weight: 800;
+}
+.imp-step-t { font-size: 0.875rem; font-weight: 700; color: #0f172a; }
+.imp-step-d { margin-top: 0.125rem; font-size: 0.8125rem; color: #64748b; }
+.imp-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.875rem;
+  padding: 1.5rem 1rem;
+  border: 2px dashed #cbd5e1;
+  border-radius: 14px;
+  background: #f8fafc;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.imp-drop:hover, .imp-drop.is-over { border-color: var(--color-brand-600); background: #eff6ff; }
+.imp-drop:focus-within { outline: 2px solid var(--color-brand-600); outline-offset: 2px; }
+.imp-drop.has-file { border-style: solid; border-color: #86efac; background: #f0fdf4; }
+.imp-drop-ic { width: 1.75rem; height: 1.75rem; margin-bottom: 0.25rem; color: #64748b; }
+.imp-drop.has-file .imp-drop-ic { color: #15803d; }
+.imp-drop-name { max-width: 100%; overflow-wrap: anywhere; font-size: 0.875rem; font-weight: 700; color: #1e293b; }
+.imp-drop-hint { font-size: 0.75rem; color: #64748b; }
+.imp-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
+@media (max-width: 479px) {
+  .imp-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .imp-actions .btn { min-height: 2.75rem; }
+}
+.imp-file { margin-bottom: 0.75rem; font-size: 0.75rem; font-weight: 600; color: #64748b; overflow-wrap: anywhere; }
+.imp-res { display: flex; gap: 0.75rem; align-items: flex-start; }
+.imp-res h3 { font-size: 1rem; font-weight: 800; color: #0f172a; outline: none; }
+.imp-res p { margin-top: 0.125rem; font-size: 0.8125rem; color: #475569; }
+.imp-res-ic { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 999px; }
+.imp-res-ic svg { width: 1.375rem; height: 1.375rem; }
+.imp-res.is-ok .imp-res-ic { background: #dcfce7; color: #15803d; }
+.imp-res.is-bad .imp-res-ic { background: #fee2e2; color: #b91c1c; }
+.imp-res.is-warn .imp-res-ic { background: #fef3c7; color: #b45309; }
+.imp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr)); gap: 0.5rem; margin-top: 1rem; }
+.imp-stat {
+  display: flex;
+  flex-direction: column;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.imp-stat-n { color: #0f172a; font-size: 1.375rem; line-height: 1.2; font-weight: 800; font-variant-numeric: tabular-nums; }
+.imp-stat.is-ok .imp-stat-n { color: #047857; }
+.imp-stat.is-bad { border-color: #fecaca; background: #fef2f2; color: #991b1b; }
+.imp-stat.is-bad .imp-stat-n { color: #b91c1c; }
+.imp-table { margin-top: 1rem; max-height: 14rem; overflow: auto; border: 1px solid #e2e8f0; border-radius: 12px; }
+.imp-table table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+.imp-table th {
+  position: sticky;
+  top: 0;
+  padding: 0.5rem 0.75rem;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.imp-table td { padding: 0.5rem 0.75rem; border-top: 1px solid #f1f5f9; color: #334155; vertical-align: top; }
+.imp-t-row { font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+.imp-tag { display: inline-block; padding: 0.0625rem 0.5rem; border-radius: 999px; font-size: 0.6875rem; font-weight: 700; white-space: nowrap; }
+.imp-tag.is-kosong, .imp-tag.is-gagal { background: #fee2e2; color: #991b1b; }
+.imp-tag.is-dobel { background: #ffedd5; color: #9a3412; }
+.imp-tag.is-terdaftar { background: #e0e7ff; color: #3730a3; }
+.imp-tag.is-kode { background: #fef3c7; color: #92400e; }
+.imp-more { margin-top: 0.5rem; font-size: 0.75rem; color: #64748b; }
+.imp-warn { margin-top: 1rem; font-size: 0.8125rem; }
+.imp-warn summary { cursor: pointer; font-weight: 700; color: #92400e; }
+.imp-run h3 { font-size: 1rem; font-weight: 800; color: #0f172a; outline: none; }
+.imp-run-sub { margin-top: 0.125rem; font-size: 0.8125rem; color: #64748b; }
+.imp-bar { height: 0.625rem; margin-top: 1.25rem; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+.imp-bar > span { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--color-brand-600); transition: width 0.25s ease-out; }
+.imp-run-row { display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.8125rem; color: #475569; font-variant-numeric: tabular-nums; }
+.imp-run-row strong { color: #0f172a; }
+@media (prefers-reduced-motion: reduce) {
+  .imp-bar > span, .imp-drop { transition: none; }
+}
+
+/* Navigasi soal: compact di HP, normal di layar lebar */
+@media (min-width: 640px) {
+  .ex-navbar .btn.btn-sm {
+    min-height: 2.75rem;
+    padding: 0 1.125rem;
+    border-radius: 12px;
+    font-size: 0.9375rem;
+  }
+}
+@media (max-width: 639px) {
+  .ex-navbar .btn.btn-sm {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+    padding: 0 0.75rem;
+  }
+  .ex-navbar .ex-ragu {
+    padding: 0 0.75rem;
+  }
 }
 
 .rte-compact .rte-toolbar {

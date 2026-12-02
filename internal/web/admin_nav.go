@@ -43,21 +43,22 @@ type groupStyle struct {
 	Icon  string // kotak ikon di kartu akses cepat
 	Pill  string // pill item di kartu akses cepat
 	Step  string // bulatan nomor langkah panduan
+	SubOn string // item submenu aktif (isi penuh, teks putih)
 }
 
 // groupTone mengembalikan kelas warna per warna grup.
 func groupTone(color string) groupStyle {
 	switch color {
 	case "red":
-		return groupStyle{"text-red-700", "bg-red-50", "bg-red-100 text-red-700", "bg-red-50 text-red-800 hover:bg-red-100", "bg-red-100 text-red-700"}
+		return groupStyle{"text-red-700", "bg-red-50", "bg-red-100 text-red-700", "bg-red-50 text-red-800 hover:bg-red-100", "bg-red-100 text-red-700", "bg-red-600 text-white shadow-sm"}
 	case "green":
-		return groupStyle{"text-green-700", "bg-green-50", "bg-green-100 text-green-700", "bg-green-50 text-green-800 hover:bg-green-100", "bg-green-100 text-green-700"}
+		return groupStyle{"text-green-700", "bg-green-50", "bg-green-100 text-green-700", "bg-green-50 text-green-800 hover:bg-green-100", "bg-green-100 text-green-700", "bg-green-700 text-white shadow-sm"}
 	case "indigo":
-		return groupStyle{"text-indigo-700", "bg-indigo-50", "bg-indigo-100 text-indigo-700", "bg-indigo-50 text-indigo-800 hover:bg-indigo-100", "bg-indigo-100 text-indigo-700"}
+		return groupStyle{"text-indigo-700", "bg-indigo-50", "bg-indigo-100 text-indigo-700", "bg-indigo-50 text-indigo-800 hover:bg-indigo-100", "bg-indigo-100 text-indigo-700", "bg-indigo-600 text-white shadow-sm"}
 	case "amber":
-		return groupStyle{"text-amber-700", "bg-amber-50", "bg-amber-100 text-amber-700", "bg-amber-50 text-amber-800 hover:bg-amber-100", "bg-amber-100 text-amber-700"}
+		return groupStyle{"text-amber-700", "bg-amber-50", "bg-amber-100 text-amber-700", "bg-amber-50 text-amber-800 hover:bg-amber-100", "bg-amber-100 text-amber-700", "bg-amber-700 text-white shadow-sm"}
 	default:
-		return groupStyle{"text-blue-800", "bg-blue-50", "bg-blue-100 text-blue-700", "bg-blue-50 text-blue-800 hover:bg-blue-100", "bg-blue-100 text-blue-700"}
+		return groupStyle{"text-blue-800", "bg-blue-50", "bg-blue-100 text-blue-700", "bg-blue-50 text-blue-800 hover:bg-blue-100", "bg-blue-100 text-blue-700", "bg-brand-600 text-white shadow-sm"}
 	}
 }
 

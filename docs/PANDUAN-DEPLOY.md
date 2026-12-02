@@ -53,6 +53,7 @@ dan `tool`.
    | `REDIS_ADDR` | alamat Redis |
    | `S3_ENDPOINT` | endpoint MinIO/S3 |
    | `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` | kredensial objek storage |
+   | `METRICS_TOKEN` | opsional; bila diisi, `/metrics` wajib `Authorization: Bearer <token>` |
 
 3. Jangan commit berkas `.env` ke repositori.
 
@@ -159,8 +160,15 @@ p95 autosave di bawah 150 ms dan tingkat galat di bawah 0,1 persen.
 
 ## 13. Observabilitas
 
-Aplikasi mengekspor metrik Prometheus di `/metrics` (tanpa autentikasi, jadi
-batasi aksesnya di reverse proxy bila port aplikasi terbuka ke publik).
+Aplikasi mengekspor metrik Prometheus di `/metrics`. Bila `METRICS_TOKEN`
+diisi, endpoint ini wajib header `Authorization: Bearer <token>` (atur
+`authorization.credentials_file` di Prometheus). Tanpa token, hanya permintaan
+langsung dari IP loopback/privat tanpa header proxy (`X-Forwarded-For`,
+`Forwarded`, `X-Real-Ip`) yang dilayani; selain itu 404.
+
+Setelah upgrade dari versi lama, jalankan sekali
+`tool fix-question-html` (coba dulu dengan `-dry-run`) untuk menormalkan teks
+soal yang tersimpan ter-escape ganda.
 
 Metrik yang tersedia:
 

@@ -36,12 +36,12 @@ templ studentFormBody(s *StudentFormView, majors []SelectOption, religions []Sel
 		}
 		if s != nil && s.PasswordNote != "" {
 			<div class="alert alert-warn mb-4">
-				Password: <span class="font-mono font-semibold">{ s.PasswordNote }</span> — catat sekarang, tidak ditampilkan lagi.
+				Password: <span class="font-mono font-semibold">{ s.PasswordNote }</span>. Catat sekarang, password ini tidak ditampilkan lagi.
 			</div>
 		}
 		<form method="post" action={ studentFormAction(s) } class="card p-6 space-y-4">
 			@csrfField(csrf)
-			<div class="grid gap-4 sm:grid-cols-2">
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				<div>
 					<label for="exam_no" class="label">No Ujian</label>
 					<input id="exam_no" name="exam_no" type="text" value={ studentExamNo(s) } required class="field w-full"/>
@@ -75,7 +75,7 @@ templ studentFormBody(s *StudentFormView, majors []SelectOption, religions []Sel
 					<input id="password" name="password" type="text" placeholder="kosongkan untuk dibuat otomatis" class="field w-full"/>
 				</div>
 			}
-			<label class="flex items-center gap-2 text-sm text-slate-700">
+			<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
 				<input type="checkbox" name="is_active" value="1" checked?={ studentActive(s) } class="chk"/>
 				Aktif
 			</label>

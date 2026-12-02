@@ -13,6 +13,7 @@ import (
 
 	"nalar/internal/db/gen"
 	"nalar/internal/domain/question"
+	"nalar/internal/richtext"
 )
 
 // Question adalah satu soal tersimpan pada bank soal.
@@ -102,6 +103,7 @@ func (s *QuestionService) Get(ctx context.Context, id uuid.UUID) (*Question, err
 
 // Create menyimpan soal baru pada bank soal.
 func (s *QuestionService) Create(ctx context.Context, bankID uuid.UUID, in QuestionInput) (uuid.UUID, error) {
+	normalizeQuestionHTML(&in)
 	if err := validateQuestionInput(in); err != nil {
 		return uuid.Nil, err
 	}
@@ -135,6 +137,7 @@ func (s *QuestionService) Create(ctx context.Context, bankID uuid.UUID, in Quest
 
 // Update mengubah soal.
 func (s *QuestionService) Update(ctx context.Context, id uuid.UUID, in QuestionInput) error {
+	normalizeQuestionHTML(&in)
 	if err := validateQuestionInput(in); err != nil {
 		return err
 	}
@@ -279,4 +282,18 @@ func validateQuestionInput(in QuestionInput) error {
 		return fmt.Errorf("%w: %s", ErrValidation, msg)
 	}
 	return nil
+}
+
+// normalizeQuestionHTML memperbaiki HTML ter-escape ganda dan menyaring tag
+// berbahaya pada teks tampilan soal. Field yang dicocokkan dengan kunci
+// jawaban lewat teksnya (pasangan, urutan, kategori) sengaja tidak diubah.
+func normalizeQuestionHTML(in *QuestionInput) {
+	p := &in.Payload
+	p.Text = richtext.Normalize(p.Text)
+	for i := range p.Options {
+		p.Options[i].Text = richtext.Normalize(p.Options[i].Text)
+	}
+	for i := range p.Statements {
+		p.Statements[i].Text = richtext.Normalize(p.Statements[i].Text)
+	}
 }

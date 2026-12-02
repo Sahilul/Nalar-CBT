@@ -50,12 +50,19 @@ type TableConfig struct {
 	SearchPlaceholder string
 	CreateURL   string
 	CreatePerm  string
+	// CreateForm, jika diisi, membuat tombol Tambah membuka modal berisi isian ini
+	// (dikirim ke CreateURL) alih-alih pindah ke halaman form.
+	CreateForm  templ.Component
+	CreateTitle string
 	// Links adalah tombol tautan tambahan di header (mis. Template, Export).
 	Links []TableAction
 	// Uploads adalah tombol unggah berkas di header (dikirim via fetch).
 	Uploads []TableUpload
 	// Filters adalah dropdown filter tambahan di samping pencarian.
 	Filters []TableFilter
+	// PerPageChoice menampilkan pilihan baris per halaman (pagerSized).
+	// Handler wajib membaca ?per= lewat ParsePerPage.
+	PerPageChoice bool
 }
 
 // TableFilter adalah satu dropdown filter (nilai dikirim sebagai query Name).
@@ -90,13 +97,16 @@ type TableUpload struct {
 	Template string
 	Title    string
 	Note     string
+	// Staged memakai alur cek berkas → import background → progres SSE
+	// (endpoint URL+"/cek", "/mulai", "/progres"; lihat import.js).
+	Staged bool
 }
 
 templ DataTable(cfg TableConfig, can CanFunc) {
 	<div>
 		<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
 			<h1 class="page-title">{ cfg.Title }</h1>
-			<div class="flex items-center gap-3">
+			<div class="flex flex-wrap items-center gap-3">
 				<span class="text-sm font-semibold text-slate-500">{ fmtInt(int(cfg.Total)) } data</span>
 				for _, l := range cfg.Links {
 					if l.Perm == "" || can(l.Perm) {
@@ -112,7 +122,9 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 						}
 					}
 				}
-				if cfg.CreateURL != "" && (cfg.CreatePerm == "" || can(cfg.CreatePerm)) {
+				if cfg.CreateForm != nil && (cfg.CreatePerm == "" || can(cfg.CreatePerm)) {
+					@CreateDialog(cfg.CreateTitle, cfg.CreateURL, cfg.CSRF, cfg.CreateForm)
+				} else if cfg.CreateURL != "" && (cfg.CreatePerm == "" || can(cfg.CreatePerm)) {
 					<a href={ templ.SafeURL(cfg.CreateURL) } class="btn btn-primary">
 						@templ.Raw(iconSVG("plus", "size-[18px]"))
 						Tambah
@@ -217,16 +229,28 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 									}
 									if len(cfg.Actions) > 0 {
 										<td class="whitespace-nowrap text-right">
-											<div class="inline-flex items-center gap-3">
-												for _, act := range cfg.Actions {
+											<div class="row-acts">
+												for i, act := range cfg.Actions {
 													if act.Perm == "" || can(act.Perm) {
 														if strings.EqualFold(act.Method, "post") {
-															<button type="submit" name="action" value={ act.Method } formaction={ templ.SafeURL(rowURL(act.Href, row.ID)) }
-																class={ "text-sm font-bold hover:underline", templ.KV("text-red-600", act.Danger), templ.KV("text-brand-600", !act.Danger) }>
-																{ act.Label }
-															</button>
+															if act.Danger {
+																<button type="submit" name="action" value={ act.Method } formaction={ templ.SafeURL(rowURL(act.Href, row.ID)) }
+																	class={ rowActClass(act, i) } data-confirm={ act.Label + " data ini? Tindakan ini tidak dapat dibatalkan." }>
+																	@templ.Raw(rowActIcon(act))
+																	{ act.Label }
+																</button>
+															} else {
+																<button type="submit" name="action" value={ act.Method } formaction={ templ.SafeURL(rowURL(act.Href, row.ID)) }
+																	class={ rowActClass(act, i) }>
+																	@templ.Raw(rowActIcon(act))
+																	{ act.Label }
+																</button>
+															}
 														} else {
-															<a href={ templ.SafeURL(rowURL(act.Href, row.ID)) } class="btn-link text-sm">{ act.Label }</a>
+															<a href={ templ.SafeURL(rowURL(act.Href, row.ID)) } class={ rowActClass(act, i) }>
+																@templ.Raw(rowActIcon(act))
+																{ act.Label }
+															</a>
 														}
 													}
 												}
@@ -240,10 +264,51 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 				</div>
 			</form>
 			<div class="border-t border-slate-100 px-5 py-3.5">
-				@pager(cfg.Page, cfg.Total, cfg.PerPage, cfg.BasePath+"?"+filterQuery(cfg))
+				if cfg.PerPageChoice {
+					@pagerSized(cfg.Page, cfg.Total, cfg.PerPage, cfg.BasePath+"?"+filterQuery(cfg))
+				} else {
+					@pager(cfg.Page, cfg.Total, cfg.PerPage, cfg.BasePath+"?"+filterQuery(cfg))
+				}
 			</div>
 		</div>
 	</div>
+}
+
+// rowActClass: aksi pertama yang tidak berbahaya menjadi aksi utama baris.
+func rowActClass(act TableAction, i int) string {
+	switch {
+	case act.Danger:
+		return "row-act row-act-danger"
+	case i == 0:
+		return "row-act row-act-primary"
+	default:
+		return "row-act"
+	}
+}
+
+// rowActIcon memilih ikon dari label aksi; label tanpa padanan tampil tanpa ikon.
+func rowActIcon(act TableAction) string {
+	name := ""
+	switch strings.ToLower(act.Label) {
+	case "edit", "ubah":
+		name = "pen"
+	case "hapus", "keluarkan":
+		name = "trash"
+	case "detail", "lihat", "preview":
+		name = "eye"
+	case "anggota":
+		name = "users"
+	case "soal", "daftar soal":
+		name = "list"
+	case "kunci":
+		name = "lock"
+	case "duplikat":
+		name = "layers"
+	}
+	if name == "" {
+		return ""
+	}
+	return iconSVG(name, "")
 }
 
 // badgeClass memetakan nilai badge (label status) ke varian pil.
@@ -298,40 +363,64 @@ templ UploadButton(label, url, accept, redirect, csrf string) {
 templ ImportDialog(u TableUpload, csrf string) {
 	<div data-import>
 		<button type="button" class="btn btn-secondary" data-import-open>{ u.Label }</button>
-		<div class="modal hidden" data-import-modal style="align-items:center">
-			<div class="modal-card card" role="dialog" aria-modal="true" style="max-width:32rem">
-				<div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
-					<h2 class="text-lg font-bold">{ importTitle(u) }</h2>
-					<button type="button" class="btn btn-secondary btn-sm" data-import-close>Tutup</button>
+		<div class="modal imp-wrap hidden" data-import-modal>
+			<div class="imp card" role="dialog" aria-modal="true" aria-labelledby={ importID(u) }>
+				<div class="imp-head">
+					<h2 id={ importID(u) } class="imp-title">{ importTitle(u) }</h2>
+					<button type="button" class="imp-x" data-import-close aria-label="Tutup">
+						@templ.Raw(iconSVG("x", "size-5"))
+					</button>
 				</div>
-				<form class="space-y-5 p-5" data-import-form action={ templ.SafeURL(u.URL) } data-csrf={ csrf } data-upload-redirect={ u.Redirect }>
-					<div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-						<p class="text-sm font-semibold text-slate-900">1. Unduh template</p>
-						<p class="mt-1 text-xs text-slate-500">Isi data sesuai kolom pada template, lalu simpan sebagai .xlsx.</p>
-						<a href={ templ.SafeURL(u.Template) } class="btn btn-secondary btn-sm mt-3">
-							@templ.Raw(iconSVG("table", "size-4"))
-							Unduh template Excel
-						</a>
-					</div>
-					<div>
-						<p class="text-sm font-semibold text-slate-900">2. Unggah berkas</p>
-						if u.Note != "" {
-							<p class="mt-1 text-xs text-slate-500">{ u.Note }</p>
-						}
-						<label class="mt-3 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 px-4 py-6 text-center hover:border-slate-400">
-							<span class="text-sm font-semibold text-slate-700" data-import-name>Pilih berkas { u.Accept }</span>
-							<span class="text-xs text-slate-500">Klik untuk memilih berkas</span>
+				<form class="imp-body" data-import-form action={ templ.SafeURL(u.URL) } data-csrf={ csrf } data-upload-redirect={ u.Redirect } data-staged?={ u.Staged }>
+					<div data-imp-pick>
+						<ol class="imp-steps">
+							<li class="imp-step">
+								<span class="imp-num" aria-hidden="true">1</span>
+								<div class="min-w-0 flex-1">
+									<p class="imp-step-t">Unduh template</p>
+									<p class="imp-step-d">Isi sesuai kolom template, simpan sebagai .xlsx.</p>
+								</div>
+								<a href={ templ.SafeURL(u.Template) } class="btn btn-secondary btn-sm shrink-0">
+									@templ.Raw(iconSVG("download", "size-4"))
+									Template
+								</a>
+							</li>
+							<li class="imp-step">
+								<span class="imp-num" aria-hidden="true">2</span>
+								<div class="min-w-0 flex-1">
+									<p class="imp-step-t">Unggah berkas</p>
+									if u.Note != "" {
+										<p class="imp-step-d">{ u.Note }</p>
+									}
+								</div>
+							</li>
+						</ol>
+						<label class="imp-drop" data-import-drop>
+							@templ.Raw(iconSVG("upload", "imp-drop-ic"))
+							<span class="imp-drop-name" data-import-name>Pilih berkas { u.Accept }</span>
+							<span class="imp-drop-hint" data-import-hint>Klik atau seret berkas ke sini</span>
 							<input type="file" name="file" class="sr-only" accept={ u.Accept } required/>
 						</label>
+						<div class="imp-actions">
+							<button type="button" class="btn btn-secondary" data-import-close>Batal</button>
+							<button type="submit" class="btn btn-primary" data-import-submit disabled>
+								if u.Staged {
+									Periksa berkas
+								} else {
+									Import
+								}
+							</button>
+						</div>
 					</div>
-					<div class="flex justify-end gap-2">
-						<button type="button" class="btn btn-secondary" data-import-close>Batal</button>
-						<button type="submit" class="btn btn-primary" data-import-submit disabled>Import</button>
-					</div>
+					<div data-imp-panel hidden></div>
 				</form>
 			</div>
 		</div>
 	</div>
+}
+
+func importID(u TableUpload) string {
+	return "imp-" + strings.NewReplacer("/", "-", "?", "-", "=", "-").Replace(strings.Trim(u.URL, "/"))
 }
 
 func importTitle(u TableUpload) string {

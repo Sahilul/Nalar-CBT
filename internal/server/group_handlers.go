@@ -44,10 +44,13 @@ func (a *App) handleGroupList(c *fiber.Ctx) error {
 
 func (a *App) handleGroupCreate(c *fiber.Ctx) error {
 	if _, err := a.master.CreateGroup(c.UserContext(), c.FormValue("parent_id"), c.FormValue("name")); err != nil {
+		if fromModal(c) {
+			return modalFail(c, masterErrMsg(err))
+		}
 		return c.Redirect("/adm/group?err="+url.QueryEscape(masterErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "group.create", "", map[string]any{"name": c.FormValue("name")})
-	return c.Redirect("/adm/group?ok="+url.QueryEscape("Group ditambahkan"), fiber.StatusSeeOther)
+	return createDone(c, "/adm/group?ok="+url.QueryEscape("Group ditambahkan"))
 }
 
 func (a *App) handleGroupEdit(c *fiber.Ctx) error {

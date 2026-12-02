@@ -110,7 +110,9 @@ externalS3:
   useSSL: "false"
   existingSecret: ""
 
-# Rahasia aplikasi. Secret harus punya kunci `exam-exo-secret`.
+# Rahasia aplikasi. Secret harus punya kunci `exam-exo-secret`; kunci opsional
+# `metrics-token` mewajibkan Bearer token untuk /metrics (tanpa token, /metrics
+# hanya melayani IP privat tanpa header X-Forwarded-For).
 appSecret:
   existingSecret: ""
 

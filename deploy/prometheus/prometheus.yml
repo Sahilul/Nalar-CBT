@@ -12,6 +12,11 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 
+# /metrics app hanya melayani IP privat tanpa header proxy. Bila app memakai
+# METRICS_TOKEN, tambahkan pada kedua job app:
+#   authorization:
+#     type: Bearer
+#     credentials_file: /etc/prometheus/metrics-token
 scrape_configs:
   - job_name: nalar-app
     metrics_path: /metrics

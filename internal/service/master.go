@@ -80,6 +80,23 @@ func (s *MasterService) Religions(ctx context.Context) ([]Religion, error) {
 	return out, nil
 }
 
+// CreateReligion menambah agama referensi. Kode disimpan huruf kecil.
+func (s *MasterService) CreateReligion(ctx context.Context, code, name string) (int16, error) {
+	code, name = strings.ToLower(strings.TrimSpace(code)), strings.TrimSpace(name)
+	if code == "" || name == "" {
+		return 0, fmt.Errorf("%w: kode dan nama wajib", ErrValidation)
+	}
+	var id int16
+	err := s.pool.QueryRow(ctx, `INSERT INTO religions (code, name) VALUES ($1, $2) RETURNING id`, code, name).Scan(&id)
+	if err != nil {
+		if IsUniqueViolation(err) {
+			return 0, fmt.Errorf("%w: kode agama sudah dipakai", ErrValidation)
+		}
+		return 0, err
+	}
+	return id, nil
+}
+
 // Majors mengembalikan jurusan dengan paginasi.
 func (s *MasterService) Majors(ctx context.Context, q string, page, perPage int) ([]Major, int64, error) {
 	page, perPage = normPage(page, perPage)
@@ -410,7 +427,7 @@ func normPage(page, perPage int) (int, int) {
 	if page < 1 {
 		page = 1
 	}
-	if perPage < 1 || perPage > 200 {
+	if perPage < 1 || perPage > 5000 { // 5000 = pilihan "Semua" (web.PerPageAll)
 		perPage = 25
 	}
 	return page, perPage

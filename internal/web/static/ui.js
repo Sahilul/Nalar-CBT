@@ -293,8 +293,13 @@
 
   // Tombol submit dengan data-confirm (mis. aksi massal berbahaya) meminta konfirmasi; formaction tombol tetap dipakai.
   document.addEventListener("click", function (e) {
-    var b = e.target.closest && e.target.closest("button[type=submit][data-confirm]");
+    var b = e.target.closest && e.target.closest("button[data-confirm]");
     if (!b || b._confirmed) return;
+    // Tombol contoh (Acuan UI) tanpa form: cukup tampilkan dialognya.
+    if (b.type !== "submit") {
+      window.NalarUI.confirm(b.getAttribute("data-confirm"), { danger: true, okText: "Ya, hapus" });
+      return;
+    }
     var f = b.form;
     if (!f) return;
     e.preventDefault();
@@ -344,23 +349,133 @@
   // Dialog import: satu tombol membuka modal berisi unduh template + form unggah.
   function importModal(el) { var w = el.closest("[data-import]"); return w && w.querySelector("[data-import-modal]"); }
   function closeImport(m) {
+    if (m.hasAttribute("data-imp-busy")) return;
     m.classList.add("hidden");
     var f = m.querySelector("[data-import-form]");
-    if (f) { f.reset(); syncImport(f); }
+    if (f) {
+      f.reset(); syncImport(f);
+      if (window.NalarImport && f.hasAttribute("data-staged")) window.NalarImport.reset(f);
+    }
+    if (m._opener) m._opener.focus();
   }
   function syncImport(f) {
     var inp = f.querySelector("input[type=file]"), name = f.querySelector("[data-import-name]");
     var has = inp.files && inp.files.length;
     if (!name._def) name._def = name.textContent;
     name.textContent = has ? inp.files[0].name : name._def;
+    var drop = f.querySelector("[data-import-drop]");
+    if (drop) drop.classList.toggle("has-file", !!has);
     f.querySelector("[data-import-submit]").disabled = !has;
   }
   document.addEventListener("click", function (e) {
     var t = e.target.closest && e.target.closest("[data-import-open],[data-import-close],[data-import-modal]");
     if (!t) return;
-    if (t.hasAttribute("data-import-open")) { importModal(t).classList.remove("hidden"); return; }
+    if (t.hasAttribute("data-import-open")) {
+      var m = importModal(t);
+      m._opener = t;
+      m.classList.remove("hidden");
+      var first = m.querySelector(".imp-body a, .imp-body button:not([disabled])");
+      if (first) first.focus();
+      return;
+    }
     if (t.hasAttribute("data-import-close")) { closeImport(importModal(t)); return; }
     if (e.target === t) closeImport(t);
+  });
+  // Dialog "Tambah": form create di modal, dikirim via fetch (X-Nalar-Modal)
+  // agar galat validasi tampil di dalam modal tanpa memuat ulang halaman.
+  function createModal(el) { var w = el.closest("[data-create]"); return w && w.querySelector("[data-create-modal]"); }
+  function createErr(m, msg) {
+    var box = m.querySelector("[data-create-err]");
+    box.textContent = msg || "";
+    box.hidden = !msg;
+  }
+  function closeCreate(m) {
+    if (m.hasAttribute("data-create-busy")) return;
+    m.classList.add("hidden");
+    m.querySelector("form").reset();
+    createErr(m, "");
+    if (m._opener) m._opener.focus();
+  }
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest && e.target.closest("[data-create-open],[data-create-close],[data-create-modal]");
+    if (!t) return;
+    if (t.hasAttribute("data-create-open")) {
+      var m = createModal(t);
+      m._opener = t;
+      m.classList.remove("hidden");
+      var first = m.querySelector(".imp-body input:not([type=hidden]), .imp-body select, .imp-body textarea");
+      if (first) first.focus();
+      return;
+    }
+    if (t.hasAttribute("data-create-close")) { closeCreate(createModal(t)); return; }
+    if (e.target === t) closeCreate(t);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    var m = document.querySelector("[data-create-modal]:not(.hidden)");
+    if (m) closeCreate(m);
+  });
+  document.addEventListener("submit", function (e) {
+    var f = e.target;
+    if (!f.matches || !f.matches("[data-create-form]")) return;
+    e.preventDefault();
+    var m = f.closest("[data-create-modal]");
+    var btn = f.querySelector("[data-create-submit]");
+    createErr(m, "");
+    btn.disabled = true;
+    btn.textContent = "Menyimpan...";
+    m.setAttribute("data-create-busy", "");
+    function done() {
+      m.removeAttribute("data-create-busy");
+      btn.disabled = false;
+      btn.textContent = "Simpan";
+    }
+    fetch(f.action, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-Nalar-Modal": "1", "Accept": "application/json" },
+      body: new URLSearchParams(new FormData(f))
+    }).then(function (r) {
+      var ct = r.headers.get("Content-Type") || "";
+      if (ct.indexOf("application/json") < 0) {
+        createErr(m, r.status === 403 ? "Anda tidak punya izin untuk menambah data ini." : "Sesi berakhir atau server bermasalah. Muat ulang halaman lalu coba lagi.");
+        done();
+        return;
+      }
+      return r.json().then(function (j) {
+        if (r.ok && j.redirect) { location.href = j.redirect; return; }
+        createErr(m, j.error || "Gagal menyimpan data.");
+        done();
+        var first = f.querySelector("input:not([type=hidden])");
+        if (first) first.focus();
+      });
+    }).catch(function () {
+      createErr(m, "Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.");
+      done();
+    });
+  });
+
+  // Seret-lepas berkas ke area unggah.
+  ["dragenter", "dragover"].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+      var d = e.target.closest && e.target.closest("[data-import-drop]");
+      if (!d) return;
+      e.preventDefault();
+      d.classList.add("is-over");
+    });
+  });
+  ["dragleave", "drop"].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+      var d = e.target.closest && e.target.closest("[data-import-drop]");
+      if (!d) return;
+      e.preventDefault();
+      d.classList.remove("is-over");
+      if (ev === "drop" && e.dataTransfer && e.dataTransfer.files.length) {
+        var inp = d.querySelector("input[type=file]");
+        inp.files = e.dataTransfer.files;
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
   });
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -453,6 +568,12 @@
   }
   document.addEventListener("change", function (e) {
     if (e.target.matches && e.target.matches("select[data-qtype-select]")) syncQType(e.target);
+  });
+
+  // Select navigasi (mis. baris per halaman): nilai option adalah URL tujuan.
+  document.addEventListener("change", function (e) {
+    var s = e.target;
+    if (s.matches && s.matches("select[data-nav]") && s.value) location.href = s.value;
   });
 
   function init() {

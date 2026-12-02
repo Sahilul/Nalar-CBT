@@ -1,0 +1,123 @@
+package web
+
+// Isian form "Tambah" di modal. ID diberi awalan new- agar tidak bentrok
+// dengan kontrol lain di halaman daftar (pencarian, filter).
+
+templ MajorFields() {
+	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+		<div>
+			<label for="new-maj-code" class="label">Kode</label>
+			<input id="new-maj-code" name="code" type="text" required class="field w-full"/>
+		</div>
+		<div>
+			<label for="new-maj-name" class="label">Nama</label>
+			<input id="new-maj-name" name="name" type="text" required class="field w-full"/>
+		</div>
+	</div>
+}
+
+templ SubjectFields(religions, majors, gurus []CheckOption) {
+	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+		<div>
+			<label for="new-sub-code" class="label">Kode</label>
+			<input id="new-sub-code" name="code" type="text" required class="field w-full"/>
+		</div>
+		<div>
+			<label for="new-sub-name" class="label">Nama</label>
+			<input id="new-sub-name" name="name" type="text" required class="field w-full"/>
+		</div>
+	</div>
+	@checkGroup("Agama", "religion_ids", religions)
+	@checkGroup("Jurusan", "major_ids", majors)
+	@checkGroup("Korektor (Guru)", "corrector_ids", gurus)
+}
+
+templ checkGroup(label, name string, opts []CheckOption) {
+	<fieldset>
+		<legend class="label">{ label }</legend>
+		if len(opts) == 0 {
+			<p class="text-sm text-slate-500">Belum ada data.</p>
+		} else {
+			<div class="flex flex-wrap gap-x-4 gap-y-2">
+				for _, o := range opts {
+					<label class="flex min-h-8 items-center gap-2 text-sm text-slate-700">
+						<input type="checkbox" name={ name } value={ o.Value } class="chk"/>
+						{ o.Label }
+					</label>
+				}
+			</div>
+		}
+	</fieldset>
+}
+
+templ StudentFields(majors, religions []SelectOption) {
+	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+		<div>
+			<label for="new-stu-no" class="label">No Ujian</label>
+			<input id="new-stu-no" name="exam_no" type="text" required class="field w-full"/>
+		</div>
+		<div>
+			<label for="new-stu-name" class="label">Nama</label>
+			<input id="new-stu-name" name="name" type="text" required class="field w-full"/>
+		</div>
+		<div>
+			<label for="new-stu-major" class="label">Jurusan</label>
+			<select id="new-stu-major" name="major_id" class="field w-full">
+				<option value="">- pilih -</option>
+				for _, o := range majors {
+					<option value={ o.Value }>{ o.Label }</option>
+				}
+			</select>
+		</div>
+		<div>
+			<label for="new-stu-rel" class="label">Agama</label>
+			<select id="new-stu-rel" name="religion_id" class="field w-full">
+				<option value="">- pilih -</option>
+				for _, o := range religions {
+					<option value={ o.Value }>{ o.Label }</option>
+				}
+			</select>
+		</div>
+	</div>
+	<div>
+		<label for="new-stu-pw" class="label">Password</label>
+		<input id="new-stu-pw" name="password" type="text" placeholder="kosongkan untuk dibuat otomatis" autocomplete="off" class="field w-full"/>
+	</div>
+	<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+		<input type="checkbox" name="is_active" value="1" checked class="chk"/>
+		Aktif
+	</label>
+}
+
+templ UserFields(roles []RoleOption) {
+	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+		<div>
+			<label for="new-usr-username" class="label">Username</label>
+			<input id="new-usr-username" name="username" type="text" required autocomplete="off" class="field w-full"/>
+		</div>
+		<div>
+			<label for="new-usr-name" class="label">Nama</label>
+			<input id="new-usr-name" name="name" type="text" required class="field w-full"/>
+		</div>
+		<div>
+			<label for="new-usr-email" class="label">Email</label>
+			<input id="new-usr-email" name="email" type="email" class="field w-full"/>
+		</div>
+		<div>
+			<label for="new-usr-role" class="label">Role</label>
+			<select id="new-usr-role" name="role" class="field w-full">
+				for _, r := range roles {
+					<option value={ r.Code } selected?={ r.Code == "guru" }>{ r.Name }</option>
+				}
+			</select>
+		</div>
+	</div>
+	<div>
+		<label for="new-usr-pw" class="label">Password</label>
+		<input id="new-usr-pw" name="password" type="password" required autocomplete="new-password" class="field w-full"/>
+	</div>
+	<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+		<input type="checkbox" name="is_active" value="1" checked class="chk"/>
+		Aktif
+	</label>
+}

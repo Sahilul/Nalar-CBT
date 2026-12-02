@@ -43,57 +43,65 @@ templ SupportListPage(sess SessionView, groups []NavGroup, can CanFunc, bankID, 
 }
 
 templ supportListBody(bankID, bankName string, rows []SupportRowView, flash, errMsg, csrf string) {
-	<div class="space-y-4">
-		<div class="flex flex-wrap items-center justify-between gap-2">
+	<div>
+		<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
 			<div>
 				<h1 class="page-title">Referensi: { bankName }</h1>
-				<p class="text-sm text-slate-500">{ fmtInt(len(rows)) } referensi</p>
+				<p class="mt-1 text-sm text-slate-600">Teks bacaan, gambar, atau audio yang dipakai bersama oleh beberapa soal.</p>
 			</div>
-			<div class="flex gap-2">
-				<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/baru") } class="btn btn-primary">Referensi baru</a>
+			<div class="flex flex-wrap items-center gap-3">
+				<span class="text-sm font-semibold text-slate-500">{ fmtInt(len(rows)) } data</span>
 				<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/soal") } class="btn btn-secondary">Daftar soal</a>
+				<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/baru") } class="btn btn-primary">
+					@templ.Raw(iconSVG("plus", "size-[18px]"))
+					Tambah
+				</a>
 			</div>
 		</div>
 		if flash != "" {
-			<div class="alert alert-ok">{ flash }</div>
+			<div class="alert alert-ok mb-4">{ flash }</div>
 		}
 		if errMsg != "" {
-			<div class="alert alert-err">{ errMsg }</div>
+			<div class="alert alert-err mb-4">{ errMsg }</div>
 		}
-		<form method="post" action={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/hapus") }>
+		<form method="post" action={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/hapus") } class="card overflow-hidden">
 			@csrfField(csrf)
-			<div class="mb-2">
-				<button type="submit" class="btn btn-danger btn-sm">Hapus terpilih</button>
+			<div class="flex flex-wrap items-center justify-end gap-2 border-b border-slate-100 px-5 py-4">
+				<span class="text-sm font-semibold text-slate-500"><span data-selcount>0</span> dipilih</span>
+				<button type="submit" class="btn btn-danger-soft btn-sm" data-confirm="Hapus referensi terpilih? Tindakan ini tidak dapat dibatalkan.">Hapus terpilih</button>
 			</div>
-			<div class="card overflow-x-auto">
-				<table class="min-w-full divide-y divide-slate-200 text-sm">
-					<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+			<div class="overflow-x-auto">
+				<table class="min-w-full divide-y divide-slate-100 text-left">
+					<thead>
 						<tr>
-							<th class="w-8 px-3 py-2"></th>
-							<th class="px-3 py-2 w-20">Kode</th>
-							<th class="px-3 py-2 w-24">Jenis</th>
-							<th class="px-3 py-2">Nama</th>
-							<th class="px-3 py-2">Ringkasan</th>
-							<th class="px-3 py-2 w-20 text-right">Dipakai</th>
-							<th class="px-3 py-2 w-24 text-right">Aksi</th>
+							<th class="w-10"><input type="checkbox" class="chk" aria-label="Pilih semua" onclick="this.closest('table').querySelectorAll('tbody input[name=ids]').forEach(c=>c.checked=this.checked);this.closest('table').tBodies[0].dispatchEvent(new Event('change'))"/></th>
+							<th>Kode</th>
+							<th>Jenis</th>
+							<th>Nama</th>
+							<th>Ringkasan</th>
+							<th class="text-right">Dipakai</th>
+							<th class="text-right">Aksi</th>
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-slate-100">
+					<tbody class="divide-y divide-slate-100" onchange="var n=this.closest('.card').querySelector('[data-selcount]');if(n){n.textContent=this.querySelectorAll('input[name=ids]:checked').length}">
 						if len(rows) == 0 {
-							<tr><td colspan="7" class="px-3 py-6 text-center text-slate-500">Belum ada referensi pada bank ini.</td></tr>
+							<tr><td colspan="7" class="py-10 text-center text-slate-500">Belum ada referensi pada bank ini. Tambahkan lewat tombol Tambah.</td></tr>
 						}
 						for _, r := range rows {
-							<tr class="hover:bg-slate-50">
-								<td class="px-3 py-2">
-									<input type="checkbox" name="ids" value={ r.ID } class="chk"/>
-								</td>
-								<td class="px-3 py-2 font-mono text-slate-600">{ r.Code }</td>
-								<td class="px-3 py-2 text-slate-600">{ r.KindLabel }</td>
-								<td class="px-3 py-2 text-slate-800">{ r.Name }</td>
-								<td class="px-3 py-2 text-slate-600">{ r.Preview }</td>
-								<td class="px-3 py-2 text-right text-slate-600">{ fmtInt(r.UsedCount) }</td>
-								<td class="px-3 py-2 text-right">
-									<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/" + r.ID + "/edit") } class="text-brand-600 hover:underline">Ubah</a>
+							<tr>
+								<td><input type="checkbox" name="ids" value={ r.ID } class="chk" aria-label={ "Pilih " + r.Code }/></td>
+								<td class="whitespace-nowrap font-mono font-bold text-slate-900">{ r.Code }</td>
+								<td class="text-slate-600">{ r.KindLabel }</td>
+								<td class="text-slate-900">{ r.Name }</td>
+								<td class="text-slate-600">{ r.Preview }</td>
+								<td class="text-right font-mono text-slate-600">{ fmtInt(r.UsedCount) }</td>
+								<td class="whitespace-nowrap text-right">
+									<div class="row-acts">
+										<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/" + r.ID + "/edit") } class="row-act row-act-primary">
+											@templ.Raw(iconSVG("pen", ""))
+											Ubah
+										</a>
+									</div>
 								</td>
 							</tr>
 						}
@@ -113,9 +121,12 @@ templ supportFormBody(s *SupportFormView, kindOptions []SupportKindOption, errMs
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div>
 				<h1 class="page-title">{ supportFormTitle(s) }</h1>
-				<p class="text-sm text-slate-500">Bank soal: { s.BankName }</p>
+				<p class="mt-1 text-sm text-slate-600">Bank soal: { s.BankName }</p>
 			</div>
-			<a href={ templ.SafeURL("/adm/banksoal/" + s.BankID + "/referensi") } class="btn btn-secondary">Kembali</a>
+			<a href={ templ.SafeURL("/adm/banksoal/" + s.BankID + "/referensi") } class="btn btn-secondary">
+				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
+				Kembali
+			</a>
 		</div>
 		if errMsg != "" {
 			<div class="alert alert-err">{ errMsg }</div>
@@ -145,13 +156,16 @@ templ supportFormBody(s *SupportFormView, kindOptions []SupportKindOption, errMs
 				<input id="name" name="name" type="text" value={ s.Name } class="field w-full"/>
 			</div>
 			<div>
-				<span class="mb-1 block text-sm font-medium text-slate-700">Isi bacaan</span>
+				<span class="label">Isi bacaan</span>
 				@RichTextEditor("content", s.Content, "Tulis teks bacaan di sini", "/adm/media")
 			</div>
 			if s.MediaID != "" {
-				<div class="rounded border border-slate-200 bg-slate-50 p-3">
-					<p class="mb-2 text-xs text-slate-600">Pratinjau media</p>
-					<a href={ templ.SafeURL("/adm/media/" + s.MediaID + "/file") } target="_blank" class="text-sm text-brand-600 hover:underline">Buka berkas media</a>
+				<div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+					<p class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Media terpasang</p>
+					<a href={ templ.SafeURL("/adm/media/" + s.MediaID + "/file") } target="_blank" rel="noopener" class="link">
+						@templ.Raw(iconSVG("eye", "size-4"))
+						Buka berkas media
+					</a>
 				</div>
 			}
 			<div class="flex justify-between">

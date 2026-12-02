@@ -20,15 +20,18 @@ type GroupFormView struct {
 }
 
 templ GroupListPage(sess SessionView, groups []NavGroup, can CanFunc, nodes []GroupNode, parents []SelectOption, flash, errMsg, csrf string) {
-	@AdminLayout("Group", sess, groups, can, groupListBody(nodes, parents, flash, errMsg, csrf))
+	@AdminLayout("Group", sess, groups, can, groupListBody(nodes, parents, flash, errMsg, csrf, can))
 }
 
-templ groupListBody(nodes []GroupNode, parents []SelectOption, flash, errMsg, csrf string) {
+templ groupListBody(nodes []GroupNode, parents []SelectOption, flash, errMsg, csrf string, can CanFunc) {
 	<div class="space-y-5">
-		<div class="flex items-center justify-between">
+		<div class="flex flex-wrap items-center justify-between gap-3">
 			<h1 class="page-title">Group</h1>
-			<div class="flex items-center gap-2">
-				@ImportDialog(TableUpload{Label: "Import Excel", Title: "Import group", URL: "/adm/group/import", Template: "/adm/group/template", Accept: ".xlsx"}, csrf)
+			<div class="flex items-center gap-3">
+				if can("group.create") {
+					@ImportDialog(TableUpload{Label: "Import Excel", Title: "Import group", URL: "/adm/group/import", Template: "/adm/group/template", Accept: ".xlsx"}, csrf)
+					@CreateDialog("Tambah group", "/adm/group/baru", csrf, GroupFields(parents))
+				}
 			</div>
 		</div>
 		if flash != "" {
@@ -37,23 +40,6 @@ templ groupListBody(nodes []GroupNode, parents []SelectOption, flash, errMsg, cs
 		if errMsg != "" {
 			<div class="alert alert-err">{ errMsg }</div>
 		}
-		<form method="post" action="/adm/group/baru" class="card p-6 flex flex-wrap items-end gap-3">
-			@csrfField(csrf)
-			<div class="flex-1">
-				<label for="name" class="label">Nama group baru</label>
-				<input id="name" name="name" type="text" required class="field w-full"/>
-			</div>
-			<div class="w-56">
-				<label for="parent_id" class="label">Induk</label>
-				<select id="parent_id" name="parent_id" class="field w-full">
-					<option value="">- tanpa induk -</option>
-					for _, o := range parents {
-						<option value={ o.Value }>{ o.Label }</option>
-					}
-				</select>
-			</div>
-			<button type="submit" class="btn btn-primary">Tambah</button>
-		</form>
 		<div class="card overflow-x-auto">
 			<table class="min-w-full divide-y divide-slate-200 text-sm">
 				<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
@@ -76,14 +62,25 @@ templ groupListBody(nodes []GroupNode, parents []SelectOption, flash, errMsg, cs
 							</td>
 							<td class="px-4 py-2 text-slate-600">{ n.ParentName }</td>
 							<td class="px-4 py-2 text-center text-slate-600">{ fmtInt(int(n.MemberCount)) }</td>
-							<td class="px-4 py-2 text-right">
-								<a href={ templ.SafeURL("/adm/group/" + n.ID + "/anggota") } class="mr-3 text-brand-600 hover:underline">Anggota</a>
-								<a href={ templ.SafeURL("/adm/group/" + n.ID + "/edit") } class="mr-3 text-brand-600 hover:underline">Edit</a>
-								<form method="post" action="/adm/group/hapus" class="inline">
-									@csrfField(csrf)
-									<input type="hidden" name="ids" value={ n.ID }/>
-									<button type="submit" class="text-rose-600 hover:underline">Hapus</button>
-								</form>
+							<td class="whitespace-nowrap text-right">
+								<div class="row-acts">
+									<a href={ templ.SafeURL("/adm/group/" + n.ID + "/anggota") } class="row-act row-act-primary">
+										@templ.Raw(iconSVG("users", ""))
+										Anggota
+									</a>
+									<a href={ templ.SafeURL("/adm/group/" + n.ID + "/edit") } class="row-act">
+										@templ.Raw(iconSVG("pen", ""))
+										Edit
+									</a>
+									<form method="post" action="/adm/group/hapus" class="contents" data-confirm={ "Hapus group " + n.Name + "? Tindakan ini tidak dapat dibatalkan." }>
+										@csrfField(csrf)
+										<input type="hidden" name="ids" value={ n.ID }/>
+										<button type="submit" class="row-act row-act-danger">
+											@templ.Raw(iconSVG("trash", ""))
+											Hapus
+										</button>
+									</form>
+								</div>
 							</td>
 						</tr>
 					}
@@ -142,7 +139,10 @@ templ groupMemberBody(groupName, groupID string, members []GroupMemberView, cand
 	<div class="space-y-5">
 		<div class="flex items-center justify-between">
 			<h1 class="page-title">Anggota: { groupName }</h1>
-			<a href="/adm/group" class="btn btn-secondary">Kembali</a>
+			<a href="/adm/group" class="btn btn-secondary">
+				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
+				Kembali
+			</a>
 		</div>
 		if flash != "" {
 			<div class="alert alert-ok">{ flash }</div>
@@ -182,11 +182,14 @@ templ groupMemberBody(groupName, groupID string, members []GroupMemberView, cand
 							<td class="px-4 py-2 font-mono text-slate-700">{ m.ExamNo }</td>
 							<td class="px-4 py-2 text-slate-800">{ m.Name }</td>
 							<td class="px-4 py-2 text-slate-600">{ m.MajorName }</td>
-							<td class="px-4 py-2 text-right">
-								<form method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota/hapus") } class="inline">
+							<td class="whitespace-nowrap text-right">
+								<form method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota/hapus") } class="row-acts" data-confirm={ "Keluarkan " + m.Name + " dari group ini?" }>
 									@csrfField(csrf)
 									<input type="hidden" name="ids" value={ m.ID }/>
-									<button type="submit" class="text-rose-600 hover:underline">Keluarkan</button>
+									<button type="submit" class="row-act row-act-danger">
+										@templ.Raw(iconSVG("logout", ""))
+										Keluarkan
+									</button>
 								</form>
 							</td>
 						</tr>

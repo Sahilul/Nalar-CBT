@@ -20,83 +20,70 @@ type RoleOption struct {
 
 // UserListPage menampilkan daftar pengguna.
 templ UserListPage(sess SessionView, groups []NavGroup, can CanFunc, rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string) {
-	@AdminLayout("Pengguna", sess, groups, can, userListBody(rows, roles, q, roleFilter, page, total, perPage, flash, csrf))
+	@AdminLayout("Pengguna", sess, groups, can, userListBody(rows, roles, q, roleFilter, page, total, perPage, flash, csrf, can))
 }
 
-templ userListBody(rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string) {
-	<div class="card p-6">
-		<div class="mb-4 flex items-center justify-between">
-			<h1 class="page-title">Pengguna</h1>
-			<div class="flex gap-2">
-				<a href="/adm/pengguna/baru" class="btn btn-primary btn-sm">Tambah</a>
-				<a href="/adm/pengguna/import" class="btn btn-secondary btn-sm">Import Excel</a>
-			</div>
-		</div>
-		if flash != "" {
-			<div class="alert alert-ok mb-4">{ flash }</div>
+templ userListBody(rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string, can CanFunc) {
+	@DataTable(userTableConfig(rows, roles, q, roleFilter, page, total, perPage, flash, csrf), can)
+}
+
+// userTableConfig memetakan daftar pengguna ke DataTable supaya toolbar,
+// aksi baris, aksi massal, dan paginasi sama dengan halaman daftar lain.
+func userTableConfig(rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string) TableConfig {
+	out := make([]TableRow, 0, len(rows))
+	for _, r := range rows {
+		status := "Nonaktif"
+		if r.IsActive {
+			status = "Aktif"
 		}
-		<form method="get" action="/adm/pengguna" data-autosearch class="mb-4 flex flex-wrap items-end gap-2">
-			<div>
-				<label class="block text-xs text-slate-500" for="q">Cari</label>
-				<input id="q" name="q" value={ q } class="field field-sm" placeholder="username / nama" autocomplete="off"/>
-			</div>
-			<div>
-				<label class="block text-xs text-slate-500" for="role">Role</label>
-				<select id="role" name="role" class="field field-sm">
-					<option value="" selected?={ roleFilter == "" }>Semua</option>
-					for _, r := range roles {
-						<option value={ r.Code } selected?={ roleFilter == r.Code }>{ r.Name }</option>
-					}
-				</select>
-			</div>
-		</form>
-		<form method="post" action="/adm/pengguna/hapus">
-			@csrfField(csrf)
-			<table class="w-full text-left text-sm">
-				<thead class="border-b border-slate-200 text-xs uppercase text-slate-500">
-					<tr>
-						<th class="w-8 py-2"></th>
-						<th class="py-2">Username</th>
-						<th class="py-2">Nama</th>
-						<th class="py-2">Email</th>
-						<th class="py-2">Role</th>
-						<th class="py-2">Status</th>
-						<th class="py-2">Login terakhir</th>
-						<th class="py-2"></th>
-					</tr>
-				</thead>
-				<tbody>
-					for _, r := range rows {
-						<tr class="border-b border-slate-100">
-							<td class="py-2"><input type="checkbox" name="ids" value={ r.ID }/></td>
-							<td class="py-2 font-medium text-slate-800">{ r.Username }</td>
-							<td class="py-2">{ r.Name }</td>
-							<td class="py-2 text-slate-600">{ r.Email }</td>
-							<td class="py-2">{ r.RoleName }</td>
-							<td class="py-2">
-								if r.IsActive {
-									<span class="rounded bg-green-100 px-2 py-0.5 text-xs text-green-700">Aktif</span>
-								} else {
-									<span class="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">Nonaktif</span>
-								}
-							</td>
-							<td class="py-2 text-slate-500">{ r.LastLoginAt }</td>
-							<td class="py-2 text-right">
-								<a href={ templ.SafeURL("/adm/pengguna/" + r.ID + "/edit") } class="text-brand-600 hover:underline">Edit</a>
-							</td>
-						</tr>
-					}
-					if len(rows) == 0 {
-						<tr><td colspan="8" class="py-6 text-center text-slate-400">Tidak ada data.</td></tr>
-					}
-				</tbody>
-			</table>
-			<div class="mt-4 flex items-center justify-between">
-				<button type="submit" class="rounded-lg border border-red-300 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50">Hapus terpilih</button>
-				@pager(page, total, perPage, "/adm/pengguna")
-			</div>
-		</form>
-	</div>
+		out = append(out, TableRow{
+			ID: r.ID,
+			Cells: map[string]string{
+				"username": r.Username,
+				"name":     r.Name,
+				"email":    r.Email,
+				"role":     r.RoleName,
+				"status":   status,
+				"login":    r.LastLoginAt,
+			},
+			Badge: map[string]string{"status": status},
+		})
+	}
+	roleOpts := make([]SelectOption, 0, len(roles))
+	for _, r := range roles {
+		roleOpts = append(roleOpts, SelectOption{Value: r.Code, Label: r.Name})
+	}
+	return TableConfig{
+		Title:    "Pengguna",
+		BasePath: "/adm/pengguna",
+		Columns: []TableColumn{
+			{Key: "username", Label: "Username", Mono: true, Nowrap: true},
+			{Key: "name", Label: "Nama"},
+			{Key: "email", Label: "Email"},
+			{Key: "role", Label: "Role"},
+			{Key: "status", Label: "Status"},
+			{Key: "login", Label: "Login terakhir", Nowrap: true},
+		},
+		Rows:              out,
+		Selectable:        true,
+		Actions:           []TableAction{{Label: "Edit", Href: "/adm/pengguna/{id}/edit", Perm: "user.update"}},
+		BulkActions:       []TableAction{{Label: "Hapus terpilih", Method: "post", Perm: "user.delete", Danger: true}},
+		Query:             q,
+		Page:              page,
+		PerPage:           perPage,
+		PerPageChoice:     true,
+		Total:             total,
+		Flash:             flash,
+		CSRF:              csrf,
+		EmptyText:         "Belum ada pengguna yang cocok. Ubah pencarian atau tambah pengguna baru.",
+		SearchPlaceholder: "Cari username / nama",
+		CreateURL:         "/adm/pengguna/baru",
+		CreatePerm:        "user.create",
+		CreateForm:        UserFields(roles),
+		CreateTitle:       "Tambah pengguna",
+		Links:             []TableAction{{Label: "Import Excel", Href: "/adm/pengguna/import", Perm: "user.create"}},
+		Filters:           []TableFilter{{Name: "role", Label: "role", Value: roleFilter, Options: roleOpts}},
+	}
 }
 
 // UserFormPage adalah form tambah/edit pengguna.
@@ -105,7 +92,7 @@ templ UserFormPage(sess SessionView, groups []NavGroup, can CanFunc, isEdit bool
 }
 
 templ userFormBody(isEdit bool, id, username, email, name, roleCode string, isActive bool, roles []RoleOption, errMsg, csrf string) {
-	<div class="card p-6 max-w-xl">
+	<div class="mx-auto max-w-2xl">
 		<h1 class="page-title mb-4">
 			if isEdit {
 				Edit Pengguna
@@ -116,44 +103,44 @@ templ userFormBody(isEdit bool, id, username, email, name, roleCode string, isAc
 		if errMsg != "" {
 			<div class="alert alert-err mb-4">{ errMsg }</div>
 		}
-		<form method="post" action={ templ.SafeURL(userFormAction(isEdit, id)) } class="space-y-3">
+		<form method="post" action={ templ.SafeURL(userFormAction(isEdit, id)) } class="card space-y-4 p-6">
 			@csrfField(csrf)
-			<div>
-				<label class="block text-sm text-slate-600" for="username">Username</label>
-				<input id="username" name="username" value={ username } required class="field field-sm w-full"/>
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<div>
+					<label class="label" for="username">Username</label>
+					<input id="username" name="username" value={ username } required autocomplete="off" class="field w-full"/>
+				</div>
+				<div>
+					<label class="label" for="name">Nama</label>
+					<input id="name" name="name" value={ name } required class="field w-full"/>
+				</div>
+				<div>
+					<label class="label" for="email">Email</label>
+					<input id="email" name="email" type="email" value={ email } class="field w-full"/>
+				</div>
+				<div>
+					<label class="label" for="role">Role</label>
+					<select id="role" name="role" class="field w-full">
+						for _, r := range roles {
+							<option value={ r.Code } selected?={ roleCode == r.Code }>{ r.Name }</option>
+						}
+					</select>
+				</div>
 			</div>
 			<div>
-				<label class="block text-sm text-slate-600" for="name">Nama</label>
-				<input id="name" name="name" value={ name } required class="field field-sm w-full"/>
+				<label class="label" for="password">Password</label>
+				<input id="password" name="password" type="password" autocomplete="new-password" class="field w-full"/>
+				if isEdit {
+					<p class="mt-1.5 text-xs text-slate-500">Kosongkan bila password tidak diubah.</p>
+				}
 			</div>
-			<div>
-				<label class="block text-sm text-slate-600" for="email">Email</label>
-				<input id="email" name="email" type="email" value={ email } class="field field-sm w-full"/>
-			</div>
-			<div>
-				<label class="block text-sm text-slate-600" for="role">Role</label>
-				<select id="role" name="role" class="field field-sm w-full">
-					for _, r := range roles {
-						<option value={ r.Code } selected?={ roleCode == r.Code }>{ r.Name }</option>
-					}
-				</select>
-			</div>
-			<div>
-				<label class="block text-sm text-slate-600" for="password">
-					Password
-					if isEdit {
-						<span class="text-xs text-slate-400">(kosongkan bila tidak diubah)</span>
-					}
-				</label>
-				<input id="password" name="password" type="password" class="field field-sm w-full"/>
-			</div>
-			<label class="flex items-center gap-2 text-sm text-slate-600">
-				<input type="checkbox" name="is_active" value="1" checked?={ isActive }/>
+			<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+				<input type="checkbox" name="is_active" value="1" checked?={ isActive } class="chk"/>
 				Aktif
 			</label>
-			<div class="flex gap-2 pt-2">
-				<button type="submit" class="btn btn-primary btn-sm">Simpan</button>
-				<a href="/adm/pengguna" class="btn btn-secondary btn-sm">Batal</a>
+			<div class="flex justify-between">
+				<a href="/adm/pengguna" class="btn btn-secondary">Batal</a>
+				<button type="submit" class="btn btn-primary">Simpan</button>
 			</div>
 		</form>
 	</div>
@@ -178,25 +165,41 @@ type ImportError struct {
 }
 
 templ userImportBody(errMsg string, report []ImportError, csrf string) {
-	<div class="card p-6 max-w-2xl">
-		<h1 class="page-title mb-2">Import Pengguna</h1>
-		<p class="mb-4 text-sm text-slate-600">Format kolom: <code class="rounded bg-slate-100 px-1">username, nama, email, role, password</code>. Baris pertama adalah header.</p>
+	<div class="mx-auto max-w-2xl">
+		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+			<h1 class="page-title">Import Pengguna</h1>
+			<a href="/adm/pengguna" class="btn btn-secondary">
+				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
+				Kembali
+			</a>
+		</div>
 		if errMsg != "" {
 			<div class="alert alert-err mb-4">{ errMsg }</div>
 		}
-		<form method="post" action="/adm/pengguna/import" enctype="multipart/form-data" class="space-y-3">
+		<form method="post" action="/adm/pengguna/import" enctype="multipart/form-data" class="card space-y-4 p-6">
 			@csrfField(csrf)
-			<input type="file" name="file" accept=".xlsx" required class="block w-full text-sm text-slate-600"/>
-			<button type="submit" class="btn btn-primary btn-sm">Upload</button>
+			<p class="text-sm text-slate-600">Format kolom: <code class="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-700">username, nama, email, role, password</code>. Baris pertama adalah header.</p>
+			<div>
+				<label class="label" for="user-import-file">Berkas Excel (.xlsx)</label>
+				<input id="user-import-file" type="file" name="file" accept=".xlsx" required class="field w-full"/>
+			</div>
+			<div class="flex justify-end">
+				<button type="submit" class="btn btn-primary">
+					@templ.Raw(iconSVG("upload", "size-[18px]"))
+					Upload
+				</button>
+			</div>
 		</form>
 		if len(report) > 0 {
-			<div class="mt-6">
-				<h2 class="mb-2 text-sm font-semibold text-slate-700">Baris gagal</h2>
-				<ul class="space-y-1 text-sm text-red-600">
-					for _, e := range report {
-						<li>Baris { fmtInt(e.Row) }: { e.Message }</li>
-					}
-				</ul>
+			<div class="card mt-4 p-6">
+				<h2 class="text-lg font-extrabold text-slate-900">Baris gagal</h2>
+				<div class="alert alert-err mt-3 block!">
+					<ul class="space-y-1">
+						for _, e := range report {
+							<li>Baris { fmtInt(e.Row) }: { e.Message }</li>
+						}
+					</ul>
+				</div>
 			</div>
 		}
 	</div>

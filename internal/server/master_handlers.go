@@ -16,6 +16,7 @@ import (
 
 func (a *App) registerMasterRoutes(admin fiber.Router) {
 	admin.Get("/agama", authmw.RequirePerm("agama.view"), a.handleReligionList)
+	admin.Post("/agama/baru", authmw.RequirePerm("agama.view"), authmw.RequirePerm("agama.create"), a.handleReligionCreate)
 
 	g := admin.Group("/jurusan", authmw.RequirePerm("jurusan.view"))
 	g.Get("/", a.handleMajorList)
@@ -39,13 +40,13 @@ func (a *App) masterCtx(c *fiber.Ctx, active string) (web.SessionView, []web.Nav
 	if !ok {
 		return web.SessionView{}, nil, nil, "", false
 	}
-	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName}
+	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName, CSRF: sess.CSRFToken}
 	can := func(p string) bool { return authmw.Can(c, p) }
 	return view, web.MenuGroups(active), can, sess.CSRFToken, true
 }
 
 func (a *App) handleReligionList(c *fiber.Ctx) error {
-	view, groups, can, _, ok := a.masterCtx(c, "agama")
+	view, groups, can, csrf, ok := a.masterCtx(c, "agama")
 	if !ok {
 		return fiber.ErrUnauthorized
 	}
@@ -61,8 +62,12 @@ func (a *App) handleReligionList(c *fiber.Ctx) error {
 		})
 	}
 	cfg := web.TableConfig{
-		Title:    "Agama",
-		BasePath: "/adm/agama",
+		Title:       "Agama",
+		BasePath:    "/adm/agama",
+		CreateURL:   "/adm/agama/baru",
+		CreatePerm:  "agama.create",
+		CreateForm:  web.ReligionFields(),
+		CreateTitle: "Tambah agama",
 		Columns: []web.TableColumn{
 			{Key: "code", Label: "Kode", Mono: true},
 			{Key: "name", Label: "Nama"},
@@ -71,10 +76,25 @@ func (a *App) handleReligionList(c *fiber.Ctx) error {
 		Total:     int64(len(out)),
 		Page:      1,
 		PerPage:   len(out),
+		Flash:     c.Query("ok"),
+		Error:     c.Query("err"),
+		CSRF:      csrf,
 		EmptyText: "Belum ada agama.",
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.MasterPage("Agama", view, groups, can, cfg))
+}
+
+func (a *App) handleReligionCreate(c *fiber.Ctx) error {
+	code, name := c.FormValue("code"), c.FormValue("name")
+	if _, err := a.master.CreateReligion(c.UserContext(), code, name); err != nil {
+		if fromModal(c) {
+			return modalFail(c, masterErrMsg(err))
+		}
+		return c.Redirect("/adm/agama?err="+url.QueryEscape(masterErrMsg(err)), fiber.StatusSeeOther)
+	}
+	a.audit(c, "religion.create", "", map[string]any{"code": code})
+	return createDone(c, "/adm/agama?ok="+url.QueryEscape("Agama ditambahkan"))
 }
 
 func (a *App) handleMajorList(c *fiber.Ctx) error {
@@ -84,7 +104,7 @@ func (a *App) handleMajorList(c *fiber.Ctx) error {
 	}
 	q := c.Query("q")
 	page, _ := strconv.Atoi(c.Query("page", "1"))
-	const perPage = 25
+	perPage := web.ParsePerPage(c.Query("per"), 25)
 
 	rows, total, err := a.master.Majors(c.UserContext(), q, page, perPage)
 	if err != nil {
@@ -100,8 +120,10 @@ func (a *App) handleMajorList(c *fiber.Ctx) error {
 	cfg := web.TableConfig{
 		Title:      "Jurusan",
 		BasePath:   "/adm/jurusan",
-		CreateURL:  "/adm/jurusan/baru",
-		CreatePerm: "jurusan.create",
+		CreateURL:   "/adm/jurusan/baru",
+		CreatePerm:  "jurusan.create",
+		CreateForm:  web.MajorFields(),
+		CreateTitle: "Tambah jurusan",
 		Columns: []web.TableColumn{
 			{Key: "code", Label: "Kode", Mono: true},
 			{Key: "name", Label: "Nama"},
@@ -117,6 +139,7 @@ func (a *App) handleMajorList(c *fiber.Ctx) error {
 		Query:             q,
 		Page:              page,
 		PerPage:           perPage,
+		PerPageChoice:     true,
 		Total:             total,
 		Flash:             c.Query("ok"),
 		Error:             c.Query("err"),
@@ -134,10 +157,13 @@ func (a *App) handleMajorNew(c *fiber.Ctx) error {
 func (a *App) handleMajorCreate(c *fiber.Ctx) error {
 	code, name := c.FormValue("code"), c.FormValue("name")
 	if _, err := a.master.CreateMajor(c.UserContext(), code, name); err != nil {
+		if fromModal(c) {
+			return modalFail(c, masterErrMsg(err))
+		}
 		return a.renderMajorForm(c, &service.Major{Code: code, Name: name}, masterErrMsg(err))
 	}
 	a.audit(c, "major.create", "", map[string]any{"code": code})
-	return c.Redirect("/adm/jurusan?ok="+url.QueryEscape("Jurusan ditambahkan"), fiber.StatusSeeOther)
+	return createDone(c, "/adm/jurusan?ok="+url.QueryEscape("Jurusan ditambahkan"))
 }
 
 func (a *App) handleMajorEdit(c *fiber.Ctx) error {
@@ -197,7 +223,7 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 	}
 	q := c.Query("q")
 	page, _ := strconv.Atoi(c.Query("page", "1"))
-	const perPage = 25
+	perPage := web.ParsePerPage(c.Query("per"), 25)
 
 	rows, total, err := a.master.Subjects(c.UserContext(), q, page, perPage)
 	if err != nil {
@@ -233,8 +259,9 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 	cfg := web.TableConfig{
 		Title:      "Mapel",
 		BasePath:   "/adm/matpel",
-		CreateURL:  "/adm/matpel/baru",
-		CreatePerm: "matpel.create",
+		CreateURL:   "/adm/matpel/baru",
+		CreatePerm:  "matpel.create",
+		CreateTitle: "Tambah mata pelajaran",
 		Columns: []web.TableColumn{
 			{Key: "code", Label: "Kode", Mono: true},
 			{Key: "name", Label: "Nama"},
@@ -253,6 +280,7 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 		Query:             q,
 		Page:              page,
 		PerPage:           perPage,
+		PerPageChoice:     true,
 		Total:             total,
 		Flash:             c.Query("ok"),
 		Error:             c.Query("err"),
@@ -261,6 +289,13 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 		Uploads: []web.TableUpload{
 			{Label: "Import Excel", Title: "Import mata pelajaran", URL: "/adm/matpel/import", Template: "/adm/matpel/template", Perm: "matpel.create", Accept: ".xlsx"},
 		},
+	}
+	if can("matpel.create") {
+		relOpts, majOpts, guruOpts, err := a.subjectOptions(c, nil)
+		if err != nil {
+			return err
+		}
+		cfg.CreateForm = web.SubjectFields(relOpts, majOpts, guruOpts)
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.MasterPage("Mapel", view, groups, can, cfg))
@@ -273,10 +308,13 @@ func (a *App) handleSubjectNew(c *fiber.Ctx) error {
 func (a *App) handleSubjectCreate(c *fiber.Ctx) error {
 	in := subjectInputFrom(c)
 	if _, err := a.master.CreateSubject(c.UserContext(), in); err != nil {
+		if fromModal(c) {
+			return modalFail(c, masterErrMsg(err))
+		}
 		return a.renderSubjectForm(c, subjectViewFrom(in), masterErrMsg(err))
 	}
 	a.audit(c, "subject.create", "", map[string]any{"code": in.Code})
-	return c.Redirect("/adm/matpel?ok="+url.QueryEscape("Mapel ditambahkan"), fiber.StatusSeeOther)
+	return createDone(c, "/adm/matpel?ok="+url.QueryEscape("Mapel ditambahkan"))
 }
 
 func (a *App) handleSubjectEdit(c *fiber.Ctx) error {
@@ -331,20 +369,30 @@ func (a *App) renderSubjectForm(c *fiber.Ctx, fv *web.SubjectFormView, errMsg st
 	if !ok {
 		return fiber.ErrUnauthorized
 	}
-	religions, err := a.master.Religions(c.UserContext())
+	relOpts, majOpts, guruOpts, err := a.subjectOptions(c, fv)
 	if err != nil {
 		return err
+	}
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.SubjectFormPage(view, groups, can, fv, relOpts, majOpts, guruOpts, errMsg, csrf))
+}
+
+// subjectOptions menyusun pilihan checkbox agama, jurusan, dan korektor.
+func (a *App) subjectOptions(c *fiber.Ctx, fv *web.SubjectFormView) (relOpts, majOpts, guruOpts []web.CheckOption, err error) {
+	religions, err := a.master.Religions(c.UserContext())
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	majors, _, err := a.master.Majors(c.UserContext(), "", 1, 200)
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
 	gurus, err := a.master.Gurus(c.UserContext())
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
 
-	relOpts := make([]web.CheckOption, 0, len(religions))
+	relOpts = make([]web.CheckOption, 0, len(religions))
 	for _, r := range religions {
 		relOpts = append(relOpts, web.CheckOption{
 			Value:   strconv.Itoa(int(r.ID)),
@@ -352,7 +400,7 @@ func (a *App) renderSubjectForm(c *fiber.Ctx, fv *web.SubjectFormView, errMsg st
 			Checked: fv != nil && containsInt16(fv.ReligionIDs, r.ID),
 		})
 	}
-	majOpts := make([]web.CheckOption, 0, len(majors))
+	majOpts = make([]web.CheckOption, 0, len(majors))
 	for _, m := range majors {
 		majOpts = append(majOpts, web.CheckOption{
 			Value:   m.ID.String(),
@@ -360,7 +408,7 @@ func (a *App) renderSubjectForm(c *fiber.Ctx, fv *web.SubjectFormView, errMsg st
 			Checked: fv != nil && containsString(fv.MajorIDs, m.ID.String()),
 		})
 	}
-	guruOpts := make([]web.CheckOption, 0, len(gurus))
+	guruOpts = make([]web.CheckOption, 0, len(gurus))
 	for _, g := range gurus {
 		guruOpts = append(guruOpts, web.CheckOption{
 			Value:   g.ID.String(),
@@ -368,9 +416,7 @@ func (a *App) renderSubjectForm(c *fiber.Ctx, fv *web.SubjectFormView, errMsg st
 			Checked: fv != nil && containsString(fv.CorrectorIDs, g.ID.String()),
 		})
 	}
-
-	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.SubjectFormPage(view, groups, can, fv, relOpts, majOpts, guruOpts, errMsg, csrf))
+	return relOpts, majOpts, guruOpts, nil
 }
 
 func subjectInputFrom(c *fiber.Ctx) service.SubjectInput {

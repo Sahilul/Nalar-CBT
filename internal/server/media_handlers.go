@@ -49,7 +49,7 @@ func (a *App) handleMediaList(c *fiber.Ctx) error {
 		FolderID: c.Query("folder"),
 		Q:        c.Query("q"),
 		Page:     page,
-		PerPage:  50,
+		PerPage:  web.ParsePerPage(c.Query("per"), 50),
 	}
 	if trashed {
 		t := true

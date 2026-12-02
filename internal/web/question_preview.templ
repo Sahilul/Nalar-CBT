@@ -62,19 +62,25 @@ templ questionPreviewBody(bankID, bankName string, v QuestionPreviewView, csrf s
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div>
 				<h1 class="page-title">Pratinjau soal</h1>
-				<p class="text-sm text-slate-500">Bank soal: { bankName }</p>
+				<p class="mt-1 text-sm text-slate-600">Bank soal: { bankName }</p>
 			</div>
-			<div class="flex gap-2">
-				<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/soal/" + v.ID + "/edit") } class="btn btn-primary">Ubah</a>
-				<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/soal") } class="btn btn-secondary">Kembali</a>
+			<div class="flex flex-wrap gap-2">
+				<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/soal") } class="btn btn-secondary">
+					@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
+					Kembali
+				</a>
+				<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/soal/" + v.ID + "/edit") } class="btn btn-primary">
+					@templ.Raw(iconSVG("pen", "size-[18px]"))
+					Ubah
+				</a>
 			</div>
 		</div>
 		<div class="card p-6 space-y-4">
 			<div class="flex items-center gap-2 text-xs text-slate-500">
-				<span class="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{ v.TypeName }</span>
+				<span class="badge">{ v.TypeName }</span>
 				<span>Nomor { fmtInt(v.Number) }</span>
 				if v.Manual {
-					<span class="rounded bg-amber-100 px-2 py-0.5 font-medium text-amber-800">Dinilai manual</span>
+					<span class="badge badge-warn">Dinilai manual</span>
 				}
 			</div>
 			@QuestionPreviewContent(v)
@@ -92,10 +98,10 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 			</div>
 		}
 		if v.MediaID != "" {
-			<img src={ templ.SafeURL("/adm/media/" + v.MediaID + "/file") } alt="Media soal" class="max-h-64 rounded border border-slate-200"/>
+			<img src={ templ.SafeURL("/adm/media/" + v.MediaID + "/file") } alt="Media soal" class="max-h-64 rounded-xl border border-slate-200"/>
 		}
 		if v.ImageID != "" {
-			<img src={ templ.SafeURL("/adm/media/" + v.ImageID + "/file") } alt="Gambar soal" class="max-h-64 rounded border border-slate-200"/>
+			<img src={ templ.SafeURL("/adm/media/" + v.ImageID + "/file") } alt="Gambar soal" class="max-h-64 rounded-xl border border-slate-200"/>
 		}
 		if v.AudioID != "" {
 			<audio controls src={ templ.SafeURL("/adm/media/" + v.AudioID + "/file") } class="w-full"></audio>
@@ -104,22 +110,23 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 			}
 		}
 		if v.ClozeText != "" {
-			<div class="rounded bg-slate-50 p-3 text-sm text-slate-700">{ v.ClozeText }</div>
+			<div class="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">{ v.ClozeText }</div>
 		}
 		if len(v.Options) > 0 {
 			<ol class="space-y-2">
 				for _, o := range v.Options {
-					<li class="flex items-start gap-2 rounded border border-slate-200 px-3 py-2 text-sm">
+					<li class="flex items-start gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
 						<span class="font-medium text-slate-600">{ o.Key }.</span>
 						<span class="rte-view flex-1 text-slate-800">@templ.Raw(o.Text)</span>
 						if o.Correct {
-							<span class="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Kunci</span>
+							<span class="badge badge-ok">Kunci</span>
 						}
 					</li>
 				}
 			</ol>
 		}
 		if len(v.Pairs) > 0 {
+			<div class="overflow-x-auto rounded-xl border border-slate-200">
 			<table class="min-w-full divide-y divide-slate-200 text-sm">
 				<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
 					<tr>
@@ -136,6 +143,7 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 					}
 				</tbody>
 			</table>
+			</div>
 		}
 		if len(v.Distractors) > 0 {
 			<div class="text-sm text-slate-700">
@@ -156,6 +164,7 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 			</ol>
 		}
 		if len(v.Statements) > 0 {
+			<div class="overflow-x-auto rounded-xl border border-slate-200">
 			<table class="min-w-full divide-y divide-slate-200 text-sm">
 				<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
 					<tr>
@@ -172,6 +181,7 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 					}
 				</tbody>
 			</table>
+			</div>
 		}
 		if len(v.Columns) > 0 {
 			<div class="overflow-x-auto">
@@ -198,7 +208,7 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 			</div>
 		}
 		if len(v.Categories) > 0 {
-			<div class="grid gap-3 text-sm text-slate-700 sm:grid-cols-2">
+			<div class="grid grid-cols-1 gap-3 text-sm text-slate-700 sm:grid-cols-2">
 				for _, c := range v.Categories {
 					<div class="rounded-lg border border-slate-200 p-3">
 						<div class="rte-view mb-2 font-medium text-slate-900">@templ.Raw(c.Name)</div>

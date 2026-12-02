@@ -101,6 +101,9 @@ func CSRF() fiber.Handler {
 			return c.Next()
 		}
 
+		if !sameOriginRequest(c) {
+			return fiber.NewError(fiber.StatusForbidden, "permintaan lintas situs ditolak")
+		}
 		sess, ok := SessionFrom(c)
 		if !ok {
 			return fiber.NewError(fiber.StatusForbidden, "sesi tidak ditemukan")
@@ -115,6 +118,26 @@ func CSRF() fiber.Handler {
 		}
 		return c.Next()
 	}
+}
+
+// sameOriginRequest menolak permintaan yang jelas berasal dari situs lain
+// berdasarkan Sec-Fetch-Site atau Origin. Klien tanpa kedua header (curl,
+// browser lama) tetap diperiksa lewat token CSRF.
+func sameOriginRequest(c *fiber.Ctx) bool {
+	switch c.Get("Sec-Fetch-Site") {
+	case "cross-site", "same-site":
+		return false
+	}
+	origin := c.Get(fiber.HeaderOrigin)
+	if origin == "" || origin == "null" {
+		return origin == ""
+	}
+	// Bandingkan host saja: di balik proxy TLS skema internal bisa http.
+	host := origin
+	if i := strings.Index(host, "://"); i >= 0 {
+		host = host[i+3:]
+	}
+	return strings.EqualFold(host, c.Hostname())
 }
 
 func redirectLogin(c *fiber.Ctx) error {

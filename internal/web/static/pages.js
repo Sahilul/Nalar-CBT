@@ -28,6 +28,25 @@
   function fmtScore(v) { return v == null ? "-" : (Math.round(v * 100) / 100).toString(); }
   function fmtNum(v, n) { return v == null || isNaN(v) ? "-" : Number(v).toFixed(n == null ? 2 : n); }
 
+  // Aksi per baris tabel: pola row-act yang sama dengan DataTable (lihat Acuan UI).
+  // Path ikon disalin dari icons.go agar bentuknya sama dengan ikon di template.
+  var ICON = {
+    trash: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>',
+    filecheck: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5"/><path d="M9 14l2 2 4-4"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    check: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12l3 3 5-6"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4"/><path d="M6 12h10"/>'
+  };
+  // rowAct(label, act, variant, icon, attrs): variant "" | "primary" | "danger".
+  function rowAct(label, act, variant, icon, attrs) {
+    var svg = icon && ICON[icon] ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[icon] + "</svg>" : "";
+    return '<button type="button" class="row-act' + (variant ? " row-act-" + variant : "") + '" data-act="' + act + '"' + (attrs || "") + ">" + svg + esc(label) + "</button>";
+  }
+  function rowActs(html) { return html ? '<div class="row-acts">' + html + "</div>" : ""; }
+
   var STATUS = {
     not_started: ["Belum mulai", "badge-off"],
     in_progress: ["Mengerjakan", "badge-info"],
@@ -213,12 +232,12 @@
         var running = r.status === "in_progress" || r.status === "paused" || r.status === "transition" || r.status === "blocked";
         var btns = "";
         if (act) {
-          if (r.blocked || r.status === "blocked") btns += '<button class="btn btn-success btn-sm" data-act="unblock">Buka blokir</button> ';
-          if (running) btns += '<button class="btn btn-secondary btn-sm" data-act="extend">+ Waktu</button> ';
+          if (r.blocked || r.status === "blocked") btns += rowAct("Buka blokir", "unblock", "primary", "lock");
+          if (running) btns += rowAct("Tambah waktu", "extend", "", "clock");
         }
-        if (fin && running) btns += '<button class="btn btn-secondary btn-sm" data-act="finish">Selesaikan</button> ';
+        if (fin && running) btns += rowAct("Selesaikan", "finish", "", "filecheck");
         if (act) {
-          btns += '<button class="btn btn-danger-soft btn-sm" data-act="reset">Reset</button>';
+          btns += rowAct("Reset", "reset", "danger", "x");
         }
         return '<tr data-attempt="' + esc(r.attempt_id) + '" data-student="' + esc(r.student_id) + '">' +
           '<td class="font-mono">' + esc(r.exam_no) + "</td>" +
@@ -229,7 +248,7 @@
           (r.status === "paused" ? '<td class="font-mono text-amber-600">Dijeda</td>' :
           '<td class="font-mono" data-deadline="' + (running ? esc(r.deadline_at || "") : "") + '">' + (running ? remaining(r.deadline_at) : "-") + "</td>") +
           "<td>" + fmtScore(r.score) + "</td>" +
-          '<td class="whitespace-nowrap text-right">' + btns + "</td></tr>";
+          '<td class="whitespace-nowrap text-right">' + rowActs(btns) + "</td></tr>";
       }).join("");
     }
 
@@ -408,12 +427,12 @@
         var head = '<tr data-attempt="' + esc(r.attempt_id || "") + '" data-student="' + esc(r.student_id) + '"><td class="font-mono">' + esc(r.exam_no) +
           '</td><td class="font-semibold">' + esc(r.name) + "</td><td>" + statusBadge(r.status, r.blocked) + "</td>";
         if (isLogin) {
-          return head + '<td class="text-right"><button class="btn btn-secondary btn-sm" data-act="reset-login">Reset login</button></td></tr>';
+          return head + '<td class="whitespace-nowrap text-right">' + rowActs(rowAct("Reset login", "reset-login", "", "logout")) + "</td></tr>";
         }
         var btn = canReset && r.attempt_id && r.status !== "not_started"
-          ? '<button class="btn btn-danger-soft btn-sm" data-act="reset">Reset ujian</button>' : "";
+          ? rowAct("Reset ujian", "reset", "danger", "x") : "";
         return head + "<td>" + fmtTime(r.started_at) + "</td><td>" + fmtTime(r.submitted_at) + "</td><td>" + fmtScore(r.score) +
-          '</td><td class="text-right">' + btn + "</td></tr>";
+          '</td><td class="whitespace-nowrap text-right">' + rowActs(btn) + "</td></tr>";
       }).join("");
     }
 
@@ -532,10 +551,10 @@
           rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Belum ada hasil.</td></tr>';
         } else {
           rowsEl.innerHTML = list.map(function (r) {
-            var btn = can("hasil.detail") ? '<button class="btn btn-secondary btn-sm" data-act="detail" data-id="' + esc(r.attempt_id) + '">Detail</button>' : "";
+            var btn = can("hasil.detail") ? rowAct("Detail", "detail", "primary", "eye", ' data-id="' + esc(r.attempt_id) + '"') : "";
             return '<tr><td class="font-mono">' + esc(r.exam_no) + '</td><td class="font-semibold">' + esc(r.student_name) + "</td><td>" +
               esc(r.major_name || "-") + "</td><td>" + statusBadge(r.status) + "</td><td>" + r.blur_count + "</td><td>" + fmtTime(r.submitted_at) +
-              '</td><td class="text-right font-bold">' + fmtScore(r.score) + '</td><td class="text-right">' + btn + "</td></tr>";
+              '</td><td class="text-right font-mono font-bold">' + fmtScore(r.score) + '</td><td class="whitespace-nowrap text-right">' + rowActs(btn) + "</td></tr>";
           }).join("");
         }
         renderPager(pagerEl, j.page || page, j.total || 0, j.per_page || 50, function (p) { page = p; load(); });
@@ -830,7 +849,7 @@
         var list = j.shortcuts || [];
         tb.innerHTML = list.length ? list.map(function (s) {
           return "<tr><td>" + esc(ROLES[s.role_code] || s.role_code) + '</td><td class="font-semibold">' + esc(s.label) + '</td><td class="font-mono text-xs">' + esc(s.href) +
-            "</td><td>" + esc(s.icon) + '</td><td class="text-right"><button class="btn btn-danger-soft btn-sm" data-act="del-shortcut" data-id="' + esc(s.id) + '">Hapus</button></td></tr>';
+            "</td><td>" + esc(s.icon) + '</td><td class="whitespace-nowrap text-right">' + rowActs(rowAct("Hapus", "del-shortcut", "danger", "trash", ' data-id="' + esc(s.id) + '"')) + "</td></tr>";
         }).join("") : '<tr><td colspan="5" class="py-6 text-center text-slate-500">Belum ada shortcut.</td></tr>';
       }).catch(fail);
     }
@@ -866,8 +885,9 @@
           return '<tr><td><div class="font-semibold">' + esc(d.student_name) + '</div><div class="font-mono text-xs text-slate-500">' + esc(d.exam_no) + "</div></td><td>" +
             esc(d.name || "-") + '<div class="text-xs text-slate-500">' + esc(d.os || "") + "</div></td><td class=\"font-mono text-xs\">" + esc(d.ip || "-") + "</td><td>" + fmtTime(d.last_seen_at) +
             "</td><td>" + (d.verified ? '<span class="badge badge-ok">Terverifikasi</span>' : '<span class="badge badge-warn">Belum</span>') +
-            '</td><td class="whitespace-nowrap text-right"><button class="btn btn-secondary btn-sm" data-act="verify" data-id="' + esc(d.id) + '" data-v="' + (!d.verified) + '">' +
-            (d.verified ? "Batalkan" : "Verifikasi") + '</button> <button class="btn btn-danger-soft btn-sm" data-act="del-device" data-id="' + esc(d.id) + '">Hapus</button></td></tr>';
+            '</td><td class="whitespace-nowrap text-right">' + rowActs(
+              rowAct(d.verified ? "Batalkan" : "Verifikasi", "verify", d.verified ? "" : "primary", d.verified ? "x" : "check", ' data-id="' + esc(d.id) + '" data-v="' + (!d.verified) + '"') +
+              rowAct("Hapus", "del-device", "danger", "trash", ' data-id="' + esc(d.id) + '"')) + "</td></tr>";
         }).join("") : '<tr><td colspan="6" class="py-6 text-center text-slate-500">Belum ada perangkat tercatat.</td></tr>';
       }).catch(fail);
     }

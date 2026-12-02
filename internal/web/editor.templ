@@ -63,7 +63,7 @@ templ MediaField(name, value, kind string) {
 					<img src={ templ.SafeURL("/adm/media/" + value + "/file") } alt=""/>
 				}
 			} else {
-				<span class="text-xs text-slate-400">Belum ada { mediaKindLabel(kind) }</span>
+				<span class="text-xs text-slate-500">Belum ada { mediaKindLabel(kind) }</span>
 			}
 		</div>
 		<button type="button" class="btn btn-secondary btn-sm" data-media-pick>

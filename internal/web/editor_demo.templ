@@ -7,9 +7,9 @@ templ EditorDemoPage(sess SessionView, groups []NavGroup, can CanFunc, csrf, val
 
 templ editorDemoBody(csrf, value, flash, errMsg string) {
 	<div class="space-y-4">
-		<div class="flex items-center justify-between">
+		<div class="flex flex-wrap items-center justify-between gap-3">
 			<h1 class="page-title">Editor Rich Text</h1>
-			<a href="/adm/media" class="text-sm text-brand-600 hover:underline">Buka Media</a>
+			<a href="/adm/media" class="btn btn-secondary">Buka Media</a>
 		</div>
 		if flash != "" {
 			<div class="alert alert-ok">{ flash }</div>
@@ -19,16 +19,16 @@ templ editorDemoBody(csrf, value, flash, errMsg string) {
 		}
 		<form method="post" action="/adm/editor" class="card p-6 space-y-3">
 			@csrfField(csrf)
-			<label class="label">Isi soal</label>
+			<span class="label">Isi soal</span>
 			@RichTextEditor("content", value, `Tulis pertanyaan di sini. Rumus: $x^2+1$ atau $$\frac{a}{b}$$`, "/adm/media")
-			<div class="flex items-center gap-2">
+			<p class="text-xs text-slate-500">Rumus ditulis di antara $...$ (inline) atau $$...$$ (blok).</p>
+			<div class="flex justify-end">
 				<button type="submit" class="btn btn-primary">Simpan</button>
-				<span class="text-xs text-slate-500">Rumus ditulis di antara $...$ (inline) atau $$...$$ (blok).</span>
 			</div>
 		</form>
 		if value != "" {
 			<div class="card p-6">
-				<p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Hasil tersimpan</p>
+				<p class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Hasil tersimpan</p>
 				@RichTextView(value)
 			</div>
 		}

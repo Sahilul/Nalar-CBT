@@ -100,7 +100,7 @@ func photoUploadBody(flash, errMsg, csrf string) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<div class=\"mb-4 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700\">Upload file <span class=\"font-mono\">.zip</span> berisi foto. Nama file harus sama dengan no ujian, mis. <span class=\"font-mono\">2024001.jpg</span>. Format jpg/jpeg/png.</div><form method=\"post\" action=\"/adm/peserta/foto-upload\" enctype=\"multipart/form-data\" class=\"card p-6 space-y-4\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<div class=\"alert mb-4 block! border-slate-200 bg-slate-50 text-slate-700\">Upload file <span class=\"font-mono\">.zip</span> berisi foto. Nama file harus sama dengan no ujian, mis. <span class=\"font-mono\">2024001.jpg</span>. Format jpg/jpeg/png.</div><form method=\"post\" action=\"/adm/peserta/foto-upload\" enctype=\"multipart/form-data\" class=\"card p-6 space-y-4\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -108,7 +108,15 @@ func photoUploadBody(flash, errMsg, csrf string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<div><label for=\"file\" class=\"label\">File ZIP</label> <input id=\"file\" name=\"file\" type=\"file\" accept=\".zip\" required class=\"field w-full\"></div><div class=\"flex justify-between\"><a href=\"/adm/peserta\" class=\"btn btn-secondary\">Kembali</a> <button type=\"submit\" class=\"btn btn-primary\">Upload</button></div></form></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<div><label for=\"file\" class=\"label\">File ZIP</label> <input id=\"file\" name=\"file\" type=\"file\" accept=\".zip\" required class=\"field w-full\"></div><div class=\"flex justify-between\"><a href=\"/adm/peserta\" class=\"btn btn-secondary\">Kembali</a> <button type=\"submit\" class=\"btn btn-primary\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templ.Raw(iconSVG("upload", "size-[18px]")).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "Upload</button></div></form></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

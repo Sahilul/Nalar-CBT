@@ -22,7 +22,7 @@ func (a *App) handleHakAkses(c *fiber.Ctx) error {
 	if !ok {
 		return fiber.ErrUnauthorized
 	}
-	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName}
+	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName, CSRF: sess.CSRFToken}
 	groups := web.MenuGroups("hak-akses")
 	can := func(p string) bool { return authmw.Can(c, p) }
 

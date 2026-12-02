@@ -75,13 +75,34 @@ SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min, sc.token,
        (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part_count
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id
-JOIN exam_schedule_students ss ON ss.schedule_id = sc.id
 LEFT JOIN event_sessions s ON s.id = sc.session_id
 LEFT JOIN event_rooms r ON r.id = sc.room_id
-WHERE ss.student_id = $1
+WHERE (EXISTS (SELECT 1 FROM exam_schedule_students ss WHERE ss.schedule_id = sc.id AND ss.student_id = $1)
+       OR EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = sc.target_group_id AND gm.student_id = $1))
   AND (e.starts_on IS NULL OR e.starts_on <= CURRENT_DATE)
   AND (e.ends_on IS NULL OR e.ends_on >= CURRENT_DATE)
 ORDER BY e.starts_on NULLS FIRST, sc.name;
+
+-- name: ListStudentResults :many
+-- Riwayat ujian yang sudah selesai milik satu peserta (semua tanggal).
+SELECT a.id AS attempt_id, sc.id AS schedule_id, sc.name AS schedule_name,
+       e.name AS event_name, sc.show_result, sc.duration_min,
+       a.status, a.score, a.started_at, a.submitted_at
+FROM exam_attempts a
+JOIN exam_schedules sc ON sc.id = a.schedule_id
+JOIN events e ON e.id = sc.event_id
+WHERE a.student_id = $1
+  AND a.status IN ('submitted', 'graded')
+ORDER BY a.submitted_at DESC NULLS LAST, a.created_at DESC
+LIMIT 100;
+
+-- name: IsStudentEnrolled :one
+-- Peserta terdaftar di jadwal bila dipilih langsung atau anggota group target.
+SELECT EXISTS (SELECT 1 FROM exam_schedule_students ss
+               WHERE ss.schedule_id = sqlc.arg('schedule_id')::uuid AND ss.student_id = sqlc.arg('student_id')::uuid)
+    OR EXISTS (SELECT 1 FROM exam_schedules sc
+               JOIN group_members gm ON gm.group_id = sc.target_group_id
+               WHERE sc.id = sqlc.arg('schedule_id')::uuid AND gm.student_id = sqlc.arg('student_id')::uuid);
 
 -- name: GetStudentByExamNo :one
 SELECT id, exam_no, name, password_hash, is_active

@@ -41,7 +41,17 @@ func (a *App) handleLoginForm(c *fiber.Ctx) error {
 	}
 
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.LoginPage("", "", csrf))
+	return renderHTML(c, web.LoginPage(a.loginBrand(c), "", "", csrf))
+}
+
+// loginBrand mengambil identitas instansi untuk kepala halaman login.
+func (a *App) loginBrand(c *fiber.Ctx) web.LoginBrand {
+	ctx := c.UserContext()
+	var b web.LoginBrand
+	b.Name, _ = a.settings.Get(ctx, "school.name")
+	b.City, _ = a.settings.Get(ctx, "school.city")
+	b.Logo, _ = a.settings.Get(ctx, "school.logo")
+	return b
 }
 
 func (a *App) handleLoginSubmit(c *fiber.Ctx) error {
@@ -92,7 +102,7 @@ func (a *App) renderLoginError(c *fiber.Ctx, username, msg string) error {
 	csrf := c.Cookies(loginCSRFCookie)
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	c.Status(fiber.StatusUnauthorized)
-	return renderHTML(c, web.LoginPage(username, msg, csrf))
+	return renderHTML(c, web.LoginPage(a.loginBrand(c), username, msg, csrf))
 }
 
 func (a *App) handleLogout(c *fiber.Ctx) error {

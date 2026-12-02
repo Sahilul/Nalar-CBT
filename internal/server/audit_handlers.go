@@ -21,7 +21,7 @@ func (a *App) handleAuditList(c *fiber.Ctx) error {
 	}
 	q := c.Query("q")
 	page, _ := strconv.Atoi(c.Query("page", "1"))
-	const perPage = 50
+	perPage := web.ParsePerPage(c.Query("per"), 50)
 
 	rows, total, err := a.audits.List(c.UserContext(), q, page, perPage)
 	if err != nil {
@@ -39,7 +39,7 @@ func (a *App) handleAuditList(c *fiber.Ctx) error {
 			CreatedAt: r.CreatedAt,
 		})
 	}
-	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName}
+	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName, CSRF: sess.CSRFToken}
 	can := func(p string) bool { return authmw.Can(c, p) }
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.AuditPage(view, web.MenuGroups("audit"), can, out, q, page, total, perPage))

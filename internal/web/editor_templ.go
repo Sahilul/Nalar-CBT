@@ -315,7 +315,7 @@ func MediaField(name, value, kind string) templ.Component {
 				}
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<span class=\"text-xs text-slate-400\">Belum ada ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<span class=\"text-xs text-slate-500\">Belum ada ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

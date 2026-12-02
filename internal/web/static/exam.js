@@ -48,6 +48,10 @@
   function icon(name, cls) {
     var p = {
       clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      login: '<path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3"/><path d="M14 16l4-4-4-4"/><path d="M18 12H8"/>',
+      user: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+      lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>',
+      eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
       logout: '<path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/>',
       left: '<path d="M15 6l-6 6 6 6"/>',
       right: '<path d="M9 6l6 6-6 6"/>',
@@ -121,6 +125,7 @@
   function stopLoops() {
     clearInterval(S.tick); S.tick = null;
     clearInterval(S.poll); S.poll = null;
+    clearTimeout(S.refresh); S.refresh = null;
   }
 
   // ---------- kerangka layar ----------
@@ -134,7 +139,15 @@
       '<p class="text-sm text-slate-600 uppercase">' + esc(c.school_city || "Computer Based Test") + "</p></div></div>";
   }
 
+  // Modal nomor soal dipasang di body (di luar root), jadi harus dibuang manual
+  // setiap kali layar diganti agar tidak tertinggal di layar lain.
+  function dropNav() {
+    var m = document.getElementById("ex-navmodal");
+    if (m && m.parentNode) m.parentNode.removeChild(m);
+  }
+
   function shell(inner) {
+    dropNav();
     root.innerHTML = '<div class="flex min-h-screen items-center justify-center p-4">' + inner + "</div>";
   }
 
@@ -148,7 +161,7 @@
       '<div class="min-w-0 leading-tight"><p class="truncate text-sm font-extrabold uppercase">' + esc(S.config.school_name || "Nalar CBT") + '</p>' +
       '<p class="truncate text-xs text-slate-500">' + esc(u.name || "") + (u.exam_no ? " &middot; " + esc(u.exam_no) : "") + "</p></div></div>" +
       '<div class="flex items-center gap-2">' + (extra || "") +
-      '<button type="button" data-act="logout" class="btn btn-secondary btn-sm">' + icon("logout", "size-4") + '<span class="hidden sm:inline">Keluar</span></button></div>' +
+      '<button type="button" data-act="logout" class="btn btn-secondary btn-sm" aria-label="Keluar">' + icon("logout", "size-4") + '<span class="hidden sm:inline">Keluar</span></button></div>' +
       "</div></header>";
   }
 
@@ -159,45 +172,88 @@
   // ---------- modal konfirmasi ----------
   function confirmBox(title, body, okLabel, okClass) {
     return new Promise(function (resolve) {
+      var prev = document.activeElement;
       var m = document.createElement("div");
-      m.className = "modal";
-      m.innerHTML = '<div class="modal-card card max-w-md p-6" role="dialog" aria-modal="true">' +
-        '<h2 class="text-lg font-extrabold">' + esc(title) + "</h2>" +
-        '<div class="mt-2 text-sm text-slate-600">' + body + "</div>" +
-        '<div class="mt-6 flex justify-end gap-2"><button type="button" data-v="0" class="btn btn-secondary">Batal</button>' +
+      m.className = "modal ex-confirm-wrap";
+      m.innerHTML = '<div class="ex-confirm card" role="alertdialog" aria-modal="true" aria-labelledby="ex-cf-title" aria-describedby="ex-cf-body">' +
+        '<h2 id="ex-cf-title" class="text-lg font-extrabold text-slate-900">' + esc(title) + "</h2>" +
+        '<div id="ex-cf-body" class="mt-2 text-sm leading-relaxed text-slate-600">' + body + "</div>" +
+        '<div class="ex-confirm-actions"><button type="button" data-v="0" class="btn btn-secondary">Batal</button>' +
         '<button type="button" data-v="1" class="btn ' + (okClass || "btn-primary") + '">' + esc(okLabel || "Ya") + "</button></div></div>";
       document.body.appendChild(m);
-      function done(v) { m.remove(); resolve(v); }
+      function done(v) {
+        document.removeEventListener("keydown", onKey, true);
+        m.remove();
+        if (prev && prev.focus) prev.focus();
+        resolve(v);
+      }
+      function onKey(e) {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
+        else if (e.key === "Tab") {
+          var bs = m.querySelectorAll("button");
+          var first = bs[0], last = bs[bs.length - 1];
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      }
+      document.addEventListener("keydown", onKey, true);
       m.addEventListener("click", function (e) {
         var b = e.target.closest("[data-v]");
         if (b) done(b.getAttribute("data-v") === "1");
         else if (e.target === m) done(false);
       });
-      m.querySelector('[data-v="1"]').focus();
+      // Fokus awal di "Batal": Enter tidak langsung mengumpulkan ujian.
+      m.querySelector('[data-v="0"]').focus();
     });
   }
 
   // ---------- login ----------
+  // Warna aksen mengikuti setting "Warna utama" (exam.color) bila ada.
+  function accent() {
+    var v = String(S.config.color || "").trim();
+    return /^#[0-9a-fA-F]{6}$/.test(v) ? v : "#2563eb";
+  }
+
   function showLogin(err) {
     stopLoops();
     S.user = null;
-    var welcome = S.config.welcome_text ? '<p class="mt-2 text-[15px] leading-relaxed text-slate-600">' + esc(S.config.welcome_text) + "</p>" : '<p class="mt-2 text-[15px] leading-relaxed text-slate-600">Masuk dengan nomor peserta dan password yang dibagikan panitia.</p>';
-    shell('<div class="grid w-full max-w-4xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[0_20px_50px_rgba(15,23,42,0.08)] md:grid-cols-[1fr_1.15fr]">' +
-      '<div class="flex flex-col justify-between gap-8 border-b border-slate-200 bg-gradient-to-b from-blue-50 to-white p-8 md:border-r md:border-b-0"><div>' + brandBlock() +
-      '<div class="mt-8 border-l-4 border-blue-200 pl-5"><p class="text-2xl font-extrabold">Ujian berbasis komputer</p>' + welcome + "</div></div>" +
-      '<div class="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">Versi <strong class="ml-2 font-mono text-slate-900">' + esc(root.dataset.version || "") + "</strong></div></div>" +
-      '<div class="p-8 md:px-14 md:py-12"><p class="text-sm font-bold tracking-wider text-brand-600 uppercase">Login peserta</p>' +
-      '<h1 class="mt-1 text-3xl font-extrabold">Masuk ujian</h1>' +
-      '<div class="mt-5 border-t border-dashed border-slate-300"></div>' +
-      (err ? '<div class="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700" role="alert">' + esc(err) + "</div>" : "") +
-      '<form data-form="login" class="mt-5 space-y-5" autocomplete="off">' +
+    var c = S.config;
+    var ac = accent();
+    var field = 'mt-2 flex h-12 overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-[color:var(--ac)] focus-within:ring-4 focus-within:ring-[color:var(--ac-soft)]';
+    var addon = '<span class="flex w-12 items-center justify-center border-r border-slate-200 bg-slate-50 text-slate-500">';
+    dropNav();
+    root.onclick = null;
+    root.onchange = null;
+    root.onkeydown = null;
+    root.innerHTML = '<div class="min-h-screen bg-slate-100" style="--ac:' + ac + ';--ac-soft:' + ac + '2e">' +
+      '<div class="bg-[color:var(--ac)] pt-10 pb-24"><div class="mx-auto flex max-w-md items-center gap-4 px-4">' +
+      '<span class="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white p-1.5">' +
+      (c.school_logo ? '<img src="' + esc(c.school_logo) + '" alt="" class="size-full object-contain">' : '<span class="text-2xl font-extrabold text-[color:var(--ac)]">N</span>') + "</span>" +
+      '<div class="min-w-0 leading-tight text-white"><p class="truncate text-lg font-extrabold uppercase">' + esc(c.school_name || "Nalar CBT") + "</p>" +
+      '<p class="truncate text-sm text-white/80 uppercase">' + esc(c.school_name ? (c.school_city || "") : "Computer Based Test") + "</p></div></div></div>" +
+      '<main class="mx-auto -mt-14 max-w-md px-4 pb-10"><div class="rounded-2xl border border-slate-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.08)]">' +
+      '<h1 class="flex items-center gap-3 border-b border-slate-200 px-6 py-4 text-xl font-bold">' + icon("login", "size-6 text-[color:var(--ac)]") + "Login peserta</h1>" +
+      '<div class="px-6 py-6">' +
+      (err ? '<div class="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700" role="alert">' + esc(err) + "</div>" : "") +
+      '<form data-form="login" class="space-y-5" autocomplete="off">' +
       '<div><label for="exam_no" class="block text-sm font-semibold text-slate-700">Nomor peserta</label>' +
-      '<input id="exam_no" name="exam_no" required autofocus class="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-slate-50 px-4 text-[15px] focus:border-brand-600 focus:bg-white focus:ring-4 focus:ring-blue-100 focus:outline-none"></div>' +
+      '<div class="' + field + '">' + addon + icon("user", "size-5") + "</span>" +
+      '<input id="exam_no" name="exam_no" placeholder="Nomor peserta" autocomplete="username" required autofocus class="min-w-0 flex-1 px-4 text-[15px] focus:outline-none"></div></div>' +
       '<div><label for="password" class="block text-sm font-semibold text-slate-700">Password</label>' +
-      '<input id="password" name="password" type="password" required class="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-slate-50 px-4 text-[15px] focus:border-brand-600 focus:bg-white focus:ring-4 focus:ring-blue-100 focus:outline-none"></div>' +
-      '<button type="submit" class="h-12 w-full rounded-xl bg-brand-600 text-base font-bold text-white hover:bg-brand-700 focus:ring-4 focus:ring-blue-200 focus:outline-none disabled:opacity-60">Masuk</button>' +
-      "</form></div></div>");
+      '<div class="' + field + '">' + addon + icon("lock", "size-5") + "</span>" +
+      '<input id="password" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required class="min-w-0 flex-1 px-4 text-[15px] focus:outline-none">' +
+      '<button type="button" data-act="togglepw" aria-label="Tampilkan password" title="Tampilkan password" class="flex w-12 items-center justify-center text-slate-500 hover:text-slate-900">' + icon("eye", "size-5") + "</button></div></div>" +
+      '<button type="submit" class="h-12 w-full rounded-xl bg-[color:var(--ac)] text-base font-bold text-white hover:brightness-95 focus:ring-4 focus:ring-[color:var(--ac-soft)] focus:outline-none disabled:opacity-60">Masuk</button>' +
+      "</form></div></div>" +
+      '<p class="mt-6 text-center text-sm text-slate-500">&copy; ' + new Date().getFullYear() + ' Nalar CBT · <span class="font-mono">' + esc(root.dataset.version || "") + "</span></p>" +
+      "</main></div>";
     var f = root.querySelector("[data-form=login]");
+    var tg = root.querySelector("[data-act=togglepw]");
+    tg.addEventListener("click", function () {
+      var show = f.password.type === "password";
+      f.password.type = show ? "text" : "password";
+      tg.setAttribute("aria-label", show ? "Sembunyikan password" : "Tampilkan password");
+    });
     f.addEventListener("submit", function (e) {
       e.preventDefault();
       var btn = f.querySelector("button[type=submit]");
@@ -276,59 +332,150 @@
     graded: ["Selesai", "badge-ok"],
   };
 
-  function showSchedules(msg) {
+  function tabsHtml(active) {
+    function tab(id, label) {
+      return '<button type="button" role="tab" id="ex-tab-' + id + '" data-tab="' + id + '" class="ex-tab" aria-controls="ex-tabbody" aria-selected="' + (active === id) + '" tabindex="' + (active === id ? "0" : "-1") + '">' + label + "</button>";
+    }
+    return '<div class="flex flex-wrap items-end justify-between gap-x-4 gap-y-1"><h1 class="page-title">Ujian</h1>' +
+      '<p class="text-sm font-semibold text-slate-600" data-role="today">' + esc(fmtLongDate(new Date())) + "</p></div>" +
+      '<div class="ex-tabs" role="tablist" aria-label="Ujian">' + tab("jadwal", "Jadwal ujian") + tab("hasil", "Hasil ujian") + "</div>";
+  }
+
+  function fmtLongDate(d) {
+    if (isNaN(d)) return "";
+    return d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  }
+
+  function fmtDateTime(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return "-";
+    return d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) + ", " + hhmm(iso);
+  }
+
+  function loadingBox(text) {
+    return '<div class="card flex items-center gap-3 p-5 text-sm text-slate-600" role="status"><span class="ex-spin" aria-hidden="true"></span>' + esc(text) + "</div>";
+  }
+
+  function errorBox(text) {
+    return '<div class="card p-5" role="alert"><p class="text-sm font-semibold text-red-700">' + esc(text) + "</p>" +
+      '<button type="button" data-act="retry" class="btn btn-secondary btn-sm mt-3">Muat ulang</button></div>';
+  }
+
+  // scheduleState menurunkan satu keadaan tampilan dari status attempt + jam sesi.
+  function scheduleState(s, nowSrv) {
+    if (s.status === "in_progress" || s.status === "paused" || s.status === "transition") return "resume";
+    if (s.status === "blocked") return "blocked";
+    if (s.status !== "not_started") return "resume";
+    if (s.opens_at && Date.parse(s.opens_at) > nowSrv) return "soon";
+    if (s.closes_at && Date.parse(s.closes_at) <= nowSrv) return "closed";
+    if (!s.is_active) return "inactive";
+    return "ready";
+  }
+
+  var STATE_INFO = {
+    ready: ["Bisa dimulai", "badge-ok"],
+    resume: ["Sedang dikerjakan", "badge-info"],
+    soon: ["Belum dibuka", "badge-off"],
+    closed: ["Sesi berakhir", "badge-off"],
+    inactive: ["Menunggu panitia", "badge-off"],
+    blocked: ["Diblokir", "badge-err"],
+  };
+
+  function scheduleCard(s, nowSrv) {
+    var state = scheduleState(s, nowSrv);
+    var info = state === "resume" && STATUS_LABEL[s.status] ? STATUS_LABEL[s.status] : STATE_INFO[state];
+    var canStart = (state === "ready" || state === "resume") && s.is_active;
+    var hasTime = !!s.opens_at;
+    var meta = [s.session_name, s.room_name].filter(Boolean).join(" \u00b7 ");
+    var facts = [s.duration_min + " menit", s.part_count + " part"];
+    if (s.min_submit_min > 0) facts.push("kumpul setelah " + s.min_submit_min + " menit");
+    var tok = "tok-" + esc(s.id);
+    var h = '<article class="ex-sch card' + (canStart ? " is-open" : "") + '" data-sch="' + esc(s.id) + '" aria-labelledby="sch-' + esc(s.id) + '">' +
+      '<div class="ex-sch-time">' + (hasTime
+        ? '<p class="ex-sch-start">' + esc(hhmm(s.opens_at)) + "</p>" + (s.closes_at ? '<p class="text-xs text-slate-600">s.d. ' + esc(hhmm(s.closes_at)) + "</p>" : "")
+        : '<p class="text-xs font-semibold text-slate-600">Tanpa jam sesi</p>') + "</div>" +
+      '<div class="min-w-0 flex-1 p-4 sm:p-5">' +
+      '<div class="flex flex-wrap items-start justify-between gap-2"><div class="min-w-0">' +
+      '<p class="text-sm font-semibold text-slate-600">' + esc(s.event_name) + "</p>" +
+      '<h2 id="sch-' + esc(s.id) + '" class="text-lg leading-snug font-extrabold text-slate-900">' + esc(s.name) + "</h2></div>" +
+      '<span class="badge ' + info[1] + '">' + esc(info[0]) + "</span></div>" +
+      (meta ? '<p class="mt-1 text-sm text-slate-600">' + esc(meta) + "</p>" : "") +
+      '<p class="mt-2 text-sm font-semibold text-slate-800 tabular-nums">' + esc(facts.join(" \u00b7 ")) + "</p>";
+    if (canStart) {
+      h += '<form data-form="start" data-id="' + esc(s.id) + '" class="mt-4 flex flex-wrap items-end gap-3 border-t border-slate-200 pt-4" novalidate>';
+      if (s.use_token) {
+        h += '<div class="min-w-0 flex-1 basis-48"><label for="' + tok + '" class="label">Token dari pengawas</label>' +
+          '<input id="' + tok + '" name="token" required autocomplete="off" autocapitalize="characters" spellcheck="false" class="field w-full font-mono tracking-widest uppercase placeholder:font-sans placeholder:tracking-normal placeholder:normal-case" placeholder="Ketik token"></div>';
+      }
+      h += '<button type="submit" class="btn btn-primary grow sm:grow-0">' + (s.status === "not_started" ? "Mulai ujian" : "Lanjutkan ujian") + "</button>" +
+        '<p data-role="err" class="w-full text-sm font-semibold text-red-700" aria-live="polite"></p></form>';
+    } else {
+      var note = {
+        soon: "Ujian dibuka pukul <strong>" + esc(hhmm(s.opens_at)) + "</strong>. Halaman ini diperbarui otomatis.",
+        closed: "Waktu sesi berakhir pukul " + esc(hhmm(s.closes_at)) + ". Hubungi pengawas bila belum mengerjakan.",
+        inactive: "Jadwal belum dibuka panitia. Tunggu arahan pengawas.",
+        blocked: "Ujian ini diblokir. Hubungi pengawas ruang.",
+      }[state];
+      if (note) h += '<p class="mt-4 border-t border-slate-200 pt-3 text-sm text-slate-600">' + note + "</p>";
+    }
+    return h + "</div></article>";
+  }
+
+  function showSchedules(msg, tab) {
     stopLoops();
-    root.innerHTML = topbar() + '<main class="mx-auto max-w-4xl px-4 py-8"><p class="text-sm text-slate-500">Memuat jadwal...</p></main>';
+    dropNav();
+    root.onkeydown = null;
+    tab = tab === "hasil" ? "hasil" : "jadwal";
+    S.tab = tab;
+    root.innerHTML = topbar() + '<main class="mx-auto max-w-3xl px-4 py-6 sm:py-8">' + tabsHtml(tab) +
+      '<div id="ex-tabbody" class="mt-5" role="tabpanel" aria-labelledby="ex-tab-' + tab + '" aria-busy="true">' +
+      loadingBox(tab === "hasil" ? "Memuat hasil ujian..." : "Memuat jadwal ujian...") + "</div></main>";
     root.onchange = null;
     root.onclick = function (e) {
-      if (e.target.closest("[data-act=logout]")) logout();
+      if (e.target.closest("[data-act=logout]")) { logout(); return; }
+      if (e.target.closest("[data-act=retry]")) { showSchedules(null, S.tab); return; }
+      var t = e.target.closest("[data-tab]");
+      if (t && t.getAttribute("data-tab") !== S.tab) showSchedules(null, t.getAttribute("data-tab"));
     };
+    root.onkeydown = function (e) {
+      var t = e.target.closest && e.target.closest("[role=tab]");
+      if (!t || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+      e.preventDefault();
+      showSchedules(null, S.tab === "jadwal" ? "hasil" : "jadwal");
+      var n = document.getElementById("ex-tab-" + S.tab);
+      if (n) n.focus();
+    };
+    if (tab === "hasil") { loadResults(); return; }
     api("GET", "/jadwal").then(function (r) {
       if (r._status === 401) { showLogin(); return; }
-      var main = root.querySelector("main");
-      if (!r.ok) { main.innerHTML = alertBox(r.error || "Gagal memuat jadwal"); return; }
-      var list = r.schedules || [];
+      var main = document.getElementById("ex-tabbody");
+      if (!main || S.tab !== "jadwal") return;
+      main.setAttribute("aria-busy", "false");
+      if (!r.ok) { main.innerHTML = errorBox(r.error || "Gagal memuat jadwal"); return; }
+      // Jadwal yang sudah selesai tidak ditampilkan di sini; lihat tab "Hasil ujian".
+      var list = (r.schedules || []).filter(function (s) { return s.status !== "submitted" && s.status !== "graded"; });
       var skew = r.server_time ? Date.parse(r.server_time) - Date.now() : 0;
       var nowSrv = Date.now() + skew;
-      var html = '<h1 class="page-title">Jadwal ujian hari ini</h1><p class="mt-1 text-sm text-slate-500">Pilih jadwal lalu masukkan token dari pengawas.</p>';
-      if (msg) html += '<div class="mt-4">' + alertBox(msg.text, msg.kind) + "</div>";
+      var today = root.querySelector("[data-role=today]");
+      if (today && r.server_time) today.textContent = fmtLongDate(new Date(r.server_time));
+      var html = "";
+      if (msg) html += '<div class="mb-4">' + alertBox(msg.text, msg.kind) + "</div>";
       if (!list.length) {
-        html += '<div class="card mt-6 p-8 text-center text-sm text-slate-500">Tidak ada jadwal ujian untuk Anda hari ini.</div>';
-      }
-      html += '<div class="mt-6 grid gap-4">';
-      list.forEach(function (s) {
-        var st = STATUS_LABEL[s.status] || [s.status, "badge-off"];
-        var done = s.status === "submitted" || s.status === "graded";
-        var notYet = !done && s.status === "not_started" && s.opens_at && Date.parse(s.opens_at) > nowSrv;
-        var closed = !done && s.status === "not_started" && s.closes_at && Date.parse(s.closes_at) <= nowSrv;
-        var canStart = s.is_active && !done && !notYet && !closed;
-        html += '<div class="card p-5" data-sch="' + esc(s.id) + '">' +
-          '<div class="flex flex-wrap items-start justify-between gap-3"><div class="min-w-0">' +
-          '<p class="text-xs font-bold tracking-wider text-brand-600 uppercase">' + esc(s.event_name) + "</p>" +
-          '<h2 class="mt-1 text-lg font-extrabold">' + esc(s.name) + "</h2>" +
-          '<p class="mt-1 text-sm text-slate-500">' + esc([s.session_name, s.room_name].filter(Boolean).join(" \u00b7 ")) + "</p></div>" +
-          '<span class="badge ' + st[1] + '">' + esc(st[0]) + "</span></div>" +
-          '<dl class="mt-4 grid grid-cols-3 gap-3 text-sm"><div><dt class="text-slate-500">Durasi</dt><dd class="font-bold">' + s.duration_min + ' menit</dd></div>' +
-          '<div><dt class="text-slate-500">Part</dt><dd class="font-bold">' + s.part_count + "</dd></div>" +
-          '<div><dt class="text-slate-500">Min. selesai</dt><dd class="font-bold">' + s.min_submit_min + " menit</dd></div></dl>";
-        if (canStart) {
-          html += '<form data-form="start" data-id="' + esc(s.id) + '" class="mt-4 flex flex-wrap items-end gap-3 border-t border-slate-200 pt-4">';
-          if (s.use_token) {
-            html += '<div class="min-w-48 flex-1"><label class="label">Token ujian</label><input name="token" required autocomplete="off" class="field w-full font-mono tracking-widest uppercase" placeholder="Masukkan token"></div>';
-          }
-          html += '<button type="submit" class="btn btn-primary">' + (s.status === "not_started" ? "Mulai ujian" : "Lanjutkan ujian") + "</button>" +
-            '<p data-role="err" class="w-full text-sm font-semibold text-red-700"></p></form>';
-        } else if (notYet) {
-          html += '<p class="mt-4 border-t border-slate-200 pt-4 text-sm text-slate-500">Belum waktunya. Ujian dibuka pukul <strong>' + esc(hhmm(s.opens_at)) + "</strong>.</p>";
-        } else if (closed) {
-          html += '<p class="mt-4 border-t border-slate-200 pt-4 text-sm text-slate-500">Waktu sesi sudah berakhir pukul ' + esc(hhmm(s.closes_at)) + ".</p>";
-        } else if (!s.is_active && !done) {
-          html += '<p class="mt-4 border-t border-slate-200 pt-4 text-sm text-slate-500">Jadwal belum dibuka oleh panitia.</p>';
-        }
+        html += '<div class="card p-6 sm:p-8"><h2 class="text-base font-extrabold text-slate-900">Tidak ada ujian yang perlu dikerjakan hari ini</h2>' +
+          '<p class="mt-1 text-sm text-slate-600">Ujian yang sudah dikumpulkan ada di tab Hasil ujian.</p>' +
+          '<button type="button" data-tab="hasil" class="btn btn-secondary btn-sm mt-4">Buka hasil ujian</button></div>';
+      } else {
+        html += '<p class="mb-3 text-sm text-slate-600">Pilih ujian sesuai jam sesi, lalu masukkan token yang diumumkan pengawas.</p><div class="grid gap-3">';
+        list.forEach(function (s) { html += scheduleCard(s, nowSrv); });
         html += "</div>";
-      });
-      html += "</div>";
+      }
       main.innerHTML = html;
+      // Muat ulang otomatis saat jadwal "belum dibuka" mencapai jam mulai.
+      var next = list.map(function (s) { return s.status === "not_started" && s.opens_at ? Date.parse(s.opens_at) - nowSrv : 0; })
+        .filter(function (ms) { return ms > 0; }).sort(function (a, b) { return a - b; })[0];
+      if (next && next < 6 * 3600 * 1000) {
+        S.refresh = setTimeout(function () { if (S.tab === "jadwal" && document.getElementById("ex-tabbody")) showSchedules(null, "jadwal"); }, next + 1500);
+      }
       main.querySelectorAll("[data-form=start]").forEach(function (f) {
         f.addEventListener("submit", function (e) {
           e.preventDefault();
@@ -337,10 +484,19 @@
           var tok = f.token ? f.token.value.trim().toUpperCase() : "";
           var btn = f.querySelector("button");
           var err = f.querySelector("[data-role=err]");
-          btn.disabled = true; err.textContent = "";
+          if (f.token && !tok) {
+            err.textContent = "Isi token ujian dulu. Token diumumkan pengawas di ruang ujian.";
+            f.token.setAttribute("aria-invalid", "true");
+            f.token.focus();
+            return;
+          }
+          if (f.token) f.token.removeAttribute("aria-invalid");
+          btn.disabled = true; btn.textContent = "Memproses..."; err.textContent = "";
           if (S.config.fullscreen) enterFullscreen();
+          var label = sch && sch.status !== "not_started" ? "Lanjutkan ujian" : "Mulai ujian";
           api("POST", "/mulai", { schedule_id: id, token: tok }).then(function (r) {
-            btn.disabled = false;
+            btn.disabled = false; btn.textContent = label;
+            if (!r.ok && r.code === "ALREADY_SUBMITTED") { showSchedules({ text: r.error, kind: "ok" }); return; }
             if (!r.ok) { err.textContent = r.error || "Gagal memulai ujian"; return; }
             S.schedule = sch;
             sessionStorage.setItem("nalar_sch", JSON.stringify(sch));
@@ -351,6 +507,57 @@
     });
   }
 
+  function loadResults() {
+    api("GET", "/hasil").then(function (r) {
+      if (r._status === 401) { showLogin(); return; }
+      var box = document.getElementById("ex-tabbody");
+      if (!box || S.tab !== "hasil") return;
+      box.setAttribute("aria-busy", "false");
+      if (!r.ok) { box.innerHTML = errorBox(r.error || "Gagal memuat hasil ujian"); return; }
+      var list = r.results || [];
+      if (!list.length) {
+        box.innerHTML = '<div class="card p-6 sm:p-8"><h2 class="text-base font-extrabold text-slate-900">Belum ada ujian yang dikumpulkan</h2>' +
+          '<p class="mt-1 text-sm text-slate-600">Setelah kamu menekan Selesai di akhir ujian, hasilnya muncul di sini.</p></div>';
+        return;
+      }
+      // Kelompokkan per tanggal selesai; API sudah mengurutkan terbaru dulu.
+      var groups = [], byDay = {};
+      list.forEach(function (x) {
+        var d = new Date(x.submitted_at || x.started_at);
+        var key = isNaN(d) ? "-" : d.toDateString();
+        if (!byDay[key]) { byDay[key] = { label: isNaN(d) ? "Tanpa tanggal" : fmtLongDate(d), items: [] }; groups.push(byDay[key]); }
+        byDay[key].items.push(x);
+      });
+      var html = "";
+      groups.forEach(function (g, gi) {
+        var gid = "res-day-" + gi;
+        html += '<section class="' + (gi ? "mt-6" : "") + '" aria-labelledby="' + gid + '">' +
+          '<h2 id="' + gid + '" class="mb-2 text-sm font-bold text-slate-700">' + esc(g.label) + "</h2>" +
+          '<ul class="card divide-y divide-slate-200 overflow-hidden">';
+        g.items.forEach(function (x) { html += resultRow(x); });
+        html += "</ul></section>";
+      });
+      box.innerHTML = html;
+    });
+  }
+
+  function resultRow(x) {
+    var hasScore = x.show_result && x.score != null;
+    var used = x.started_at && x.submitted_at ? Math.max(1, Math.round((Date.parse(x.submitted_at) - Date.parse(x.started_at)) / 60000)) : 0;
+    var when = x.submitted_at ? "Dikumpulkan " + hhmm(x.submitted_at) : "Belum dikumpulkan";
+    var spent = used && used <= x.duration_min ? " \u00b7 dikerjakan " + used + " menit" : "";
+    // Kolom kanan hanya untuk angka nilai; status tanpa nilai cukup satu baris kecil.
+    var score = hasScore
+      ? '<div class="shrink-0 text-right"><p class="ex-score tabular-nums">' + esc(String(Math.round(x.score * 100) / 100).replace(".", ",")) + '</p><p class="mt-1 text-xs font-semibold text-slate-600">Nilai</p></div>'
+      : "";
+    var note = hasScore ? "" : '<p class="mt-1 text-xs font-semibold text-slate-600">' + (x.show_result ? "Menunggu penilaian" : "Nilai tidak ditampilkan") + "</p>";
+    return '<li class="flex items-center gap-4 px-4 py-4 sm:px-5">' +
+      '<div class="min-w-0 flex-1"><p class="text-sm font-semibold text-slate-600">' + esc(x.event_name) + "</p>" +
+      '<h3 class="text-base leading-snug font-extrabold text-slate-900 sm:text-lg">' + esc(x.name) + "</h3>" +
+      '<p class="mt-0.5 text-sm text-slate-600 tabular-nums">' + esc(when + spent) + "</p>" + note + "</div>" +
+      score + "</li>";
+  }
+
   function hhmm(iso) {
     var d = new Date(iso);
     if (isNaN(d)) return "";
@@ -359,7 +566,11 @@
 
   // ---------- ujian ----------
   function startExam() {
-    root.innerHTML = topbar() + '<main class="mx-auto max-w-6xl px-4 py-8 text-sm text-slate-500">Memuat soal...</main>';
+    dropNav();
+    root.innerHTML = topbar() + '<main class="mx-auto max-w-3xl px-4 py-8">' + loadingBox("Memuat soal...") + "</main>";
+    if (!S.schedule) {
+      try { S.schedule = JSON.parse(sessionStorage.getItem("nalar_sch") || "null"); } catch (e) { S.schedule = null; }
+    }
     Promise.all([api("GET", "/status"), api("GET", "/soal"), api("GET", "/jawaban")]).then(function (rs) {
       var st = rs[0], pk = rs[1], ans = rs[2];
       if (st._status === 401) { showLogin(); return; }
@@ -567,10 +778,7 @@
     var left = (S.deadline - Date.now()) / 1000;
     if (el) {
       el.textContent = fmtTime(left);
-      var box = el.parentNode;
-      box.classList.toggle("bg-red-50", left <= 300);
-      box.classList.toggle("text-red-700", left <= 300);
-      box.classList.toggle("border-red-200", left <= 300);
+      el.parentNode.classList.toggle("is-low", left <= 300);
     }
     if (left <= 0 && !S.finishing && S.status !== "submitted" && S.status !== "paused") {
       S.finishing = true;
@@ -589,7 +797,7 @@
 
   function renderExam() {
     var part = curPart();
-    var timer = '<div class="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-base font-bold">' + icon("clock", "size-4") + '<span id="ex-timer">--:--</span></div>';
+    var timer = '<div class="ex-timer" role="timer" aria-label="Sisa waktu">' + icon("clock", "size-4") + '<span id="ex-timer">--:--</span></div>';
     var body;
     if (S.status === "transition") {
       body = transitionView();
@@ -602,7 +810,9 @@
     } else {
       body = examLayout(part);
     }
-    root.innerHTML = topbar('<span id="ex-net" class="hidden"></span>' + timer) + '<div id="ex-banner"></div><main class="mx-auto max-w-6xl px-4 py-6">' + body + "</main>";
+    dropNav();
+    root.innerHTML = topbar('<span id="ex-net" class="hidden" role="status"></span>' + timer) + '<div id="ex-banner"></div><main class="mx-auto max-w-3xl px-4 py-5 sm:py-8">' + body + "</main>";
+    mountNav();
     bindExam();
     tick();
     renderBannerFromStore();
@@ -629,28 +839,130 @@
       '<button type="button" data-act="continue" class="btn btn-primary mt-6">Lanjut ke part berikutnya</button></div>';
   }
 
+  // ---------- ukuran font soal ----------
+  var FONT_STEPS = [0.875, 1, 1.125, 1.25, 1.375, 1.5];
+  var FONT_KEY = "nalar_font_scale";
+
+  function fontIdx() {
+    var v = parseFloat(localStorage.getItem(FONT_KEY));
+    var i = FONT_STEPS.indexOf(v);
+    return i < 0 ? 1 : i;
+  }
+
+  function applyFont() {
+    var el = document.getElementById("ex-q");
+    if (el) el.style.fontSize = FONT_STEPS[fontIdx()] + "em";
+    var minus = root.querySelector("[data-act=font-minus]");
+    var plus = root.querySelector("[data-act=font-plus]");
+    var i = fontIdx();
+    if (minus) minus.disabled = i <= 0;
+    if (plus) plus.disabled = i >= FONT_STEPS.length - 1;
+  }
+
+  function setFont(d) {
+    var i = Math.max(0, Math.min(FONT_STEPS.length - 1, fontIdx() + d));
+    localStorage.setItem(FONT_KEY, String(FONT_STEPS[i]));
+    applyFont();
+  }
+
+  function fontBtns() {
+    return '<div class="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">' +
+      '<button type="button" data-act="font-minus" class="flex size-8 items-center justify-center rounded-lg text-sm font-bold text-slate-700 hover:bg-white disabled:opacity-40" aria-label="Perkecil huruf" title="Perkecil huruf">A&minus;</button>' +
+      '<button type="button" data-act="font-plus" class="flex size-8 items-center justify-center rounded-lg text-base font-bold text-slate-700 hover:bg-white disabled:opacity-40" aria-label="Perbesar huruf" title="Perbesar huruf">A+</button></div>';
+  }
+
+  // ---------- modal nomor soal ----------
+  function navModal() {
+    return '<div id="ex-navmodal" class="modal ex-navwrap hidden" role="dialog" aria-modal="true" aria-labelledby="ex-navtitle">' +
+      '<div class="ex-navcard card">' +
+      '<div class="flex items-start justify-between gap-3">' +
+      '<div><h2 id="ex-navtitle" class="text-lg font-extrabold text-slate-900">Nomor soal</h2>' +
+      '<p id="ex-navsum" class="mt-0.5 text-sm text-slate-600"></p></div>' +
+      '<button type="button" data-act="nav-close" class="ex-navclose" aria-label="Tutup">' + icon("x", "size-5") + "</button></div>" +
+      '<div id="ex-nav" class="ex-nav mt-4"></div>' +
+      '<ul class="ex-navlegend">' +
+      '<li><i class="ex-nb is-done" aria-hidden="true"></i>Sudah dijawab</li>' +
+      '<li><i class="ex-nb is-doubt" aria-hidden="true"></i>Ragu-ragu</li>' +
+      '<li><i class="ex-nb" aria-hidden="true"></i>Belum dijawab</li></ul>' +
+      '<button type="button" data-act="finish" class="btn btn-success mt-5 w-full">' + icon("check", "size-4") + (isLastPart() ? "Selesai ujian" : "Selesai part") + "</button></div></div>";
+  }
+
+  function openNav() {
+    var m = document.getElementById("ex-navmodal");
+    if (!m) return;
+    renderNav();
+    S.navReturn = document.activeElement;
+    m.classList.remove("hidden");
+    var b = m.querySelector(".ex-nb.is-current") || m.querySelector("[data-act=nav-close]");
+    if (b) b.focus();
+  }
+
+  function closeNav() {
+    var m = document.getElementById("ex-navmodal");
+    if (!m || m.classList.contains("hidden")) return;
+    m.classList.add("hidden");
+    var r = S.navReturn;
+    S.navReturn = null;
+    if (r && r.focus && document.body.contains(r)) r.focus();
+  }
+
+  function navOpen() {
+    var m = document.getElementById("ex-navmodal");
+    return !!m && !m.classList.contains("hidden");
+  }
+
+  // Modal nomor soal dipasang di body agar menutup seluruh layar.
+  // Karena berada di luar #exam-app, klik di dalamnya ditangani listener sendiri.
+  function mountNav() {
+    var m = document.getElementById("ex-navmodal");
+    if (!m) return;
+    if (m.parentNode !== document.body) document.body.appendChild(m);
+    m.onkeydown = function (e) {
+      if (e.key !== "Tab") return;
+      var f = m.querySelectorAll("button:not([disabled])");
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    m.onclick = function (e) {
+      if (e.target === m) { closeNav(); return; }
+      var t = e.target.closest("[data-act],[data-go]");
+      if (!t) return;
+      if (t.hasAttribute("data-go")) { closeNav(); go(+t.getAttribute("data-go")); return; }
+      var act = t.getAttribute("data-act");
+      if (act === "nav-close") closeNav();
+      else if (act === "finish") finish();
+    };
+  }
+
+  function examTitle(part) {
+    var sch = S.schedule || {};
+    var name = sch.name || (part && part.bank_name) || "Ujian";
+    var sub = [];
+    if (sch.event_name) sub.push(esc(sch.event_name));
+    if (S.parts.length > 1) sub.push("Part " + (S.part + 1) + " dari " + S.parts.length + (part ? " &middot; " + esc(part.bank_name) : ""));
+    return '<div class="min-w-0"><h1 class="truncate text-lg font-extrabold sm:text-xl">' + esc(name) + "</h1>" +
+      (sub.length ? '<p class="truncate text-sm text-slate-500">' + sub.join(" &middot; ") + "</p>" : "") + "</div>";
+  }
+
   function examLayout(part) {
     var n = part.questions.length;
-    return '<div class="grid gap-6 lg:grid-cols-[1fr_18rem]">' +
+    return '<div class="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">' + examTitle(part) +
+      '<div class="flex items-center gap-2">' + fontBtns() +
+      '<button type="button" data-act="nav-open" class="btn btn-secondary btn-sm">' + icon("grid", "size-4") + '<span class="hidden sm:inline">Nomor soal</span></button></div></div>' +
+      '<div class="mb-4"><div class="flex items-center justify-between text-xs text-slate-600"><span id="ex-progress-text">0 dari ' + n + ' soal terjawab</span><span id="ex-progress-ragu"></span></div>' +
+      '<div class="ex-progress mt-1.5" aria-hidden="true"><i id="ex-progress-bar"></i></div></div>' +
       '<section class="card min-w-0 p-0">' +
-      '<div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3">' +
-      '<div class="flex items-center gap-2"><span id="ex-no" class="flex h-9 min-w-9 items-center justify-center rounded-lg bg-brand-600 px-2 font-bold text-white"></span>' +
-      '<span class="text-sm text-slate-500">dari ' + n + "</span>" +
-      '<span id="ex-type" class="badge badge-off ml-1"></span></div>' +
-      '<span class="text-xs font-semibold text-slate-500 uppercase">Part ' + (S.part + 1) + " / " + S.parts.length + " &middot; " + esc(part.bank_name) + "</span></div>" +
-      '<div id="ex-q" class="ex-q px-5 py-6"></div>' +
-      '<div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">' +
-      '<button type="button" data-act="prev" class="btn btn-secondary">' + icon("left", "size-4") + "Sebelumnya</button>" +
-      '<label class="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800"><input type="checkbox" data-act="ragu" class="chk"> Ragu-ragu</label>' +
-      '<button type="button" data-act="next" class="btn btn-primary">Berikutnya' + icon("right", "size-4") + "</button></div></section>" +
-      '<aside class="card h-fit p-5 lg:sticky lg:top-20"><div class="flex items-center gap-2 text-sm font-bold">' + icon("grid", "size-4") + "Nomor soal</div>" +
-      '<div id="ex-nav" class="mt-4 grid grid-cols-5 gap-2"></div>' +
-      '<div class="mt-4 grid gap-1.5 text-xs text-slate-600">' +
-      '<span class="flex items-center gap-2"><i class="size-3 rounded bg-emerald-500"></i>Sudah dijawab</span>' +
-      '<span class="flex items-center gap-2"><i class="size-3 rounded bg-amber-400"></i>Ragu-ragu</span>' +
-      '<span class="flex items-center gap-2"><i class="size-3 rounded border border-slate-300 bg-white"></i>Belum dijawab</span></div>' +
-      '<p id="ex-save" class="mt-4 text-xs text-slate-500"></p>' +
-      '<button type="button" data-act="finish" class="btn btn-success mt-4 w-full">' + icon("check", "size-4") + (isLastPart() ? "Selesai ujian" : "Selesai part") + "</button></aside></div>";
+      '<div class="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 sm:px-6">' +
+      '<p class="text-sm font-bold text-slate-900">Soal <span id="ex-no"></span> <span class="font-medium text-slate-500">dari ' + n + "</span></p>" +
+      '<span id="ex-type" class="badge badge-off"></span></div>' +
+      '<div id="ex-q" class="ex-q px-4 py-5 sm:px-6 sm:py-6"></div>' +
+      '<div class="ex-navbar flex items-center justify-between gap-2 border-t border-slate-200 px-3 py-3 sm:px-6">' +
+      '<button type="button" data-act="prev" class="btn btn-secondary btn-sm sm:btn" aria-label="Soal sebelumnya">' + icon("left", "size-4") + '<span class="hidden sm:inline">Sebelumnya</span></button>' +
+      '<label class="ex-ragu"><input type="checkbox" data-act="ragu" class="chk"> Ragu-ragu</label>' +
+      '<button type="button" data-act="next" class="btn btn-primary btn-sm sm:btn" aria-label="Soal berikutnya"><span class="hidden sm:inline">Berikutnya</span>' + icon("right", "size-4") + "</button></div>" +
+      '<div class="border-t border-slate-200 bg-slate-50 px-4 py-2 sm:px-6"><p id="ex-save" class="text-xs text-slate-500" role="status" aria-live="polite"></p></div></section>' +
+      navModal();
   }
 
   var TYPE_NAME = {
@@ -680,14 +992,49 @@
     var part = curPart();
     var nav = document.getElementById("ex-nav");
     if (!nav || !part) return;
+    var done = 0, doubt = 0;
     nav.innerHTML = part.questions.map(function (q, i) {
       var s = S.answers[q.id];
-      var cls = "border border-slate-300 bg-white text-slate-700 hover:border-brand-600";
-      if (s && s.doubtful) cls = "border border-amber-400 bg-amber-400 text-white";
-      else if (answered(q)) cls = "border border-emerald-500 bg-emerald-500 text-white";
-      if (i === S.idx) cls += " ring-2 ring-brand-600 ring-offset-2";
-      return '<button type="button" data-go="' + i + '" class="flex h-10 items-center justify-center rounded-lg text-sm font-bold ' + cls + '">' + (i + 1) + "</button>";
+      var cls = "ex-nb", st = "belum dijawab";
+      if (s && s.doubtful) { cls += " is-doubt"; st = "ragu-ragu"; doubt++; if (answered(q)) done++; }
+      else if (answered(q)) { cls += " is-done"; st = "sudah dijawab"; done++; }
+      var cur = i === S.idx;
+      if (cur) cls += " is-current";
+      return '<button type="button" data-go="' + i + '" class="' + cls + '" aria-label="Soal ' + (i + 1) + ", " + st + (cur ? ", sedang dibuka" : "") + '"' + (cur ? ' aria-current="true"' : "") + ">" + (i + 1) + "</button>";
     }).join("");
+    var sum = document.getElementById("ex-navsum");
+    if (sum) sum.textContent = done + " dari " + part.questions.length + " terjawab" + (doubt ? " · " + doubt + " ragu-ragu" : "");
+    updateNavBtn();
+  }
+
+  // Tombol "Nomor soal": putih (belum ada), merah (sedang dikerjakan), hijau (semua terjawab)
+  function updateNavBtn() {
+    var btn = document.querySelector("[data-act=nav-open]");
+    var part = curPart();
+    if (!btn || !part) return;
+    var total = part.questions.length;
+    var done = part.questions.filter(answered).length;
+    var cls = "btn btn-sm";
+    if (done === 0) cls += " btn-secondary";
+    else if (done < total) cls += " btn-danger";
+    else cls += " btn-success";
+    btn.className = cls;
+    var badge = btn.querySelector("[data-nav-count]");
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.setAttribute("data-nav-count", "");
+      badge.className = "ml-0.5 rounded-md bg-black/10 px-1.5 py-0.5 text-[11px] font-extrabold leading-none";
+      btn.appendChild(badge);
+    }
+    badge.textContent = done + "/" + total;
+    btn.setAttribute("aria-label", "Nomor soal, " + done + " dari " + total + " terjawab");
+    var ragu = part.questions.filter(function (q) { var s = S.answers[q.id]; return s && s.doubtful; }).length;
+    var pt = document.getElementById("ex-progress-text");
+    if (pt) pt.textContent = done + " dari " + total + " soal terjawab";
+    var pr = document.getElementById("ex-progress-ragu");
+    if (pr) pr.textContent = ragu ? ragu + " ragu-ragu" : "";
+    var pb = document.getElementById("ex-progress-bar");
+    if (pb) pb.style.width = (total ? Math.round(done / total * 100) : 0) + "%";
   }
 
   function getAns(q) { return (S.answers[q.id] && S.answers[q.id].answer) || {}; }
@@ -707,7 +1054,7 @@
     var el = document.getElementById("ex-save");
     if (!el) return;
     el.textContent = t;
-    el.className = "mt-4 text-xs " + (err ? "font-semibold text-red-700" : "text-slate-500");
+    el.className = "text-xs " + (err ? "font-semibold text-red-700" : "text-slate-500");
   }
 
   function save(q, path) {
@@ -728,6 +1075,15 @@
       } else if (r._status === 0) {
         setOffline(true);
         saveStatus("Offline: jawaban disimpan di perangkat dan akan dikirim saat koneksi kembali.", true);
+      } else if (r.code === "INVALID_STATE") {
+        // Ujian sudah ditutup di server (waktu habis/diselesaikan pengawas).
+        dequeue(q.id, v);
+        saveStatus(r.error || "Ujian sudah ditutup.", true);
+        pollStatus();
+      } else if (r.code === "WRONG_PART" || r.code === "BAD_ANSWER" || r.code === "TOO_LARGE") {
+        // Ditolak permanen: mengulang tidak akan berhasil.
+        dequeue(q.id, v);
+        saveStatus(r.error || "Jawaban ditolak server.", true);
       } else { s.dirty = true; dequeue(q.id, v); saveStatus(r.error || "Gagal menyimpan. Akan dicoba lagi.", true); }
     });
   }
@@ -752,15 +1108,24 @@
     root.onclick = function (e) {
       var t = e.target.closest("[data-act],[data-go]");
       if (!t) return;
-      if (t.hasAttribute("data-go")) { go(+t.getAttribute("data-go")); return; }
+      if (t.hasAttribute("data-go")) { closeNav(); go(+t.getAttribute("data-go")); return; }
       var act = t.getAttribute("data-act");
       if (act === "logout") { confirmBox("Keluar dari aplikasi?", "Jawaban yang sudah tersimpan tidak hilang. Anda bisa login kembali untuk melanjutkan.", "Keluar", "btn-danger").then(function (ok) { if (ok) logout(); }); }
       else if (act === "prev") go(S.idx - 1);
       else if (act === "next") go(S.idx + 1);
-      else if (act === "finish") finish();
+      else if (act === "finish" || act === "finish-nav") finish();
       else if (act === "continue") cont(t);
       else if (act === "refresh") pollStatus();
       else if (act === "bc-close") closeBroadcast();
+      else if (act === "nav-open") openNav();
+      else if (act === "font-minus") setFont(-1);
+      else if (act === "font-plus") setFont(1);
+    };
+    root.onkeydown = function (e) {
+      if (e.key === "Escape" && navOpen()) { closeNav(); e.preventDefault(); }
+    };
+    document.onkeydown = function (e) {
+      if (e.key === "Escape" && navOpen()) { closeNav(); e.preventDefault(); }
     };
     var ragu = root.querySelector("[data-act=ragu]");
     if (ragu) ragu.onclick = null;
@@ -795,6 +1160,7 @@
   }
 
   function finish() {
+    closeNav();
     var part = curPart();
     var qs = (part && part.questions) || [];
     var empty = qs.filter(function (q) { return !answered(q); }).length;
@@ -805,8 +1171,15 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
+    function stat(n, label, cls) {
+      return '<div class="ex-cf-stat ' + cls + '"><dt>' + label + '</dt><dd class="ex-cf-num">' + n + "</dd></div>";
+    }
     var body = "<p>" + (last ? "Setelah ujian diselesaikan, jawaban tidak dapat diubah lagi." : "Setelah part ini diselesaikan, Anda tidak dapat kembali ke soal part ini.") + "</p>" +
-      '<ul class="mt-3 grid gap-1"><li>Belum dijawab: <strong>' + empty + "</strong></li><li>Ragu-ragu: <strong>" + doubt + "</strong></li></ul>";
+      '<dl class="ex-cf-stats">' +
+      stat(qs.length - empty, "Terjawab", "is-done") +
+      stat(empty, "Belum dijawab", empty ? "is-empty" : "") +
+      stat(doubt, "Ragu-ragu", doubt ? "is-doubt" : "") + "</dl>" +
+      (empty || doubt ? '<p class="mt-3 text-sm text-slate-600">Pilih <strong class="text-slate-900">Batal</strong> untuk memeriksa ' + (empty ? "soal yang belum dijawab" : "soal yang ragu-ragu") + " dulu.</p>" : "");
     confirmBox(last ? "Selesaikan ujian?" : "Selesaikan part ini?", body, last ? "Ya, selesai" : "Ya, lanjut", "btn-success").then(function (ok) {
       if (!ok) return;
       flushAll().then(flushQueue).then(function () {
@@ -837,19 +1210,39 @@
     if (fs) fs.remove();
     if (isFullscreen() && document.exitFullscreen) document.exitFullscreen().catch(function () {});
     sessionStorage.removeItem("nalar_sch");
-    var text = r.finish_text || S.finishText || S.config.finish_text || "Terima kasih, jawaban Anda sudah tersimpan.";
-    var score = r.show_result && r.score != null
-      ? '<div class="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-5"><p class="text-sm text-slate-500">Nilai Anda</p><p class="mt-1 text-4xl font-extrabold text-brand-600">' + (Math.round(r.score * 100) / 100) + "</p></div>"
-      : "";
-    root.innerHTML = topbar() + '<main class="mx-auto max-w-lg px-4 py-12"><div class="card p-8 text-center">' +
-      '<span class="mx-auto flex size-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">' + icon("check", "size-7") + "</span>" +
-      '<h1 class="mt-4 text-2xl font-extrabold">Ujian selesai</h1><p class="mt-2 text-sm text-slate-600">' + esc(text) + "</p>" + score +
-      '<button type="button" data-act="back" class="btn btn-secondary mt-6">Kembali ke jadwal</button></div></main>';
+    var text = r.finish_text || S.finishText || S.config.finish_text || "Silakan hubungi pengawas bila ada kendala.";
+    var sch = S.schedule || {};
+    var at = r.submitted_at ? new Date(r.submitted_at) : new Date();
+    var when = isNaN(at) ? "" : at.toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).replace(/\./g, ":");
+    var hasScore = r.show_result && r.score != null;
+    var row = function (k, v) { return '<div class="ex-fin-row"><dt>' + k + "</dt><dd>" + v + "</dd></div>"; };
+    dropNav();
+    root.innerHTML = topbar() + '<main class="mx-auto max-w-md px-4 py-10 sm:py-16"><section class="ex-fin card" aria-labelledby="ex-fin-title">' +
+      '<div class="ex-fin-head"><span class="ex-fin-icon">' + icon("check", "size-6") + "</span>" +
+      '<h1 id="ex-fin-title" tabindex="-1" class="mt-4 text-2xl font-extrabold tracking-tight">Jawaban sudah terkirim</h1>' +
+      (sch.name ? '<p class="mt-1 text-sm font-semibold text-slate-700">' + esc(sch.name) + (sch.event_name ? '<span class="font-normal text-slate-500"> &middot; ' + esc(sch.event_name) + "</span>" : "") + "</p>" : "") +
+      "</div>" +
+      (hasScore
+        ? '<div class="ex-fin-score"><p class="text-sm font-semibold text-slate-600">Nilai Anda</p><p class="ex-score mt-1">' + esc(String(Math.round(r.score * 100) / 100).replace(".", ",")) + "</p></div>"
+        : "") +
+      '<dl class="ex-fin-list">' +
+      (when ? row("Diserahkan", esc(when)) : "") +
+      (hasScore ? "" : row("Nilai", '<span class="text-slate-600">Belum ditampilkan</span>')) +
+      "</dl>" +
+      '<p class="ex-fin-note">' + esc(text) + "</p>" +
+      '<div class="ex-fin-actions"><button type="button" data-act="back" class="btn btn-primary w-full">Lihat hasil ujian</button>' +
+      '<button type="button" data-act="home" class="btn btn-secondary w-full">Kembali ke jadwal</button></div>' +
+      "</section></main>";
+    S.schedule = null;
+    var h = document.getElementById("ex-fin-title");
+    if (h) h.focus({ preventScroll: true });
     root.onclick = function (e) {
       var t = e.target.closest("[data-act]");
       if (!t) return;
-      if (t.getAttribute("data-act") === "back") showSchedules();
-      if (t.getAttribute("data-act") === "logout") logout();
+      var act = t.getAttribute("data-act");
+      if (act === "back") showSchedules(null, "hasil");
+      if (act === "home") showSchedules(null, "jadwal");
+      if (act === "logout") logout();
     };
     root.onchange = null;
   }
@@ -885,11 +1278,25 @@
     document.getElementById("ex-type").textContent = TYPE_NAME[q.type] || "Soal";
     root.querySelector("[data-act=ragu]").checked = !!(s && s.doubtful);
     root.querySelector("[data-act=prev]").disabled = S.idx === 0;
-    var nextBtn = root.querySelector("[data-act=next]");
-    nextBtn.disabled = S.idx >= part.questions.length - 1;
+    // Di soal terakhir, tombol "Berikutnya" berganti menjadi tombol selesai.
+    var nextBtn = root.querySelector("[data-act=next],[data-act=finish-nav]");
+    if (nextBtn) {
+      if (S.idx >= part.questions.length - 1) {
+        nextBtn.setAttribute("data-act", "finish-nav");
+        nextBtn.className = "btn btn-success btn-sm sm:btn";
+        nextBtn.setAttribute("aria-label", isLastPart() ? "Selesai ujian" : "Selesai part");
+        nextBtn.innerHTML = '<span class="hidden sm:inline">' + (isLastPart() ? "Selesai ujian" : "Selesai part") + "</span>" + icon("check", "size-4");
+      } else {
+        nextBtn.setAttribute("data-act", "next");
+        nextBtn.className = "btn btn-primary btn-sm sm:btn";
+        nextBtn.setAttribute("aria-label", "Soal berikutnya");
+        nextBtn.innerHTML = '<span class="hidden sm:inline">Berikutnya</span>' + icon("right", "size-4");
+      }
+      nextBtn.disabled = false;
+    }
 
     var box = document.getElementById("ex-q");
-    var html = '<div class="ex-text prose-sm max-w-none text-[15px] leading-relaxed">' + (p.text || "") + "</div>";
+    var html = '<div class="ex-text prose-sm max-w-none leading-relaxed">' + (p.text || "") + "</div>";
     if (p.media_id) html += '<img src="' + media(p.media_id) + '" alt="Gambar soal" class="mt-4 max-h-80 rounded-xl border border-slate-200">';
     if (p.image_id && q.type !== 16) html += '<img src="' + media(p.image_id) + '" alt="Gambar soal" class="mt-4 max-h-80 rounded-xl border border-slate-200">';
     if (p.audio_id) html += audioBlock(q);
@@ -899,6 +1306,7 @@
     var r = RENDER[q.type] || RENDER[2];
     r(q, area);
     math(box);
+    applyFont();
     renderNav();
     if (window.NalarUI) window.NalarUI.enhance(box);
   }
@@ -940,13 +1348,13 @@
   });
 
   function choiceCard(name, type, value, checked, label, img) {
-    return '<label class="ex-opt flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition ' + (checked ? "border-brand-600 bg-blue-50" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50") + '">' +
-      '<input type="' + type + '" name="' + name + '" value="' + esc(value) + '"' + (checked ? " checked" : "") + ' class="mt-1 ' + (type === "radio" ? "size-4 accent-brand-600" : "chk") + '">' +
-      '<span class="min-w-0 flex-1">' + label + (img ? '<img src="' + media(img) + '" alt="" class="mt-2 max-h-48 rounded-lg border border-slate-200">' : "") + "</span></label>";
+    return '<label class="ex-opt' + (type === "checkbox" ? " is-multi" : "") + (checked ? " is-on" : "") + '">' +
+      '<input type="' + type + '" name="' + name + '" value="' + esc(value) + '"' + (checked ? " checked" : "") + ' class="sr-only">' +
+      label.replace("%IMG%", img ? '<img src="' + media(img) + '" alt="" class="mt-2 max-h-48 rounded-lg border border-slate-200">' : "") + "</label>";
   }
 
   function optionLabel(o) {
-    return '<span class="mr-2 inline-flex size-6 items-center justify-center rounded-md bg-slate-100 text-xs font-bold text-slate-700">' + esc(o.key) + "</span>" + (o.text || "");
+    return '<span class="ex-opt-key" aria-hidden="true">' + esc(o.key) + '</span><span class="ex-opt-text"><span class="sr-only">' + esc(o.key) + ". </span>" + (o.text || "") + "%IMG%</span>";
   }
 
   function selectHTML(attrs, options, val, placeholder) {
@@ -1025,7 +1433,7 @@
   RENDER[4] = function (q, area) {
     var a = getAns(q);
     var sel = a.choices || [];
-    area.innerHTML = '<p class="mb-3 text-xs font-semibold text-slate-500 uppercase">Pilih semua jawaban yang benar</p><div class="grid gap-3">' +
+    area.innerHTML = '<p class="mb-3 text-sm font-semibold text-slate-600">Pilih semua jawaban yang benar.</p><div class="grid gap-3">' +
       (q.payload.options || []).map(function (o) {
         return choiceCard("q", "checkbox", o.key, sel.indexOf(o.key) >= 0, optionLabel(o), o.media_id);
       }).join("") + "</div>";
@@ -1147,7 +1555,7 @@
     var vals = a.booleans || [];
     area.innerHTML = '<div class="grid gap-3">' + st.map(function (t, i) {
       var v = vals[i] === true ? "1" : vals[i] === false ? "0" : "";
-      return '<div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">' + richView(t, "min-w-0 flex-1 text-[15px]") + radioPair("b" + i, "Benar", "Salah", v) + "</div>";
+      return '<div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">' + richView(t, "block min-w-0 grow basis-auto text-[15px]") + radioPair("b" + i, "Benar", "Salah", v) + "</div>";
     }).join("") + "</div>";
     area.onchange = function () {
       var out = st.map(function (_, i) {
@@ -1169,7 +1577,7 @@
       if (m) prev[+m[1] - 1] = m[2] === "Setuju" ? "1" : "0";
     });
     area.innerHTML = '<div class="grid gap-3">' + st.map(function (t, i) {
-      return '<div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">' + richView(t, "min-w-0 flex-1 text-[15px]") + radioPair("s" + i, "Setuju", "Tidak setuju", prev[i] || "") + "</div>";
+      return '<div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">' + richView(t, "block min-w-0 grow basis-auto text-[15px]") + radioPair("s" + i, "Setuju", "Tidak setuju", prev[i] || "") + "</div>";
     }).join("") + "</div>";
     area.onchange = function () {
       var lines = [];

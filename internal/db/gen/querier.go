@@ -109,6 +109,8 @@ type Querier interface {
 	InsertSubjectCorrector(ctx context.Context, arg InsertSubjectCorrectorParams) error
 	InsertSubjectMajor(ctx context.Context, arg InsertSubjectMajorParams) error
 	InsertSubjectReligion(ctx context.Context, arg InsertSubjectReligionParams) error
+	// Peserta terdaftar di jadwal bila dipilih langsung atau anggota group target.
+	IsStudentEnrolled(ctx context.Context, arg IsStudentEnrolledParams) (pgtype.Bool, error)
 	LatestScheduleTokenRevoked(ctx context.Context, scheduleID uuid.UUID) (bool, error)
 	ListAnswers(ctx context.Context, attemptID uuid.UUID) ([]ListAnswersRow, error)
 	ListAttemptAnswerDetails(ctx context.Context, attemptID uuid.UUID) ([]ListAttemptAnswerDetailsRow, error)
@@ -162,6 +164,8 @@ type Querier interface {
 	ListShortcuts(ctx context.Context, dollar_1 string) ([]ListShortcutsRow, error)
 	ListStudentIDsByExamNo(ctx context.Context, dollar_1 []string) ([]ListStudentIDsByExamNoRow, error)
 	ListStudentIDsFiltered(ctx context.Context, arg ListStudentIDsFilteredParams) ([]uuid.UUID, error)
+	// Riwayat ujian yang sudah selesai milik satu peserta (semua tanggal).
+	ListStudentResults(ctx context.Context, studentID uuid.UUID) ([]ListStudentResultsRow, error)
 	ListStudentSchedulesToday(ctx context.Context, studentID uuid.UUID) ([]ListStudentSchedulesTodayRow, error)
 	ListStudents(ctx context.Context, arg ListStudentsParams) ([]ListStudentsRow, error)
 	ListSubjects(ctx context.Context, arg ListSubjectsParams) ([]ListSubjectsRow, error)

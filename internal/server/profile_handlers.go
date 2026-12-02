@@ -66,6 +66,7 @@ func (a *App) renderProfile(c *fiber.Ctx, sess auth.Session, u service.UserView,
 		Username: sess.Username,
 		RoleCode: sess.RoleCode,
 		RoleName: sess.RoleName,
+		CSRF:     sess.CSRFToken,
 	}
 	can := func(p string) bool { return authmw.Can(c, p) }
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)

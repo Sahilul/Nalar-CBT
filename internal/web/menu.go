@@ -8,10 +8,10 @@ func MenuGroups(active string) []NavGroup {
 		{Label: "Master", Icon: "database", Color: "blue", Items: []NavItem{
 			{Label: "Peserta", Href: "/adm/peserta", Perm: "peserta.view", Icon: "users", Active: active == "peserta"},
 			{Label: "Group", Href: "/adm/group", Perm: "group.view", Icon: "layers", Active: active == "group"},
-			{Label: "Matpel", Href: "/adm/matpel", Perm: "matpel.view", Icon: "book", Active: active == "matpel"},
 			{Label: "Jurusan", Href: "/adm/jurusan", Perm: "jurusan.view", Icon: "branch", Active: active == "jurusan"},
-			{Label: "Pengguna", Href: "/adm/pengguna", Perm: "user.view", Icon: "usercog", Active: active == "pengguna"},
 			{Label: "Agama", Href: "/adm/agama", Perm: "agama.view", Icon: "moon", Active: active == "agama"},
+			{Label: "Matpel", Href: "/adm/matpel", Perm: "matpel.view", Icon: "book", Active: active == "matpel"},
+			{Label: "Pengguna", Href: "/adm/pengguna", Perm: "user.view", Icon: "usercog", Active: active == "pengguna"},
 		}},
 		{Label: "Persiapan", Icon: "clipboard", Color: "red", Items: []NavItem{
 			{Label: "Banksoal", Href: "/adm/banksoal", Perm: "bank.view", Icon: "archive", Active: active == "banksoal"},
@@ -37,6 +37,7 @@ func MenuGroups(active string) []NavGroup {
 			{Label: "Instansi", Href: "/adm/setting", Perm: "setting.view", Icon: "building", Active: active == "setting"},
 			{Label: "Hak akses", Href: "/adm/hak-akses", Perm: "setting.menu", Icon: "shield", Active: active == "hak-akses"},
 			{Label: "Audit log", Href: "/adm/audit", Perm: "audit.view", Icon: "list", Active: active == "audit"},
+			{Label: "Acuan UI", Href: "/adm/acuan-ui", Perm: "setting.menu", Icon: "palette", Active: active == "acuan-ui"},
 		}},
 	}
 	for i := range groups {

@@ -88,5 +88,5 @@ func lookupReligion(m map[string]int16, v string) int16 {
 
 // Summary mengembalikan ringkasan hasil import dalam satu baris.
 func (r StudentResult) Summary() string {
-	return fmt.Sprintf("peserta dibuat=%d galat=%d", r.Created, len(r.Errors))
+	return fmt.Sprintf("%d peserta dibuat, %d baris gagal", r.Created, len(r.Errors))
 }

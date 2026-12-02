@@ -73,44 +73,47 @@ func eventFormAction(e *EventFormView) string {
 
 templ eventFormBody(e *EventFormView, errMsg string, csrf string) {
 	<div class="mx-auto max-w-3xl">
-		<div class="mb-4 flex items-center justify-between">
+		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<h1 class="page-title">{ eventFormTitle(e) }</h1>
-			<a href="/adm/event" class="text-sm text-brand-600 hover:underline">Kembali</a>
+			<a href="/adm/event" class="btn btn-secondary">
+				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
+				Kembali
+			</a>
 		</div>
 		if errMsg != "" {
 			<div class="alert alert-err mb-4">{ errMsg }</div>
 		}
 		<form method="post" action={ templ.SafeURL(eventFormAction(e)) } class="card p-6 space-y-4">
 			@csrfField(csrf)
-			<div class="grid gap-4 sm:grid-cols-2">
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				<label class="block">
-					<span class="mb-1 block text-sm font-medium text-slate-700">Kode</span>
+					<span class="label">Kode</span>
 					<input name="code" value={ e.Code } required class="field w-full"/>
 				</label>
 				<label class="block">
-					<span class="mb-1 block text-sm font-medium text-slate-700">Nama</span>
+					<span class="label">Nama</span>
 					<input name="name" value={ e.Name } required class="field w-full"/>
 				</label>
 				<label class="block">
-					<span class="mb-1 block text-sm font-medium text-slate-700">Tanggal mulai</span>
+					<span class="label">Tanggal mulai</span>
 					<input type="date" name="starts_on" value={ e.StartsOn } class="field w-full"/>
 				</label>
 				<label class="block">
-					<span class="mb-1 block text-sm font-medium text-slate-700">Tanggal selesai</span>
+					<span class="label">Tanggal selesai</span>
 					<input type="date" name="ends_on" value={ e.EndsOn } class="field w-full"/>
 				</label>
 			</div>
 			<label class="block">
-				<span class="mb-1 block text-sm font-medium text-slate-700">Keterangan</span>
+				<span class="label">Keterangan</span>
 				<textarea name="description" rows="3" class="field w-full">{ e.Description }</textarea>
 			</label>
-			<label class="flex items-center gap-2 text-sm text-slate-700">
-				<input type="checkbox" name="is_active" value="1" checked?={ e.IsActive } class="chk h-4 w-4"/>
+			<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+				<input type="checkbox" name="is_active" value="1" checked?={ e.IsActive } class="chk"/>
 				<span>Aktif</span>
 			</label>
-			<div class="flex items-center gap-2">
-				<button type="submit" class="btn btn-primary">Simpan</button>
+			<div class="flex justify-between">
 				<a href="/adm/event" class="btn btn-secondary">Batal</a>
+				<button type="submit" class="btn btn-primary">Simpan</button>
 			</div>
 		</form>
 	</div>
@@ -125,22 +128,25 @@ templ eventDetailBody(v EventDetailView, errMsg string, csrf string) {
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div>
 				<h1 class="page-title">{ v.Event.Name }</h1>
-				<p class="text-sm text-slate-500">{ v.Event.Code }</p>
+				<p class="mt-1 font-mono text-sm text-slate-500">{ v.Event.Code }</p>
 			</div>
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-2">
 				<a href={ templ.SafeURL("/adm/event/" + v.Event.ID + "/kartu") } target="_blank" class="btn btn-secondary">Kartu peserta</a>
 				<a href={ templ.SafeURL("/adm/event/" + v.Event.ID + "/hadir") } target="_blank" class="btn btn-secondary">Daftar hadir</a>
 				<a href={ templ.SafeURL("/adm/event/" + v.Event.ID + "/edit") } class="btn btn-secondary">Ubah</a>
-				<a href="/adm/event" class="text-sm text-brand-600 hover:underline">Kembali</a>
+				<a href="/adm/event" class="btn btn-secondary">
+				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
+				Kembali
+			</a>
 			</div>
 		</div>
 		if errMsg != "" {
 			<div class="alert alert-err">{ errMsg }</div>
 		}
-		<form method="get" action={ templ.SafeURL("/adm/event/" + v.Event.ID + "/kartu") } target="_blank" class="card flex flex-wrap items-end gap-3 p-4">
+		<form method="get" action={ templ.SafeURL("/adm/event/" + v.Event.ID + "/kartu") } target="_blank" class="card flex flex-wrap items-end gap-3 p-5">
 			<div class="min-w-[160px]">
-				<label class="label">Ruang</label>
-				<select name="ruang" class="field w-full">
+				<label class="label" for="kartu-ruang">Ruang</label>
+				<select id="kartu-ruang" name="ruang" class="field w-full">
 					<option value="">Semua ruang</option>
 					for _, r := range v.Rooms {
 						<option value={ r.ID }>{ r.Name }</option>
@@ -148,8 +154,8 @@ templ eventDetailBody(v EventDetailView, errMsg string, csrf string) {
 				</select>
 			</div>
 			<div class="min-w-[160px]">
-				<label class="label">Jurusan</label>
-				<select name="major_id" class="field w-full">
+				<label class="label" for="kartu-jurusan">Jurusan</label>
+				<select id="kartu-jurusan" name="major_id" class="field w-full">
 					<option value="">Semua jurusan</option>
 					for _, o := range v.Majors {
 						<option value={ o.Value }>{ o.Label }</option>
@@ -157,8 +163,8 @@ templ eventDetailBody(v EventDetailView, errMsg string, csrf string) {
 				</select>
 			</div>
 			<div class="min-w-[160px]">
-				<label class="label">Grup</label>
-				<select name="group_id" class="field w-full">
+				<label class="label" for="kartu-grup">Grup</label>
+				<select id="kartu-grup" name="group_id" class="field w-full">
 					<option value="">Semua grup</option>
 					for _, o := range v.Groups {
 						<option value={ o.Value }>{ o.Label }</option>
@@ -167,55 +173,59 @@ templ eventDetailBody(v EventDetailView, errMsg string, csrf string) {
 			</div>
 			<button type="submit" class="btn btn-secondary">Cetak kartu terfilter</button>
 		</form>
-		<div class="grid gap-6 lg:grid-cols-2">
+		<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
 			<section class="card p-6">
-				<h2 class="mb-3 text-base font-semibold text-slate-800">Ruang</h2>
-				<form method="post" action={ templ.SafeURL("/adm/event/" + v.Event.ID + "/ruang") } class="mb-4 grid gap-2 sm:grid-cols-4">
+				<h2 class="mb-3 text-lg font-extrabold text-slate-900">Ruang</h2>
+				<form method="post" action={ templ.SafeURL("/adm/event/" + v.Event.ID + "/ruang") } class="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-4">
 					@csrfField(csrf)
-					<input name="name" placeholder="Nama ruang" required class="field sm:col-span-2"/>
-					<input name="capacity" type="number" min="0" value="0" placeholder="Kapasitas" class="field"/>
-					<input name="location" placeholder="Lokasi" class="field"/>
+					<input name="name" placeholder="Nama ruang" aria-label="Nama ruang" required class="field sm:col-span-2"/>
+					<input name="capacity" type="number" min="0" value="0" placeholder="Kapasitas" aria-label="Kapasitas" class="field"/>
+					<input name="location" placeholder="Lokasi" aria-label="Lokasi" class="field"/>
 					<button type="submit" class="btn btn-primary sm:col-span-4">Tambah ruang</button>
 				</form>
 				if len(v.Rooms) == 0 {
-					<p class="text-sm text-slate-500">Belum ada ruang</p>
+					<p class="text-sm text-slate-500">Belum ada ruang. Tambahkan ruang lewat form di atas, lalu isi pesertanya.</p>
 				} else {
-					<table class="w-full text-sm">
-						<thead class="text-left text-xs uppercase text-slate-500">
+					<div class="-mx-6 overflow-x-auto">
+					<table class="min-w-full text-left">
+						<thead>
 							<tr>
-								<th class="py-2">Nama</th>
-								<th class="py-2">Lokasi</th>
-								<th class="py-2 text-right">Kapasitas</th>
-								<th class="py-2 text-right">Peserta</th>
-								<th class="py-2"></th>
+								<th>Nama</th>
+								<th>Lokasi</th>
+								<th class="text-right">Kapasitas</th>
+								<th class="text-right">Peserta</th>
+								<th class="text-right">Aksi</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100">
 							for _, r := range v.Rooms {
 								<tr>
-									<td class="py-2">{ r.Name }</td>
-									<td class="py-2 text-slate-600">{ r.Location }</td>
-									<td class="py-2 text-right">{ fmtInt(int(r.Capacity)) }</td>
-									<td class="py-2 text-right">{ fmtInt(int(r.MemberCount)) }</td>
-									<td class="py-2 text-right">
-										<form method="post" action={ templ.SafeURL("/adm/event/ruang/" + r.ID + "/hapus") } class="inline">
+									<td class="font-bold text-slate-900">{ r.Name }</td>
+									<td class="text-slate-600">{ r.Location }</td>
+									<td class="text-right font-mono">{ fmtInt(int(r.Capacity)) }</td>
+									<td class="text-right font-mono">{ fmtInt(int(r.MemberCount)) }</td>
+									<td class="whitespace-nowrap text-right">
+										<form method="post" action={ templ.SafeURL("/adm/event/ruang/" + r.ID + "/hapus") } class="row-acts" data-confirm={ "Hapus ruang " + r.Name + "? Peserta di ruang ini ikut dilepas." }>
 											@csrfField(csrf)
-											<button type="submit" class="text-xs text-red-600 hover:underline">Hapus</button>
+											<button type="submit" class="row-act row-act-danger">
+												@templ.Raw(iconSVG("trash", ""))
+												Hapus
+											</button>
 										</form>
 									</td>
 								</tr>
 								<tr>
-									<td colspan="5" class="pb-3">
-										<div class="rounded border border-slate-200 bg-slate-50 p-3">
+									<td colspan="5" class="pt-0">
+										<div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
 											<form method="post" action={ templ.SafeURL("/adm/event/ruang/" + r.ID + "/anggota") } class="mb-2 flex flex-wrap items-end gap-2">
 												@csrfField(csrf)
-												<input name="exam_nos" placeholder="Nomor ujian, pisahkan koma" class="field min-w-48 flex-1"/>
-												<button type="submit" class="btn btn-secondary">Tambah peserta</button>
+												<input name="exam_nos" placeholder="Nomor ujian, pisahkan koma" aria-label={ "Nomor ujian untuk " + r.Name } class="field field-sm min-w-48 flex-1"/>
+												<button type="submit" class="btn btn-secondary btn-sm">Tambah peserta</button>
 											</form>
 											<form method="post" action={ templ.SafeURL("/adm/event/ruang/" + r.ID + "/unggah") } enctype="multipart/form-data" class="flex flex-wrap items-end gap-2">
 												@csrfField(csrf)
-												<input type="file" name="file" accept=".txt,.csv" required class="field flex-1"/>
-												<button type="submit" class="btn btn-secondary">Unggah daftar</button>
+												<input type="file" name="file" accept=".txt,.csv" required aria-label={ "Berkas daftar peserta " + r.Name } class="field field-sm flex-1"/>
+												<button type="submit" class="btn btn-secondary btn-sm">Unggah daftar</button>
 											</form>
 										</div>
 									</td>
@@ -223,58 +233,69 @@ templ eventDetailBody(v EventDetailView, errMsg string, csrf string) {
 							}
 						</tbody>
 					</table>
+					</div>
 				}
 			</section>
 			<section class="card p-6">
-				<h2 class="mb-3 text-base font-semibold text-slate-800">Sesi</h2>
-				<form method="post" action={ templ.SafeURL("/adm/event/" + v.Event.ID + "/sesi") } class="mb-4 grid gap-2 sm:grid-cols-2">
+				<h2 class="mb-3 text-lg font-extrabold text-slate-900">Sesi</h2>
+				<form method="post" action={ templ.SafeURL("/adm/event/" + v.Event.ID + "/sesi") } class="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
 					@csrfField(csrf)
-					<input name="name" placeholder="Nama sesi" required class="field sm:col-span-2"/>
-					<input name="starts_at" type="datetime-local" required class="field"/>
-					<input name="ends_at" type="datetime-local" required class="field"/>
+					<input name="name" placeholder="Nama sesi" aria-label="Nama sesi" required class="field sm:col-span-2"/>
+					<input name="starts_at" type="datetime-local" aria-label="Mulai" title="Mulai" required class="field"/>
+					<input name="ends_at" type="datetime-local" aria-label="Selesai" title="Selesai" required class="field"/>
 					<label class="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
-						<input type="checkbox" name="is_default" value="1" class="chk h-4 w-4"/>
+						<input type="checkbox" name="is_default" value="1" class="chk"/>
 						<span>Jadikan sesi utama</span>
 					</label>
 					<button type="submit" class="btn btn-primary sm:col-span-2">Tambah sesi</button>
 				</form>
 				if len(v.Sessions) == 0 {
-					<p class="text-sm text-slate-500">Belum ada sesi</p>
+					<p class="text-sm text-slate-500">Belum ada sesi. Tambahkan sesi lewat form di atas.</p>
 				} else {
-					<table class="w-full text-sm">
-						<thead class="text-left text-xs uppercase text-slate-500">
+					<div class="-mx-6 overflow-x-auto">
+					<table class="min-w-full text-left">
+						<thead>
 							<tr>
-								<th class="py-2">Nama</th>
-								<th class="py-2">Mulai</th>
-								<th class="py-2">Selesai</th>
-								<th class="py-2"></th>
+								<th>Nama</th>
+								<th>Mulai</th>
+								<th>Selesai</th>
+								<th class="text-right">Aksi</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100">
 							for _, s := range v.Sessions {
 								<tr>
-									<td class="py-2">
-										{ s.Name }
+									<td>
+										<span class="font-bold text-slate-900">{ s.Name }</span>
 										if s.IsDefault {
-											<span class="ml-1 rounded bg-brand-50 px-1.5 py-0.5 text-xs text-brand-700">utama</span>
+											<span class="badge badge-info ml-1">Utama</span>
 										}
 									</td>
-									<td class="py-2 text-slate-600">{ s.StartsAt }</td>
-									<td class="py-2 text-slate-600">{ s.EndsAt }</td>
-									<td class="py-2 text-right">
-										<form method="post" action={ templ.SafeURL("/adm/event/sesi/" + s.ID + "/salin") } class="inline">
-											@csrfField(csrf)
-											<button type="submit" class="mr-2 text-xs text-slate-600 hover:underline">Salin</button>
-										</form>
-										<form method="post" action={ templ.SafeURL("/adm/event/sesi/" + s.ID + "/hapus") } class="inline">
-											@csrfField(csrf)
-											<button type="submit" class="text-xs text-red-600 hover:underline">Hapus</button>
-										</form>
+									<td class="whitespace-nowrap text-slate-600">{ s.StartsAt }</td>
+									<td class="whitespace-nowrap text-slate-600">{ s.EndsAt }</td>
+									<td class="whitespace-nowrap text-right">
+										<div class="row-acts">
+											<form method="post" action={ templ.SafeURL("/adm/event/sesi/" + s.ID + "/salin") } class="contents">
+												@csrfField(csrf)
+												<button type="submit" class="row-act">
+													@templ.Raw(iconSVG("layers", ""))
+													Salin
+												</button>
+											</form>
+											<form method="post" action={ templ.SafeURL("/adm/event/sesi/" + s.ID + "/hapus") } class="contents" data-confirm={ "Hapus sesi " + s.Name + "?" }>
+												@csrfField(csrf)
+												<button type="submit" class="row-act row-act-danger">
+													@templ.Raw(iconSVG("trash", ""))
+													Hapus
+												</button>
+											</form>
+										</div>
 									</td>
 								</tr>
 							}
 						</tbody>
 					</table>
+					</div>
 				}
 			</section>
 		</div>

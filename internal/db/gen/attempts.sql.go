@@ -232,6 +232,27 @@ func (q *Queries) InsertAttemptEvent(ctx context.Context, arg InsertAttemptEvent
 	return err
 }
 
+const isStudentEnrolled = `-- name: IsStudentEnrolled :one
+SELECT EXISTS (SELECT 1 FROM exam_schedule_students ss
+               WHERE ss.schedule_id = $1::uuid AND ss.student_id = $2::uuid)
+    OR EXISTS (SELECT 1 FROM exam_schedules sc
+               JOIN group_members gm ON gm.group_id = sc.target_group_id
+               WHERE sc.id = $1::uuid AND gm.student_id = $2::uuid)
+`
+
+type IsStudentEnrolledParams struct {
+	ScheduleID uuid.UUID `json:"schedule_id"`
+	StudentID  uuid.UUID `json:"student_id"`
+}
+
+// Peserta terdaftar di jadwal bila dipilih langsung atau anggota group target.
+func (q *Queries) IsStudentEnrolled(ctx context.Context, arg IsStudentEnrolledParams) (pgtype.Bool, error) {
+	row := q.db.QueryRow(ctx, isStudentEnrolled, arg.ScheduleID, arg.StudentID)
+	var column_1 pgtype.Bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listAnswers = `-- name: ListAnswers :many
 SELECT DISTINCT ON (question_id) question_id, part_index, answer, is_doubtful, version, updated_at
 FROM attempt_answers
@@ -519,6 +540,64 @@ func (q *Queries) ListScheduleStudentsWithoutAttempt(ctx context.Context, schedu
 	return items, nil
 }
 
+const listStudentResults = `-- name: ListStudentResults :many
+SELECT a.id AS attempt_id, sc.id AS schedule_id, sc.name AS schedule_name,
+       e.name AS event_name, sc.show_result, sc.duration_min,
+       a.status, a.score, a.started_at, a.submitted_at
+FROM exam_attempts a
+JOIN exam_schedules sc ON sc.id = a.schedule_id
+JOIN events e ON e.id = sc.event_id
+WHERE a.student_id = $1
+  AND a.status IN ('submitted', 'graded')
+ORDER BY a.submitted_at DESC NULLS LAST, a.created_at DESC
+LIMIT 100
+`
+
+type ListStudentResultsRow struct {
+	AttemptID    uuid.UUID          `json:"attempt_id"`
+	ScheduleID   uuid.UUID          `json:"schedule_id"`
+	ScheduleName string             `json:"schedule_name"`
+	EventName    string             `json:"event_name"`
+	ShowResult   bool               `json:"show_result"`
+	DurationMin  int32              `json:"duration_min"`
+	Status       string             `json:"status"`
+	Score        pgtype.Numeric     `json:"score"`
+	StartedAt    pgtype.Timestamptz `json:"started_at"`
+	SubmittedAt  pgtype.Timestamptz `json:"submitted_at"`
+}
+
+// Riwayat ujian yang sudah selesai milik satu peserta (semua tanggal).
+func (q *Queries) ListStudentResults(ctx context.Context, studentID uuid.UUID) ([]ListStudentResultsRow, error) {
+	rows, err := q.db.Query(ctx, listStudentResults, studentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStudentResultsRow{}
+	for rows.Next() {
+		var i ListStudentResultsRow
+		if err := rows.Scan(
+			&i.AttemptID,
+			&i.ScheduleID,
+			&i.ScheduleName,
+			&i.EventName,
+			&i.ShowResult,
+			&i.DurationMin,
+			&i.Status,
+			&i.Score,
+			&i.StartedAt,
+			&i.SubmittedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStudentSchedulesToday = `-- name: ListStudentSchedulesToday :many
 SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min, sc.token,
        sc.token_expires_at, sc.is_active, sc.show_result, sc.use_token,
@@ -529,10 +608,10 @@ SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min, sc.token,
        (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part_count
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id
-JOIN exam_schedule_students ss ON ss.schedule_id = sc.id
 LEFT JOIN event_sessions s ON s.id = sc.session_id
 LEFT JOIN event_rooms r ON r.id = sc.room_id
-WHERE ss.student_id = $1
+WHERE (EXISTS (SELECT 1 FROM exam_schedule_students ss WHERE ss.schedule_id = sc.id AND ss.student_id = $1)
+       OR EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = sc.target_group_id AND gm.student_id = $1))
   AND (e.starts_on IS NULL OR e.starts_on <= CURRENT_DATE)
   AND (e.ends_on IS NULL OR e.ends_on >= CURRENT_DATE)
 ORDER BY e.starts_on NULLS FIRST, sc.name

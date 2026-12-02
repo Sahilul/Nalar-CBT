@@ -114,6 +114,11 @@ func (w *AutoSubmit) tick(ctx context.Context) {
 	for _, r := range rows {
 		if _, err := w.exams.ApplyEvent(ctx, r.ID, attempt.EventTimeout, 0); err != nil {
 			w.log.Warn("auto-submit gagal", "attempt", r.ID, "err", err)
+			continue
+		}
+		// Nilai langsung dihitung seperti submit manual.
+		if _, _, err := w.exams.Grade(ctx, r.ID); err != nil {
+			w.log.Warn("penilaian auto-submit gagal", "attempt", r.ID, "err", err)
 		}
 	}
 	if len(rows) > 0 {

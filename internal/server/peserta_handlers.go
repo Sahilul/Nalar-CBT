@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"nalar/internal/domain/attempt"
+	"nalar/internal/domain/question"
 	"nalar/internal/exam"
 	"nalar/internal/service"
 )
@@ -36,6 +37,7 @@ func (a *App) registerPesertaRoutes(f *fiber.App) {
 	g.Post("/login", a.handlePesertaLogin)
 	g.Post("/logout", a.handlePesertaLogout)
 	g.Get("/jadwal", a.handlePesertaSchedules)
+	g.Get("/hasil", a.handlePesertaResults)
 	g.Post("/token", a.handlePesertaValidateToken)
 	g.Post("/mulai", a.handlePesertaStart)
 	g.Get("/soal", a.handlePesertaPaket)
@@ -119,16 +121,24 @@ func (a *App) handlePesertaLogin(c *fiber.Ctx) error {
 	if err := a.loginGate.Wait(c.UserContext()); err != nil {
 		return apiErr(c, fiber.StatusServiceUnavailable, "BUSY", "Server sibuk, coba lagi")
 	}
+	limKey := "peserta:" + strings.ToUpper(strings.TrimSpace(in.ExamNo))
+	if ok, err := a.pesertaLimiter.Allowed(c.UserContext(), limKey); err == nil && !ok {
+		return apiErr(c, fiber.StatusTooManyRequests, "TOO_MANY", "Terlalu banyak percobaan login. Coba lagi dalam 5 menit atau hubungi pengawas.")
+	}
 	p, err := a.exams.LoginParticipant(c.UserContext(), in.ExamNo, in.Password)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInactive):
 			return apiErr(c, fiber.StatusForbidden, "INACTIVE", "Peserta tidak aktif")
 		default:
+			if _, ferr := a.pesertaLimiter.Fail(c.UserContext(), limKey); ferr != nil {
+				a.log.Warn("catat login peserta gagal", "err", ferr)
+			}
 			return apiErr(c, fiber.StatusUnauthorized, "LOGIN_FAILED", "Nomor ujian atau password salah")
 		}
 	}
 	ctx := c.UserContext()
+	_ = a.pesertaLimiter.Reset(ctx, limKey)
 	in.DeviceID = strings.TrimSpace(in.DeviceID)
 	if in.DeviceID != "" {
 		if _, err := a.devices.Register(ctx, p.ID, in.DeviceID, in.DeviceOS, in.DeviceName, c.IP()); err != nil {
@@ -229,9 +239,48 @@ func (a *App) handlePesertaSchedules(c *fiber.Ctx) error {
 	return apiOK(c, fiber.Map{"schedules": items, "server_time": time.Now()})
 }
 
+// handlePesertaResults mengembalikan riwayat hasil ujian milik peserta.
+// Nilai hanya dikirim bila jadwal mengizinkan (show_result); selain itu null.
+func (a *App) handlePesertaResults(c *fiber.Ctx) error {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+	}
+	studentID, err := uuid.Parse(sess.StudentID)
+	if err != nil {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid")
+	}
+	rows, err := a.exams.ListStudentResults(c.UserContext(), studentID)
+	if err != nil {
+		a.log.Error("daftar hasil peserta gagal", "err", err)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat hasil ujian")
+	}
+	items := make([]fiber.Map, 0, len(rows))
+	for _, r := range rows {
+		var score *float64
+		if r.ShowResult {
+			score = r.Score
+		}
+		items = append(items, fiber.Map{
+			"attempt_id":   r.AttemptID.String(),
+			"schedule_id":  r.ScheduleID.String(),
+			"name":         r.ScheduleName,
+			"event_name":   r.EventName,
+			"duration_min": r.DurationMin,
+			"status":       r.Status,
+			"show_result":  r.ShowResult,
+			"score":        score,
+			"started_at":   r.StartedAt,
+			"submitted_at": r.SubmittedAt,
+		})
+	}
+	return apiOK(c, fiber.Map{"results": items})
+}
+
 // handlePesertaValidateToken memvalidasi token jadwal.
 func (a *App) handlePesertaValidateToken(c *fiber.Ctx) error {
-	if _, ok := a.pesertaFromCookie(c); !ok {
+	sess, ok := a.pesertaFromCookie(c)
+	if !ok {
 		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
 	}
 	var in struct {
@@ -245,6 +294,13 @@ func (a *App) handlePesertaValidateToken(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Jadwal tidak valid")
 	}
+	studentID, err := uuid.Parse(sess.StudentID)
+	if err != nil {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid")
+	}
+	if ok, err := a.requireEnrolled(c, scheduleID, studentID); !ok {
+		return err
+	}
 	if err := a.exams.ValidateToken(c.UserContext(), scheduleID, in.Token); err != nil {
 		switch {
 		case errors.Is(err, service.ErrTokenExpired):
@@ -254,6 +310,22 @@ func (a *App) handlePesertaValidateToken(c *fiber.Ctx) error {
 		}
 	}
 	return apiOK(c, nil)
+}
+
+// requireEnrolled menolak peserta yang tidak terdaftar di jadwal.
+// Hasil pertama false berarti respons penolakan sudah ditulis dan
+// handler wajib berhenti dengan mengembalikan error kedua (bisa nil,
+// karena apiErr mengembalikan nil setelah JSON berhasil ditulis).
+func (a *App) requireEnrolled(c *fiber.Ctx, scheduleID, studentID uuid.UUID) (bool, error) {
+	ok, err := a.exams.IsEnrolled(c.UserContext(), scheduleID, studentID)
+	if err != nil {
+		a.log.Error("cek pendaftaran peserta gagal", "err", err)
+		return false, apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memeriksa jadwal")
+	}
+	if !ok {
+		return false, apiErr(c, fiber.StatusForbidden, "NOT_ENROLLED", "Kamu tidak terdaftar di jadwal ini")
+	}
+	return true, nil
 }
 
 // handlePesertaStart memulai attempt peserta.
@@ -284,6 +356,9 @@ func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 	if !cfg.IsActive {
 		return apiErr(c, fiber.StatusForbidden, "INACTIVE", "Jadwal tidak aktif")
 	}
+	if ok, err := a.requireEnrolled(c, scheduleID, studentID); !ok {
+		return err
+	}
 	if err := a.exams.ValidateToken(c.UserContext(), scheduleID, in.Token); err != nil {
 		switch {
 		case errors.Is(err, service.ErrTokenExpired):
@@ -296,6 +371,11 @@ func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 	if err != nil {
 		a.log.Error("buat attempt gagal", "err", err)
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memulai ujian")
+	}
+	if att.Status == attempt.StatusSubmitted || att.Status == attempt.StatusGraded {
+		// Sesi tidak diikat ke attempt yang sudah selesai agar peserta
+		// tidak bisa kembali ke layar soal.
+		return apiErr(c, fiber.StatusConflict, "ALREADY_SUBMITTED", "Kamu sudah menyelesaikan ujian ini")
 	}
 	if att.Status == attempt.StatusNotStarted {
 		// Peserta baru tidak boleh mulai saat jadwal dijeda; yang sudah
@@ -385,15 +465,28 @@ func (a *App) handlePesertaPaket(c *fiber.Ctx) error {
 	return apiOK(c, fiber.Map{"parts": parts})
 }
 
+// maxAnswerBody adalah batas ukuran body simpan jawaban.
+const maxAnswerBody = 64 << 10
+
 // handlePesertaAnswer menyimpan satu jawaban.
 func (a *App) handlePesertaAnswer(c *fiber.Ctx) error {
+	return a.savePesertaAnswer(c, false)
+}
+
+// savePesertaAnswer memvalidasi dan menyimpan jawaban/ragu-ragu.
+//
+// Part soal, status attempt, dan tenggat diturunkan dari server; nilai
+// part_index kiriman klien diabaikan.
+func (a *App) savePesertaAnswer(c *fiber.Ctx, doubtfulOnly bool) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
 		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
 	}
+	if len(c.Body()) > maxAnswerBody {
+		return apiErr(c, fiber.StatusRequestEntityTooLarge, "TOO_LARGE", "Jawaban terlalu besar")
+	}
 	var in struct {
 		QuestionID string          `json:"question_id"`
-		PartIndex  int             `json:"part_index"`
 		Answer     json.RawMessage `json:"answer"`
 		Doubtful   bool            `json:"doubtful"`
 		Version    int64           `json:"version"`
@@ -409,11 +502,32 @@ func (a *App) handlePesertaAnswer(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Soal tidak valid")
 	}
-	if err := a.exams.SaveAnswer(c.UserContext(), attemptID, questionID, in.PartIndex, in.Answer, in.Doubtful, in.Version); err != nil {
+	v, err := a.exams.SaveAnswerChecked(c.UserContext(), service.AnswerInput{
+		AttemptID:  attemptID,
+		QuestionID: questionID,
+		Answer:     in.Answer,
+		Doubtful:   in.Doubtful,
+		ClientSeq:  in.Version,
+	})
+	switch {
+	case err == nil:
+	case errors.Is(err, service.ErrStaleAnswer):
+		// Kiriman lama tiba setelah yang baru: abaikan tanpa error.
+		return apiOK(c, fiber.Map{"version": in.Version, "stale": true, "doubtful": in.Doubtful})
+	case errors.Is(err, service.ErrAnswerClosed), errors.Is(err, service.ErrAttemptNotFound):
+		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Ujian sudah ditutup; jawaban tidak dapat diubah")
+	case errors.Is(err, service.ErrQuestionNotInPart):
+		return apiErr(c, fiber.StatusConflict, "WRONG_PART", "Soal ini tidak ada di bagian yang sedang dikerjakan")
+	case errors.Is(err, question.ErrBadAnswer):
+		return apiErr(c, fiber.StatusBadRequest, "BAD_ANSWER", "Format jawaban tidak valid")
+	default:
 		a.log.Error("simpan jawaban gagal", "err", err)
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyimpan jawaban")
 	}
-	return apiOK(c, fiber.Map{"version": in.Version})
+	if doubtfulOnly {
+		return apiOK(c, fiber.Map{"doubtful": in.Doubtful, "version": v})
+	}
+	return apiOK(c, fiber.Map{"version": v})
 }
 
 // handlePesertaAnswers mengembalikan jawaban tersimpan.
@@ -445,32 +559,7 @@ func (a *App) handlePesertaAnswers(c *fiber.Ctx) error {
 
 // handlePesertaDoubtful menandai ragu-ragu.
 func (a *App) handlePesertaDoubtful(c *fiber.Ctx) error {
-	sess, ok := a.pesertaFromCookie(c)
-	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
-	}
-	var in struct {
-		QuestionID string          `json:"question_id"`
-		PartIndex  int             `json:"part_index"`
-		Answer     json.RawMessage `json:"answer"`
-		Doubtful   bool            `json:"doubtful"`
-		Version    int64           `json:"version"`
-	}
-	if err := c.BodyParser(&in); err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Permintaan tidak valid")
-	}
-	attemptID, err := uuid.Parse(sess.AttemptID)
-	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
-	}
-	questionID, err := uuid.Parse(in.QuestionID)
-	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Soal tidak valid")
-	}
-	if err := a.exams.SaveAnswer(c.UserContext(), attemptID, questionID, in.PartIndex, in.Answer, in.Doubtful, in.Version); err != nil {
-		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyimpan")
-	}
-	return apiOK(c, fiber.Map{"doubtful": in.Doubtful})
+	return a.savePesertaAnswer(c, true)
 }
 
 // handlePesertaNextPart memindahkan attempt ke part berikutnya.

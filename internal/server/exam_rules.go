@@ -100,7 +100,7 @@ func (a *App) unansweredInPart(c *fiber.Ctx, scheduleID, attemptID uuid.UUID, pa
 	}
 	empty := 0
 	for _, p := range paket.Parts {
-		if int32(p.Index) != part {
+		if int64(p.Index) != int64(part) {
 			continue
 		}
 		for _, q := range p.Questions {
@@ -121,7 +121,7 @@ func (a *App) transitionLeft(c *fiber.Ctx, attemptID string, transitionSec int32
 	if err != nil {
 		return 0
 	}
-	left := time.UnixMilli(ms).Add(time.Duration(transitionSec) * time.Second).Sub(time.Now())
+	left := time.Until(time.UnixMilli(ms).Add(time.Duration(transitionSec) * time.Second))
 	if left <= 0 {
 		return 0
 	}

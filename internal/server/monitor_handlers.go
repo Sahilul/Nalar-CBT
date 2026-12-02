@@ -215,6 +215,11 @@ func (a *App) handleMonitorReset(c *fiber.Ctx) error {
 	if err := a.monitors.ResetAttempt(c.UserContext(), attemptID); err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal reset ujian")
 	}
+	// Jawaban & kunci di cache Redis harus ikut hilang, kalau tidak jawaban
+	// attempt lama muncul lagi dan ujian ulang tidak bisa menyimpan jawaban.
+	if err := a.exams.ClearAnswerCache(c.UserContext(), attemptID); err != nil {
+		a.log.Warn("hapus cache jawaban gagal", "attempt", attemptID, "err", err)
+	}
 	a.audit(c, "monitor.reset", attemptID.String(), nil)
 	a.broadcastMonitor(c, attemptID, "reset")
 	return apiOK(c, fiber.Map{"ok": true})

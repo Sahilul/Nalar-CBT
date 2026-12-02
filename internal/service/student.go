@@ -315,6 +315,27 @@ func (s *StudentService) MajorLookup(ctx context.Context) (map[string]string, er
 	return out, nil
 }
 
+// ExistingExamNos mengembalikan nomor ujian dari daftar yang sudah terdaftar.
+func (s *StudentService) ExistingExamNos(ctx context.Context, nos []string) (map[string]bool, error) {
+	out := make(map[string]bool)
+	if len(nos) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT exam_no FROM students WHERE exam_no = ANY($1)`, nos)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var no string
+		if err := rows.Scan(&no); err != nil {
+			return nil, err
+		}
+		out[no] = true
+	}
+	return out, rows.Err()
+}
+
 // ReligionLookup memetakan kode dan nama agama (huruf besar) ke ID.
 func (s *StudentService) ReligionLookup(ctx context.Context) (map[string]int16, error) {
 	rows, err := s.q.ListReligions(ctx)

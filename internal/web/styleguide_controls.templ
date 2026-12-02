@@ -1,0 +1,157 @@
+package web
+
+templ sgButtons() {
+	@sgSection("tombol", "Tombol", "Satu tombol primary per area (header halaman, footer modal). Urutan di footer: Batal (secondary) di kiri, aksi utama di kanan. Ukuran default di header dan modal; btn-sm hanya di dalam card atau toolbar tabel.") {
+		<div class="space-y-5">
+			<div class="flex flex-wrap items-center gap-3">
+				<button type="button" class="btn btn-primary">Simpan</button>
+				<button type="button" class="btn btn-secondary">Batal</button>
+				<button type="button" class="btn btn-success">Buka ujian</button>
+				<button type="button" class="btn btn-danger">Hapus permanen</button>
+				<button type="button" class="btn btn-danger-soft">Hapus terpilih</button>
+				<button type="button" class="btn btn-primary" disabled>Nonaktif</button>
+			</div>
+			<div class="flex flex-wrap items-center gap-3">
+				<button type="button" class="btn btn-primary btn-sm">Simpan</button>
+				<button type="button" class="btn btn-secondary btn-sm">Batal</button>
+				<button type="button" class="btn btn-danger-soft btn-sm">Hapus terpilih</button>
+			</div>
+			<div class="flex flex-wrap items-center gap-3">
+				<button type="button" class="btn btn-primary">
+					@templ.Raw(iconSVG("plus", "size-[18px]"))
+					Tambah
+				</button>
+				<button type="button" class="btn btn-secondary">
+					@templ.Raw(iconSVG("download", "size-[18px]"))
+					Unduh template
+				</button>
+				<button type="button" class="btn btn-secondary btn-icon" aria-label="Cari" title="Cari">
+					@templ.Raw(iconSVG("search", "size-[18px]"))
+				</button>
+				<button type="button" class="btn btn-danger-soft btn-icon btn-sm" aria-label="Hapus" title="Hapus">
+					@templ.Raw(iconSVG("trash", "size-4"))
+				</button>
+			</div>
+			<div class="overflow-x-auto">
+				<table class="w-full min-w-[36rem] text-left text-sm">
+					<thead class="text-xs uppercase text-slate-500">
+						<tr><th class="py-2 pr-4">Kelas</th><th class="py-2 pr-4">Dipakai untuk</th></tr>
+					</thead>
+					<tbody class="divide-y divide-slate-100">
+						@sgRuleRow("btn btn-primary", "Aksi utama: Simpan, Tambah, Kirim")
+						@sgRuleRow("btn btn-secondary", "Aksi pendamping: Batal, Import Excel, Unduh, Kembali di header")
+						@sgRuleRow("btn btn-success", "Membuka atau memulai sesuatu: Buka ujian, Aktifkan")
+						@sgRuleRow("btn btn-danger", "Konfirmasi hapus di dalam dialog")
+						@sgRuleRow("btn btn-danger-soft", "Pemicu hapus di toolbar: Hapus terpilih, Reset")
+						@sgRuleRow("btn-sm", "Di dalam card, toolbar tabel, baris daftar")
+						@sgRuleRow("btn-icon", "Tombol ikon saja; wajib aria-label dan title")
+						@sgRuleRow("ikon size-[18px] / size-4 (btn-sm)", "Ikon di dalam tombol, di kiri label")
+					</tbody>
+				</table>
+			</div>
+		</div>
+	}
+}
+
+templ sgRuleRow(cls, use string) {
+	<tr>
+		<td class="py-2.5 pr-4 align-top">
+			@sgCode(cls)
+		</td>
+		<td class="py-2.5 pr-4 text-slate-600">{ use }</td>
+	</tr>
+}
+
+templ sgLinks() {
+	@sgSection("tautan", "Tautan", "Tautan \"Kembali\" dan tautan sekunder memakai tautan teks. Aksi per baris tabel memakai row-act (lihat bagian Tabel). Aksi berbahaya wajib data-confirm.") {
+		<div class="space-y-4">
+			<div class="flex flex-wrap items-center gap-4">
+				<a href="#tautan" class="link">Edit</a>
+				<a href="#tautan" class="link">Anggota</a>
+				<button type="button" class="link-danger">Hapus</button>
+				<a href="#tautan" class="link">
+					@templ.Raw(iconSVG("chevron", "size-4 rotate-180"))
+					Kembali
+				</a>
+			</div>
+			<div class="overflow-x-auto">
+				<table class="w-full min-w-[36rem] text-left text-sm">
+					<tbody class="divide-y divide-slate-100">
+						@sgRuleRow("link", "Edit, Ubah, Detail, Kembali, Buka berkas")
+						@sgRuleRow("link-danger", "Hapus, Keluarkan; selalu disertai data-confirm")
+						@sgRuleRow("row-act", "Aksi per baris tabel: tombol kecil berikon di dalam row-acts. Aksi pertama memakai row-act-primary, aksi berbahaya row-act-danger + data-confirm")
+					</tbody>
+				</table>
+			</div>
+		</div>
+	}
+}
+
+templ sgIcons() {
+	@sgSection("ikon", "Ikon", "Ikon garis 24x24 dari iconSVG(nama, kelas). Ukuran: size-4 di tombol kecil dan tautan, size-[18px] di tombol biasa, size-5 di navigasi dan tombol tutup. Jangan memakai karakter teks (×, ›) sebagai ikon.") {
+		<div class="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-8">
+			for _, n := range sgIconNames() {
+				<div class="flex flex-col items-center gap-2 rounded-xl border border-slate-100 px-2 py-3 text-slate-700">
+					@templ.Raw(iconSVG(n, "size-6"))
+					<span class="font-mono text-[11px] text-slate-500">{ n }</span>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ sgForms() {
+	@sgSection("form", "Form", "Label di atas isian. Semua input, select, dan textarea memakai field; select otomatis jadi dropdown khusus. Galat validasi ditampilkan sebagai alert-err di atas form.") {
+		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+			<div>
+				<label class="label" for="sg-in">Nama</label>
+				<input id="sg-in" class="field w-full" placeholder="Nama lengkap"/>
+			</div>
+			<div>
+				<label class="label" for="sg-sel">Jurusan</label>
+				<select id="sg-sel" class="field w-full">
+					<option value="">Pilih jurusan</option>
+					<option>IPA</option>
+					<option>IPS</option>
+				</select>
+			</div>
+			<div>
+				<label class="label" for="sg-dis">Nomor ujian</label>
+				<input id="sg-dis" class="field w-full" value="2026-001" readonly/>
+				<p class="mt-1.5 text-xs text-slate-500">Nomor tidak bisa diubah setelah dibuat.</p>
+			</div>
+			<div>
+				<label class="label" for="sg-sm">Isian kecil (field-sm)</label>
+				<input id="sg-sm" class="field field-sm w-full" placeholder="Filter di toolbar"/>
+			</div>
+			<div class="sm:col-span-2">
+				<label class="label" for="sg-ta">Catatan</label>
+				<textarea id="sg-ta" class="field w-full" placeholder="Opsional"></textarea>
+			</div>
+			<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+				<input type="checkbox" class="chk" checked/>
+				Aktif
+			</label>
+		</div>
+	}
+}
+
+templ sgStatus() {
+	@sgSection("status", "Badge & alert", "Badge untuk status di tabel. Alert untuk pesan setelah aksi, satu per halaman, di bawah judul.") {
+		<div class="space-y-5">
+			<div class="flex flex-wrap items-center gap-2">
+				<span class="badge badge-ok">Aktif</span>
+				<span class="badge badge-off">Nonaktif</span>
+				<span class="badge badge-warn">Terkunci</span>
+				<span class="badge badge-err">Gagal</span>
+				<span class="badge badge-info">Berjalan</span>
+				<span class="badge">Draf</span>
+			</div>
+			<div class="space-y-3">
+				<div class="alert alert-ok">Peserta ditambahkan.</div>
+				<div class="alert alert-warn">Jadwal belum punya token.</div>
+				<div class="alert alert-err">Kode jurusan sudah dipakai.</div>
+			</div>
+		</div>
+	}
+}

@@ -10,8 +10,40 @@ import (
 templ pager(page int, total int64, perPage int, base string) {
 	<div class="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
 		<span>{ pagerInfo(page, total, perPage) }</span>
+		@pagerNav(page, total, perPage, base)
+	</div>
+}
+
+// PerPageAll dipakai untuk pilihan "Semua"; dibatasi agar halaman tetap ringan.
+const PerPageAll = 5000
+
+// PerPageOptions adalah pilihan baris per halaman yang sama di semua daftar.
+var PerPageOptions = []int{25, 50, 100, PerPageAll}
+
+// pagerSized sama dengan pager, ditambah pilihan jumlah baris per halaman.
+// base tidak boleh berisi per=; komponen ini yang menambahkannya.
+templ pagerSized(page int, total int64, perPage int, base string) {
+	<div class="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+			if total > int64(PerPageOptions[0]) {
+				<label class="flex items-center gap-2">
+					<span>Tampilkan</span>
+					<select class="field field-sm w-28" data-nav aria-label="Baris per halaman">
+						for _, n := range PerPageOptions {
+							<option value={ addQuery(addQuery(base, "per", perValue(n)), "page", "1") } selected?={ n == perPage }>{ perLabel(n) }</option>
+						}
+					</select>
+				</label>
+			}
+			<span>{ pagerInfo(page, total, perPage) }</span>
+		</div>
+		@pagerNav(page, total, perPage, addQuery(base, "per", perValue(perPage)))
+	</div>
+}
+
+templ pagerNav(page int, total int64, perPage int, base string) {
 		if pageCount(total, perPage) > 1 {
-			<nav class="flex items-center gap-1.5" aria-label="Halaman">
+			<nav class="flex flex-wrap items-center gap-1.5" aria-label="Halaman">
 				if page > 1 {
 					<a href={ templ.SafeURL(pageURL(base, page-1)) } class="pg" aria-label="Sebelumnya">
 						@templ.Raw(iconSVG("chevron", "size-4 rotate-180"))
@@ -31,7 +63,47 @@ templ pager(page int, total int64, perPage int, base string) {
 				}
 			</nav>
 		}
-	</div>
+}
+
+func perValue(n int) string {
+	if n >= PerPageAll {
+		return "all"
+	}
+	return strconv.Itoa(n)
+}
+
+func perLabel(n int) string {
+	if n >= PerPageAll {
+		return "Semua"
+	}
+	return strconv.Itoa(n)
+}
+
+// ParsePerPage membaca nilai ?per= dan mengembalikan jumlah baris yang sah.
+func ParsePerPage(v string, def int) int {
+	if v == "all" {
+		return PerPageAll
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return def
+	}
+	for _, o := range PerPageOptions {
+		if n == o {
+			return n
+		}
+	}
+	return def
+}
+
+func addQuery(base, key, val string) string {
+	switch {
+	case strings.HasSuffix(base, "?") || strings.HasSuffix(base, "&"):
+		return base + key + "=" + val
+	case strings.Contains(base, "?"):
+		return base + "&" + key + "=" + val
+	}
+	return base + "?" + key + "=" + val
 }
 
 func pageCount(total int64, perPage int) int {

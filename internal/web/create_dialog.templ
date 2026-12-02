@@ -1,0 +1,68 @@
+package web
+
+// CreateDialog adalah tombol "Tambah" yang membuka modal berisi form create.
+// Form dikirim via fetch (ui.js data-create-*); tanpa JS tetap POST biasa.
+templ CreateDialog(title, action, csrf string, fields templ.Component) {
+	<div data-create>
+		<button type="button" class="btn btn-primary" data-create-open>
+			@templ.Raw(iconSVG("plus", "size-[18px]"))
+			Tambah
+		</button>
+		<div class="modal imp-wrap hidden" data-create-modal>
+			<div class="imp card" role="dialog" aria-modal="true" aria-labelledby={ createID(action) }>
+				<div class="imp-head">
+					<h2 id={ createID(action) } class="imp-title">{ title }</h2>
+					<button type="button" class="imp-x" data-create-close aria-label="Tutup">
+						@templ.Raw(iconSVG("x", "size-5"))
+					</button>
+				</div>
+				<form method="post" action={ templ.SafeURL(action) } class="imp-body" data-create-form>
+					@csrfField(csrf)
+					<div class="alert alert-err mb-4" data-create-err role="alert" hidden></div>
+					<div class="space-y-4">
+						@fields
+					</div>
+					<div class="imp-actions">
+						<button type="button" class="btn btn-secondary" data-create-close>Batal</button>
+						<button type="submit" class="btn btn-primary" data-create-submit>Simpan</button>
+					</div>
+				</form>
+			</div>
+		</div>
+	</div>
+}
+
+func createID(action string) string {
+	return "new-" + importID(TableUpload{URL: action})
+}
+
+// ReligionFields adalah isian form agama baru.
+templ ReligionFields() {
+	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+		<div>
+			<label for="new-rel-code" class="label">Kode</label>
+			<input id="new-rel-code" name="code" type="text" required class="field w-full" placeholder="mis. islam"/>
+		</div>
+		<div>
+			<label for="new-rel-name" class="label">Nama</label>
+			<input id="new-rel-name" name="name" type="text" required class="field w-full"/>
+		</div>
+	</div>
+}
+
+// GroupFields adalah isian form group baru.
+templ GroupFields(parents []SelectOption) {
+	<div>
+		<label for="new-grp-name" class="label">Nama group</label>
+		<input id="new-grp-name" name="name" type="text" required class="field w-full"/>
+	</div>
+	<div>
+		<label for="new-grp-parent" class="label">Induk</label>
+		<select id="new-grp-parent" name="parent_id" class="field w-full">
+			<option value="">- tanpa induk -</option>
+			for _, o := range parents {
+				<option value={ o.Value }>{ o.Label }</option>
+			}
+		</select>
+	</div>
+}
