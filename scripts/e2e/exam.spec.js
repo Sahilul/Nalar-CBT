@@ -31,7 +31,7 @@ const SCHEDULE_ID = process.env.SCHEDULE_ID || '';
 const SCHEDULE_TOKEN = process.env.SCHEDULE_TOKEN || '';
 
 async function adminLogin(page) {
-  await page.goto(`${BASE}/login`);
+  await page.goto(`${BASE}/dapur`);
   await page.fill('input[name="username"]', ADMIN_USER);
   await page.fill('input[name="password"]', ADMIN_PASS);
   await page.click('button[type="submit"]');

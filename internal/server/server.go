@@ -254,7 +254,31 @@ func (a *App) buildFiber() *fiber.App {
 	a.registerSystemBackupRoutes(admin)
 	a.registerPurgeRoutes(admin)
 	a.registerSettingRoutes(admin)
+
+	// Alamat lain yang tidak dikenal dibuka di browser: arahkan ke login
+	// peserta. Login admin hanya lewat authmw.LoginPath.
+	f.Use(func(c *fiber.Ctx) error {
+		if isUnknownPageVisit(c) {
+			return c.Redirect("/", fiber.StatusFound)
+		}
+		return fiber.ErrNotFound
+	})
 	return f
+}
+
+// isUnknownPageVisit: GET/HEAD halaman oleh browser di luar /api, /adm, dan
+// /static. Area admin tetap memakai halaman 404 agar admin tahu alamatnya salah.
+func isUnknownPageVisit(c *fiber.Ctx) bool {
+	if c.Method() != fiber.MethodGet && c.Method() != fiber.MethodHead {
+		return false
+	}
+	p := c.Path()
+	for _, pre := range []string{"/api/", "/adm", "/static/"} {
+		if strings.HasPrefix(p, pre) {
+			return false
+		}
+	}
+	return !strings.Contains(c.Get(fiber.HeaderAccept), fiber.MIMEApplicationJSON)
 }
 
 // readPool mengembalikan pool replika bila tersedia, selain itu pool utama.

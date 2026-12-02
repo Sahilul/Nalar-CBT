@@ -16,8 +16,8 @@ import (
 const loginCSRFCookie = "nalar_login_csrf"
 
 func (a *App) registerAuthRoutes(f *fiber.App) {
-	f.Get("/login", a.handleLoginForm)
-	f.Post("/login", a.handleLoginSubmit)
+	f.Get(authmw.LoginPath, a.handleLoginForm)
+	f.Post(authmw.LoginPath, a.handleLoginSubmit)
 	f.Post("/logout", a.handleLogout)
 	f.Get("/logout", a.handleLogout)
 }
@@ -114,5 +114,5 @@ func (a *App) handleLogout(c *fiber.Ctx) error {
 	}
 	a.audit(c, "auth.logout", "", nil)
 	c.Cookie(&fiber.Cookie{Name: authmw.CookieName, Value: "", MaxAge: -1, Path: "/"})
-	return c.Redirect("/login", fiber.StatusFound)
+	return c.Redirect(authmw.LoginPath, fiber.StatusFound)
 }

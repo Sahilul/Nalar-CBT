@@ -1525,3 +1525,49 @@ button.ex-nb:hover {
   border-color: #2f6fed;
   background: #f0f6ff;
 }
+
+/* Login: pola kawung tipis di pita warna atas. Warna pola = currentColor
+   elemen (putih), bentuknya dari mask SVG, lalu dipudarkan ke kiri bawah
+   lewat mask gradien pada pembungkus. */
+.login-band {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.login-orn {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(200deg, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 85%);
+  mask-image: linear-gradient(200deg, #000 0%, rgb(0 0 0 / 0.55) 45%, transparent 85%);
+}
+.login-orn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0.16;
+  --kawung: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44' fill='none' stroke='%23000' stroke-width='1'%3E%3Cellipse cx='11' cy='11' rx='13.6' ry='6' transform='rotate(45 11 11)'/%3E%3Cellipse cx='33' cy='11' rx='13.6' ry='6' transform='rotate(-45 33 11)'/%3E%3Cellipse cx='11' cy='33' rx='13.6' ry='6' transform='rotate(-45 11 33)'/%3E%3Cellipse cx='33' cy='33' rx='13.6' ry='6' transform='rotate(45 33 33)'/%3E%3Ccircle cx='22' cy='22' r='1.8'/%3E%3Ccircle cx='0' cy='0' r='1.8'/%3E%3Ccircle cx='44' cy='0' r='1.8'/%3E%3Ccircle cx='0' cy='44' r='1.8'/%3E%3Ccircle cx='44' cy='44' r='1.8'/%3E%3C/svg%3E");
+  -webkit-mask: var(--kawung) 0 0 / 44px 44px repeat;
+  mask: var(--kawung) 0 0 / 44px 44px repeat;
+}
+/* Kartu login menumpang di pita (-mt-14); harus tetap di atas pita. */
+.login-band + * {
+  position: relative;
+}
+/* Pemisah berhias di atas footer login. */
+.login-sep {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  color: var(--color-slate-300);
+}
+.login-sep::before,
+.login-sep::after {
+  content: "";
+  height: 1px;
+  width: 3rem;
+  background: currentColor;
+}

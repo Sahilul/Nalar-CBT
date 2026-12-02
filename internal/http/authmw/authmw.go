@@ -11,6 +11,10 @@ import (
 	"nalar/internal/auth"
 )
 
+// LoginPath adalah alamat halaman login admin. Sengaja dibedakan dari
+// aplikasi ujian peserta (/) yang juga punya layar login.
+const LoginPath = "/dapur"
+
 // CookieName adalah nama cookie sesi.
 const CookieName = "nalar_session"
 
@@ -54,7 +58,7 @@ func Can(c *fiber.Ctx, perm string) bool {
 	return PermsFrom(c)[perm]
 }
 
-// RequireAuth memastikan request punya sesi valid; jika tidak, redirect ke /login.
+// RequireAuth memastikan request punya sesi valid; jika tidak, redirect ke LoginPath.
 func RequireAuth(store *auth.SessionStore) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		id := c.Cookies(CookieName)
@@ -144,7 +148,7 @@ func redirectLogin(c *fiber.Ctx) error {
 	if strings.HasPrefix(c.Path(), "/api/") || c.Get("Accept") == "application/json" {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "belum login"})
 	}
-	return c.Redirect("/login", fiber.StatusFound)
+	return c.Redirect(LoginPath, fiber.StatusFound)
 }
 
 // ContextWithSession mengembalikan context dengan sesi (untuk service layer).

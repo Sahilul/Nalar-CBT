@@ -226,7 +226,7 @@
     root.onchange = null;
     root.onkeydown = null;
     root.innerHTML = '<div class="min-h-screen bg-slate-100" style="--ac:' + ac + ';--ac-soft:' + ac + '2e">' +
-      '<div class="bg-[color:var(--ac)] pt-10 pb-24"><div class="mx-auto flex max-w-md items-center gap-4 px-4">' +
+      '<div class="login-band bg-[color:var(--ac)] pt-10 pb-24"><div class="login-orn" aria-hidden="true"></div><div class="mx-auto flex max-w-md items-center gap-4 px-4">' +
       '<span class="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white p-1.5">' +
       (c.school_logo ? '<img src="' + esc(c.school_logo) + '" alt="" class="size-full object-contain">' : '<span class="text-2xl font-extrabold text-[color:var(--ac)]">N</span>') + "</span>" +
       '<div class="min-w-0 leading-tight text-white"><p class="truncate text-lg font-extrabold uppercase">' + esc(c.school_name || "Nalar CBT") + "</p>" +
@@ -245,7 +245,11 @@
       '<button type="button" data-act="togglepw" aria-label="Tampilkan password" title="Tampilkan password" class="flex w-12 items-center justify-center text-slate-500 hover:text-slate-900">' + icon("eye", "size-5") + "</button></div></div>" +
       '<button type="submit" class="h-12 w-full rounded-xl bg-[color:var(--ac)] text-base font-bold text-white hover:brightness-95 focus:ring-4 focus:ring-[color:var(--ac-soft)] focus:outline-none disabled:opacity-60">Masuk</button>' +
       "</form></div></div>" +
-      '<p class="mt-6 text-center text-sm text-slate-500">&copy; ' + new Date().getFullYear() + ' Nalar CBT · <span class="font-mono">' + esc(root.dataset.version || "") + "</span></p>" +
+      // Pemisah berhias, sama dengan loginSep di auth.templ.
+      '<div class="login-sep mt-8" aria-hidden="true"><svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2">' +
+      '<ellipse cx="12" cy="6.5" rx="2.8" ry="5.2"/><ellipse cx="12" cy="17.5" rx="2.8" ry="5.2"/><ellipse cx="6.5" cy="12" rx="5.2" ry="2.8"/><ellipse cx="17.5" cy="12" rx="5.2" ry="2.8"/>' +
+      '<circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg></div>' +
+      '<p class="mt-3 text-center text-sm text-slate-500">&copy; ' + new Date().getFullYear() + ' Nalar CBT · <span class="font-mono">' + esc(root.dataset.version || "") + "</span></p>" +
       "</main></div>";
     var f = root.querySelector("[data-form=login]");
     var tg = root.querySelector("[data-act=togglepw]");
