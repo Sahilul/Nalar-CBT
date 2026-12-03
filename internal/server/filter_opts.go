@@ -62,19 +62,9 @@ func (a *App) roomFilterOpts(c *fiber.Ctx, eventID string) []web.SelectOption {
 	return out
 }
 
-func (a *App) sessionFilterOpts(c *fiber.Ctx, eventID string) []web.SelectOption {
-	events, _ := a.events.ListEvents(c.UserContext(), "")
-	out := []web.SelectOption{}
-	for _, e := range events {
-		if eventID != "" && e.ID.String() != eventID {
-			continue
-		}
-		ss, _ := a.events.ListSessions(c.UserContext(), e.ID)
-		for _, s := range ss {
-			out = append(out, web.SelectOption{Value: s.ID.String(), Label: e.Name + " / " + s.Name})
-		}
-	}
-	return out
+// sessionFilterOpts mengembalikan sesi master sebagai pilihan saringan.
+func (a *App) sessionFilterOpts(c *fiber.Ctx) []web.SelectOption {
+	return a.sessionOptions(c, "")
 }
 
 func (a *App) authorFilterOpts(c *fiber.Ctx) []web.SelectOption {

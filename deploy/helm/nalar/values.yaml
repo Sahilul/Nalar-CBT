@@ -23,6 +23,8 @@ app:
     LOG_LEVEL: info
     HTTP_HOST: 0.0.0.0
     HTTP_PORT: "9989"
+    # Zona waktu aplikasi: tanggal ujian "hari ini" dan jam yang dicetak.
+    TZ: Asia/Jakarta
   resources:
     requests:
       cpu: 250m

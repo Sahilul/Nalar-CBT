@@ -26,6 +26,7 @@ templ styleguideBody(csrf string, page, per int) {
 		@sgStatus()
 		@sgTable()
 		@sgMonitorParts()
+		@sgSessionParts()
 		@sgEvalParts()
 		@sgPager(page, per)
 		@sgModal(csrf)
@@ -38,7 +39,7 @@ var sgArabOpts = []string{"المَكْتَبَةُ", "المَدْرَسَةُ"
 var sgSections = [][2]string{
 	{"warna", "Warna"}, {"teks", "Teks"}, {"tombol", "Tombol"}, {"tautan", "Tautan"},
 	{"ikon", "Ikon"}, {"form", "Form"}, {"status", "Badge & alert"}, {"tabel", "Tabel"},
-	{"pantau", "Tab berangka & aksi massal"}, {"ringkasan", "Ringkasan & progres"}, {"paginasi", "Paginasi"}, {"modal", "Modal"}, {"ganti", "Pola lama"},
+	{"pantau", "Tab berangka & aksi massal"}, {"sesi", "Status sesi jadwal"}, {"ringkasan", "Ringkasan & progres"}, {"paginasi", "Paginasi"}, {"modal", "Modal"}, {"ganti", "Pola lama"},
 }
 
 // sgSection membungkus satu bagian acuan: judul, aturan singkat, contoh.

@@ -21,6 +21,7 @@ type PrintAttendanceRow struct {
 	StudentName string
 	MajorName   string
 	RoomName    string
+	SessionName string
 	SeatNo      int32
 }
 
@@ -34,9 +35,10 @@ type PrintCards struct {
 // PrintAttendance adalah data halaman daftar hadir.
 type PrintAttendance struct {
 	EventID   string
-	EventName string
-	RoomName  string
-	Rows      []PrintAttendanceRow
+	EventName   string
+	RoomName    string
+	SessionName string
+	Rows        []PrintAttendanceRow
 }
 
 templ PrintCardsPage(p PrintCards) {
@@ -130,6 +132,9 @@ templ PrintAttendancePage(p PrintAttendance) {
 					if p.RoomName != "" {
 						<span> | Ruang: { p.RoomName }</span>
 					}
+					if p.SessionName != "" {
+						<span> | { p.SessionName }</span>
+					}
 				</div>
 				<table>
 					<thead>
@@ -139,6 +144,7 @@ templ PrintAttendancePage(p PrintAttendance) {
 							<th>Nama</th>
 							<th>Jurusan</th>
 							<th>Ruang</th>
+							<th>Sesi</th>
 							<th class="sign">Tanda tangan</th>
 						</tr>
 					</thead>
@@ -150,6 +156,7 @@ templ PrintAttendancePage(p PrintAttendance) {
 								<td>{ r.StudentName }</td>
 								<td>{ r.MajorName }</td>
 								<td>{ r.RoomName }</td>
+								<td>{ r.SessionName }</td>
 								<td class="sign"></td>
 							</tr>
 						}

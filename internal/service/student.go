@@ -31,9 +31,12 @@ type Student struct {
 	PhotoPath    string
 	CreatedAt    string
 	UpdatedAt    string
+	SessionID    string
+	SessionName  string
 }
 
-// StudentInput adalah masukan peserta.
+// StudentInput adalah masukan peserta. SessionID kosong berarti sesi master
+// pertama (dipakai impor versi lama; form dan Excel mewajibkan sesi).
 type StudentInput struct {
 	ExamNo     string
 	Name       string
@@ -41,6 +44,26 @@ type StudentInput struct {
 	ReligionID int16
 	Password   string
 	IsActive   bool
+	SessionID  string
+}
+
+// studentSession mengubah SessionID masukan menjadi sesi yang tersimpan.
+func (s *StudentService) studentSession(ctx context.Context, raw string) (pgtype.UUID, error) {
+	if strings.TrimSpace(raw) == "" {
+		id, err := s.q.FirstExamSession(ctx)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return pgtype.UUID{}, fmt.Errorf("%w: belum ada sesi. Tambahkan di Master > Sesi", ErrValidation)
+		}
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+		return pgtype.UUID{Bytes: id, Valid: true}, nil
+	}
+	u, err := nullableUUID(raw)
+	if err != nil {
+		return pgtype.UUID{}, fmt.Errorf("%w: sesi tidak valid", ErrValidation)
+	}
+	return u, nil
 }
 
 // StudentService mengelola peserta.
@@ -139,21 +162,29 @@ func (s *StudentService) Create(ctx context.Context, in StudentInput) (uuid.UUID
 	if in.ReligionID > 0 {
 		rid = pgtype.Int2{Int16: in.ReligionID, Valid: true}
 	}
-	row, err := s.q.CreateStudent(ctx, gen.CreateStudentParams{
+	sid, err := s.studentSession(ctx, in.SessionID)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	id, err := s.q.CreateStudent(ctx, gen.CreateStudentParams{
 		ExamNo:       in.ExamNo,
 		Name:         in.Name,
 		MajorID:      mid,
 		ReligionID:   rid,
 		PasswordHash: hash,
 		IsActive:     in.IsActive,
+		SessionID:    sid,
 	})
 	if err != nil {
 		if IsUniqueViolation(err) {
 			return uuid.Nil, "", fmt.Errorf("%w: no ujian sudah dipakai", ErrValidation)
 		}
+		if isForeignKeyViolation(err) {
+			return uuid.Nil, "", fmt.Errorf("%w: sesi tidak ditemukan", ErrValidation)
+		}
 		return uuid.Nil, "", err
 	}
-	return row.ID, plain, nil
+	return id, plain, nil
 }
 
 // Update mengubah peserta.
@@ -170,6 +201,10 @@ func (s *StudentService) Update(ctx context.Context, id uuid.UUID, in StudentInp
 	if in.ReligionID > 0 {
 		rid = pgtype.Int2{Int16: in.ReligionID, Valid: true}
 	}
+	sid, err := s.studentSession(ctx, in.SessionID)
+	if err != nil {
+		return err
+	}
 	err = s.q.UpdateStudent(ctx, gen.UpdateStudentParams{
 		ID:         id,
 		ExamNo:     in.ExamNo,
@@ -177,9 +212,13 @@ func (s *StudentService) Update(ctx context.Context, id uuid.UUID, in StudentInp
 		MajorID:    mid,
 		ReligionID: rid,
 		IsActive:   in.IsActive,
+		SessionID:  sid,
 	})
 	if err != nil && IsUniqueViolation(err) {
 		return fmt.Errorf("%w: no ujian sudah dipakai", ErrValidation)
+	}
+	if err != nil && isForeignKeyViolation(err) {
+		return fmt.Errorf("%w: sesi tidak ditemukan", ErrValidation)
 	}
 	return err
 }
@@ -257,11 +296,44 @@ func GeneratePassword(n int) (string, error) {
 }
 
 func studentFromRow(r gen.ListStudentsRow) Student {
-	return buildStudent(r.ID, r.ExamNo, r.Name, r.MajorID, r.MajorName, r.ReligionID, r.ReligionName, r.IsActive, r.PhotoPath, r.CreatedAt, r.UpdatedAt)
+	st := buildStudent(r.ID, r.ExamNo, r.Name, r.MajorID, r.MajorName, r.ReligionID, r.ReligionName, r.IsActive, r.PhotoPath, r.CreatedAt, r.UpdatedAt)
+	st.SessionID, st.SessionName = uuidText(r.SessionID), r.SessionName.String
+	return st
 }
 
 func studentFromGetRow(r gen.GetStudentRow) Student {
-	return buildStudent(r.ID, r.ExamNo, r.Name, r.MajorID, r.MajorName, r.ReligionID, r.ReligionName, r.IsActive, r.PhotoPath, r.CreatedAt, r.UpdatedAt)
+	st := buildStudent(r.ID, r.ExamNo, r.Name, r.MajorID, r.MajorName, r.ReligionID, r.ReligionName, r.IsActive, r.PhotoPath, r.CreatedAt, r.UpdatedAt)
+	st.SessionID, st.SessionName = uuidText(r.SessionID), r.SessionName.String
+	return st
+}
+
+// SessionLookup memetakan kode dan nama sesi (huruf besar) ke ID, untuk
+// impor Excel peserta.
+func (s *StudentService) SessionLookup(ctx context.Context) (map[string]string, error) {
+	rows, err := s.q.ListExamSessions(ctx, gen.ListExamSessionsParams{Limit: 1000})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(rows)*2)
+	for _, r := range rows {
+		out[strings.ToUpper(r.Code)] = r.ID.String()
+		out[strings.ToUpper(r.Name)] = r.ID.String()
+	}
+	return out, nil
+}
+
+// uuidText menulis pgtype.UUID sebagai string (kosong bila NULL).
+func uuidText(u pgtype.UUID) string {
+	if !u.Valid {
+		return ""
+	}
+	return uuid.UUID(u.Bytes).String()
+}
+
+// isForeignKeyViolation melaporkan galat foreign key PostgreSQL (23503).
+func isForeignKeyViolation(err error) bool {
+	var pgErr interface{ SQLState() string }
+	return errors.As(err, &pgErr) && pgErr.SQLState() == "23503"
 }
 
 func buildStudent(id uuid.UUID, examNo, name string, majorID pgtype.UUID, majorName pgtype.Text, religionID pgtype.Int2, religionName pgtype.Text, isActive bool, photoPath string, createdAt, updatedAt time.Time) Student {

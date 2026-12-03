@@ -7,7 +7,11 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/a-h/templ"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
@@ -28,9 +32,6 @@ func (a *App) registerEventRoutes(admin fiber.Router) {
 	g.Post("/hapus", authmw.RequirePerm("event.delete"), a.handleEventDelete)
 	g.Post("/:id/ruang", authmw.RequirePerm("event.update"), a.handleRoomCreate)
 	g.Post("/ruang/:id/hapus", authmw.RequirePerm("event.update"), a.handleRoomDelete)
-	g.Post("/:id/sesi", authmw.RequirePerm("event.update"), a.handleSessionCreate)
-	g.Post("/sesi/:id/hapus", authmw.RequirePerm("event.update"), a.handleSessionDelete)
-	g.Post("/sesi/:id/salin", authmw.RequirePerm("event.update"), a.handleSessionCopy)
 	g.Post("/ruang/:id/anggota", authmw.RequirePerm("event.update"), a.handleRoomMemberAdd)
 	g.Post("/ruang/:id/anggota/hapus", authmw.RequirePerm("event.update"), a.handleRoomMemberRemove)
 	g.Post("/ruang/:id/unggah", authmw.RequirePerm("event.update"), a.handleRoomMemberUpload)
@@ -44,15 +45,15 @@ func (a *App) registerScheduleRoutes(admin fiber.Router) {
 	g.Get("/", a.handleScheduleList)
 	g.Get("/baru", authmw.RequirePerm("jadwal.create"), a.handleScheduleNew)
 	g.Post("/baru", authmw.RequirePerm("jadwal.create"), a.handleScheduleCreate)
-	g.Get("/:id", a.handleScheduleDetail)
+	g.Get("/:id", a.handleScheduleDetailRedirect)
 	g.Get("/:id/edit", authmw.RequirePerm("jadwal.update"), a.handleScheduleEdit)
 	g.Post("/:id/edit", authmw.RequirePerm("jadwal.update"), a.handleScheduleUpdate)
 	g.Post("/hapus", authmw.RequirePerm("jadwal.delete"), a.handleScheduleDelete)
 	g.Post("/hapus-semua", authmw.RequirePerm("jadwal.delete"), a.handleScheduleDeleteAll)
 	g.Post("/transfer", authmw.RequirePerm("jadwal.update"), a.handleScheduleTransfer)
+	g.Post("/buka-sesi", authmw.RequirePerm("jadwal.update"), a.handleScheduleOpenBulk)
+	g.Post("/:id/sesi", authmw.RequirePerm("jadwal.update"), a.handleScheduleOpen)
 	g.Post("/:id/duplikat", authmw.RequirePerm("jadwal.create"), a.handleScheduleDuplicate)
-	g.Post("/:id/peserta", authmw.RequirePerm("jadwal.update"), a.handleScheduleStudentAdd)
-	g.Post("/:id/peserta/unggah", authmw.RequirePerm("jadwal.update"), a.handleScheduleStudentUpload)
 }
 
 func (a *App) handleEventList(c *fiber.Ctx) error {
@@ -79,7 +80,6 @@ func (a *App) handleEventList(c *fiber.Ctx) error {
 				"name":      e.Name,
 				"period":    eventPeriod(e),
 				"rooms":     strconv.FormatInt(e.RoomCount, 10),
-				"sessions":  strconv.FormatInt(e.SessionCount, 10),
 				"schedules": strconv.FormatInt(e.ScheduleCount, 10),
 				"status":    status,
 			},
@@ -120,7 +120,6 @@ func eventColumns() []web.TableColumn {
 		{Key: "name", Label: "Nama"},
 		{Key: "period", Label: "Periode", Nowrap: true},
 		{Key: "rooms", Label: "Ruang", Align: "right"},
-		{Key: "sessions", Label: "Sesi", Align: "right"},
 		{Key: "schedules", Label: "Jadwal", Align: "right"},
 		{Key: "status", Label: "Status"},
 	}
@@ -219,7 +218,7 @@ func (a *App) handleEventDetail(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	sessions, err := a.events.ListSessions(c.UserContext(), id)
+	sessions, err := a.events.ListSessions(c.UserContext())
 	if err != nil {
 		return err
 	}
@@ -234,14 +233,7 @@ func (a *App) handleEventDetail(c *fiber.Ctx) error {
 		})
 	}
 	for _, s := range sessions {
-		v.Sessions = append(v.Sessions, web.SessionFormView{
-			ID:        s.ID.String(),
-			EventID:   s.EventID.String(),
-			Name:      s.Name,
-			StartsAt:  s.StartsAt.Format("2006-01-02 15:04"),
-			EndsAt:    s.EndsAt.Format("2006-01-02 15:04"),
-			IsDefault: s.IsDefault,
-		})
+		v.Sessions = append(v.Sessions, sessionView(s))
 	}
 	v.Majors = a.majorFilterOpts(c)
 	v.Groups = a.groupFilterOpts(c)
@@ -264,7 +256,7 @@ func (a *App) handleEventPrintCards(c *fiber.Ctx) error {
 			roomID = parsed
 		}
 	}
-	parts, err := a.events.ListParticipants(c.UserContext(), id, roomID)
+	parts, err := a.events.ListParticipants(c.UserContext(), id, roomID, queryUUID(c, "sesi"))
 	if err != nil {
 		return err
 	}
@@ -309,11 +301,17 @@ func (a *App) handleEventPrintAttendance(c *fiber.Ctx) error {
 			}
 		}
 	}
-	parts, err := a.events.ListParticipants(c.UserContext(), id, roomID)
+	sessionID := queryUUID(c, "sesi")
+	parts, err := a.events.ListParticipants(c.UserContext(), id, roomID, sessionID)
 	if err != nil {
 		return err
 	}
 	p := web.PrintAttendance{EventID: e.ID.String(), EventName: e.Name, RoomName: roomName}
+	if sessionID != uuid.Nil {
+		if ss, serr := a.events.GetSession(c.UserContext(), sessionID); serr == nil {
+			p.SessionName = ss.Name
+		}
+	}
 	for i, r := range parts {
 		p.Rows = append(p.Rows, web.PrintAttendanceRow{
 			Number:      i + 1,
@@ -321,6 +319,7 @@ func (a *App) handleEventPrintAttendance(c *fiber.Ctx) error {
 			StudentName: r.StudentName,
 			MajorName:   r.MajorName,
 			RoomName:    r.RoomName,
+			SessionName: r.SessionName,
 			SeatNo:      r.SeatNo,
 		})
 	}
@@ -345,52 +344,15 @@ func (a *App) handleRoomDelete(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "ruang tidak ditemukan")
 	}
+	back := paths.Admin + "/event"
+	if room, rerr := a.events.GetRoom(c.UserContext(), id); rerr == nil {
+		back += "/" + room.EventID.String()
+	}
 	if err := a.events.DeleteRooms(c.UserContext(), []uuid.UUID{id}); err != nil {
-		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(back+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "event.room.delete", id.String(), nil)
-	return c.Redirect(paths.Admin+"/event?ok="+url.QueryEscape("Ruang dihapus"), fiber.StatusSeeOther)
-}
-
-func (a *App) handleSessionCreate(c *fiber.Ctx) error {
-	eventID, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "event tidak ditemukan")
-	}
-	isDefault := c.FormValue("is_default") == "1"
-	if _, err := a.events.CreateSession(c.UserContext(), eventID, c.FormValue("name"), c.FormValue("starts_at"), c.FormValue("ends_at"), isDefault); err != nil {
-		return c.Redirect(paths.Admin+"/event/"+eventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
-	}
-	a.audit(c, "event.session.create", eventID.String(), nil)
-	return c.Redirect(paths.Admin+"/event/"+eventID.String()+"?ok="+url.QueryEscape("Sesi ditambahkan"), fiber.StatusSeeOther)
-}
-
-func (a *App) handleSessionDelete(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "sesi tidak ditemukan")
-	}
-	if err := a.events.DeleteSessions(c.UserContext(), []uuid.UUID{id}); err != nil {
-		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
-	}
-	a.audit(c, "event.session.delete", id.String(), nil)
-	return c.Redirect(paths.Admin+"/event?ok="+url.QueryEscape("Sesi dihapus"), fiber.StatusSeeOther)
-}
-
-func (a *App) handleSessionCopy(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "sesi tidak ditemukan")
-	}
-	src, err := a.events.GetSession(c.UserContext(), id)
-	if err != nil {
-		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
-	}
-	if _, err := a.events.CopySession(c.UserContext(), id, c.FormValue("name")); err != nil {
-		return c.Redirect(paths.Admin+"/event/"+src.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
-	}
-	a.audit(c, "event.session.copy", id.String(), nil)
-	return c.Redirect(paths.Admin+"/event/"+src.EventID.String()+"?ok="+url.QueryEscape("Sesi disalin"), fiber.StatusSeeOther)
+	return c.Redirect(back+"?ok="+url.QueryEscape("Ruang dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleRoomMemberAdd(c *fiber.Ctx) error {
@@ -558,10 +520,20 @@ func eventErrMsg(err error) string {
 	case errors.Is(err, service.ErrNotFound):
 		return "Data tidak ditemukan"
 	case errors.Is(err, service.ErrValidation):
-		return strings.TrimPrefix(err.Error(), service.ErrValidation.Error()+": ")
+		return upperFirst(strings.TrimPrefix(err.Error(), service.ErrValidation.Error()+": "))
 	default:
 		return "Gagal menyimpan data"
 	}
+}
+
+// upperFirst membuat huruf pertama pesan menjadi kapital (pesan validasi
+// service ditulis huruf kecil).
+func upperFirst(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if n == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[n:]
 }
 
 // handleScheduleList menampilkan daftar jadwal.
@@ -581,38 +553,43 @@ func (a *App) handleScheduleList(c *fiber.Ctx) error {
 	}
 	q := strings.ToLower(strings.TrimSpace(c.Query("q")))
 	date, status := c.Query("tanggal"), c.Query("status")
-	sessDate := a.sessionDates(c)
 	schedules := all[:0]
 	for _, s := range all {
 		if q != "" && !strings.Contains(strings.ToLower(s.Name), q) {
 			continue
 		}
-		if status == "aktif" && !s.IsActive || status == "nonaktif" && s.IsActive {
+		if status == "dibuka" && !s.IsActive || status == "tertutup" && s.IsActive {
 			continue
 		}
-		if date != "" && (s.SessionID == nil || sessDate[*s.SessionID] != date) {
+		if date != "" && (s.ExamDate == nil || s.ExamDate.Format("2006-01-02") != date) {
 			continue
 		}
 		schedules = append(schedules, s)
 	}
+	// Sesi master untuk menu Sesi di tiap baris dan aksi massal.
+	sessOpts := a.sessionOptions(c, "")
+	canOpen := can("jadwal.update")
 	rows := make([]web.TableRow, 0, len(schedules))
 	for _, s := range schedules {
-		status := "Nonaktif"
-		if s.IsActive {
-			status = "Aktif"
+		open := ""
+		if s.OpenSessionID != nil {
+			open = s.OpenSessionID.String()
 		}
 		rows = append(rows, web.TableRow{
 			ID: s.ID.String(),
 			Cells: map[string]string{
 				"event":    s.EventName,
+				"date":     scheduleDate(s),
+				"time":     s.StartTime,
 				"name":     s.Name,
 				"session":  scheduleSessionName(s),
 				"room":     scheduleRoomName(s),
 				"duration": strconv.FormatInt(int64(s.DurationMin), 10) + " menit",
-				"parts":    strconv.FormatInt(s.PartCount, 10),
-				"status":   status,
+				"bank":     scheduleBank(s),
 			},
-			Badge: map[string]string{"status": status},
+			Comps: map[string]templ.Component{
+				"session": web.ScheduleSessionMenu(s.ID.String(), open, s.SessionName, sessOpts, canOpen),
+			},
 		})
 	}
 	total := len(rows)
@@ -625,7 +602,7 @@ func (a *App) handleScheduleList(c *fiber.Ctx) error {
 		Columns:           scheduleColumns(),
 		Rows:              rows,
 		Actions:           scheduleActions(),
-		Selectable:        can("jadwal.delete"),
+		Selectable:        can("jadwal.delete") || canOpen,
 		BulkActions:       []web.TableAction{{Label: "Hapus terpilih", Method: "POST", Perm: "jadwal.delete", Danger: true}},
 		Query:             c.Query("q"),
 		Page:              page,
@@ -639,53 +616,60 @@ func (a *App) handleScheduleList(c *fiber.Ctx) error {
 		SearchPlaceholder: "Cari nama jadwal",
 		Filters: []web.TableFilter{
 			{Name: "event_id", Label: "event", Value: eventID, Options: a.eventFilterOpts(c)},
-			{Name: "status", Label: "status", Value: status, Options: []web.SelectOption{{Value: "aktif", Label: "Aktif"}, {Value: "nonaktif", Label: "Nonaktif"}}},
-			{Name: "tanggal", Label: "Tanggal sesi", Type: "date", Value: date},
+			{Name: "status", Label: "status", Value: status, Options: []web.SelectOption{{Value: "dibuka", Label: "Sesi dibuka"}, {Value: "tertutup", Label: "Tertutup"}}},
+			{Name: "tanggal", Label: "Tanggal ujian", Type: "date", Value: date},
 		},
 	}
-	bulk := web.ScheduleBulkView{EventFilter: eventID, Total: len(all)}
+	bulk := web.ScheduleBulkView{EventFilter: eventID, Total: len(all), Back: c.OriginalURL(), Sessions: sessOpts}
 	events, _ := a.events.ListEvents(c.UserContext(), "")
 	for _, e := range events {
 		if e.ID.String() == eventID {
 			bulk.EventLabel = e.Name
 		}
-		bulk.Targets = append(bulk.Targets, web.SelectOption{Value: e.ID.String() + "|", Label: e.Name + " (tanpa sesi)"})
-		ss, _ := a.events.ListSessions(c.UserContext(), e.ID)
-		for _, se := range ss {
-			bulk.Targets = append(bulk.Targets, web.SelectOption{Value: e.ID.String() + "|" + se.ID.String(), Label: e.Name + " / " + se.Name})
-		}
+		bulk.Targets = append(bulk.Targets, web.SelectOption{Value: e.ID.String(), Label: e.Name})
 	}
 	return renderHTML(c, web.ScheduleListPage(sess, groups, can, cfg, bulk))
 }
 
-// sessionDates memetakan ID sesi ke tanggal mulai (YYYY-MM-DD, zona lokal server).
-func (a *App) sessionDates(c *fiber.Ctx) map[uuid.UUID]string {
-	out := map[uuid.UUID]string{}
-	events, _ := a.events.ListEvents(c.UserContext(), "")
-	for _, e := range events {
-		ss, _ := a.events.ListSessions(c.UserContext(), e.ID)
-		for _, s := range ss {
-			out[s.ID] = s.StartsAt.Local().Format("2006-01-02")
-		}
-	}
-	return out
-}
-
 func scheduleColumns() []web.TableColumn {
 	return []web.TableColumn{
-		{Key: "event", Label: "Event"},
+		{Key: "date", Label: "Tanggal", Nowrap: true},
+		{Key: "time", Label: "Jam", Nowrap: true},
 		{Key: "name", Label: "Nama"},
-		{Key: "session", Label: "Sesi"},
+		{Key: "event", Label: "Event"},
+		{Key: "bank", Label: "Bank soal", Nowrap: true},
+		{Key: "session", Label: "Sesi", Nowrap: true},
 		{Key: "room", Label: "Ruang"},
 		{Key: "duration", Label: "Durasi", Nowrap: true},
-		{Key: "parts", Label: "Bank", Align: "right"},
-		{Key: "status", Label: "Status"},
 	}
+}
+
+// scheduleBank menulis kode bank soal jadwal. Jadwal lama bisa punya lebih
+// dari satu bank; yang tampil bank pertama beserta jumlah sisanya.
+func scheduleBank(s service.Schedule) string {
+	if s.BankCode == "" {
+		return "-"
+	}
+	if s.PartCount > 1 {
+		return s.BankCode + " +" + strconv.FormatInt(s.PartCount-1, 10)
+	}
+	return s.BankCode
+}
+
+// scheduleDate menulis tanggal ujian, mis. "Kam, 05-12-2026".
+func scheduleDate(s service.Schedule) string {
+	if s.ExamDate == nil {
+		return "-"
+	}
+	return indoDay(s.ExamDate.Weekday()) + ", " + s.ExamDate.Format("02-01-2006")
+}
+
+func indoDay(d time.Weekday) string {
+	return [...]string{"Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"}[d]
 }
 
 func scheduleActions() []web.TableAction {
 	return []web.TableAction{
-		{Label: "Detail", Href: paths.Admin + "/jadwal/{id}", Perm: "jadwal.view"},
 		{Label: "Ubah", Href: paths.Admin + "/jadwal/{id}/edit", Perm: "jadwal.update"},
 		{Label: "Duplikat", Href: paths.Admin + "/jadwal/{id}/duplikat", Method: "POST", Perm: "jadwal.create"},
 	}
@@ -693,9 +677,9 @@ func scheduleActions() []web.TableAction {
 
 func scheduleSessionName(s service.Schedule) string {
 	if s.SessionName == "" {
-		return "-"
+		return "Tertutup"
 	}
-	return s.SessionName
+	return s.SessionName + " dibuka"
 }
 
 func scheduleRoomName(s service.Schedule) string {
@@ -706,7 +690,7 @@ func scheduleRoomName(s service.Schedule) string {
 }
 
 func (a *App) handleScheduleNew(c *fiber.Ctx) error {
-	return a.renderScheduleForm(c, &web.ScheduleFormView{DurationMin: 90, IsActive: true, UseToken: true, AllowVoid: true}, "")
+	return a.renderScheduleForm(c, &web.ScheduleFormView{EventID: c.Query("event_id"), StartTime: "07:30", DurationMin: 90, UseToken: true, AllowVoid: true}, "")
 }
 
 func (a *App) handleScheduleCreate(c *fiber.Ctx) error {
@@ -717,7 +701,7 @@ func (a *App) handleScheduleCreate(c *fiber.Ctx) error {
 		return a.renderScheduleForm(c, scheduleViewFrom(in, ""), eventErrMsg(err))
 	}
 	a.audit(c, "jadwal.create", id.String(), map[string]any{"name": in.Name})
-	return c.Redirect(paths.Admin+"/jadwal?ok="+url.QueryEscape("Jadwal ditambahkan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/jadwal?ok="+url.QueryEscape("Jadwal ditambahkan dalam keadaan Tertutup. Buka sesinya dari kolom Sesi saat ujian dimulai."), fiber.StatusSeeOther)
 }
 
 func (a *App) handleScheduleEdit(c *fiber.Ctx) error {
@@ -734,13 +718,15 @@ func (a *App) handleScheduleEdit(c *fiber.Ctx) error {
 		return err
 	}
 	v := scheduleViewFromService(sc)
-	for _, p := range parts {
-		v.Parts = append(v.Parts, web.SchedulePartView{
-			BankID:   p.BankID.String(),
-			BankName: p.BankName,
-			Position: p.Position,
-			Weight:   strconv.FormatFloat(p.Weight, 'f', -1, 64),
-		})
+	if len(parts) > 0 {
+		v.BankID = parts[0].BankID.String()
+	}
+	grps, err := a.events.ListScheduleGroups(c.UserContext(), id)
+	if err != nil {
+		return err
+	}
+	for _, g := range grps {
+		v.GroupIDs = append(v.GroupIDs, g.ID.String())
 	}
 	return a.renderScheduleForm(c, v, "")
 }
@@ -801,16 +787,16 @@ func (a *App) handleScheduleTransfer(c *fiber.Ctx) error {
 	if len(ids) == 0 {
 		return c.Redirect(paths.Admin+"/jadwal?err="+url.QueryEscape("Tidak ada jadwal dipilih"), fiber.StatusSeeOther)
 	}
-	evRaw, sessRaw, _ := strings.Cut(c.FormValue("target"), "|")
+	evRaw, _, _ := strings.Cut(c.FormValue("target"), "|")
 	eventID, err := uuid.Parse(evRaw)
 	if err != nil {
 		return c.Redirect(paths.Admin+"/jadwal?err="+url.QueryEscape("Event tujuan tidak valid"), fiber.StatusSeeOther)
 	}
-	n, err := a.events.TransferSchedules(c.UserContext(), ids, eventID, sessRaw)
+	n, err := a.events.TransferSchedules(c.UserContext(), ids, eventID)
 	if err != nil {
 		return c.Redirect(paths.Admin+"/jadwal?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
-	a.audit(c, "jadwal.transfer", eventID.String(), map[string]any{"count": n, "session_id": sessRaw})
+	a.audit(c, "jadwal.transfer", eventID.String(), map[string]any{"count": n})
 	return c.Redirect(paths.Admin+"/jadwal?event_id="+eventID.String()+"&ok="+url.QueryEscape(strconv.FormatInt(n, 10)+" jadwal dipindahkan"), fiber.StatusSeeOther)
 }
 
@@ -827,112 +813,14 @@ func (a *App) handleScheduleDuplicate(c *fiber.Ctx) error {
 	return c.Redirect(paths.Admin+"/jadwal?ok="+url.QueryEscape("Jadwal diduplikasi"), fiber.StatusSeeOther)
 }
 
-func (a *App) handleScheduleStudentAdd(c *fiber.Ctx) error {
+// handleScheduleDetailRedirect mengarahkan alamat detail jadwal lama ke form
+// Ubah jadwal (halaman detail dihapus 2026-12-03).
+func (a *App) handleScheduleDetailRedirect(c *fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "jadwal tidak ditemukan")
 	}
-	examNos := strings.Split(c.FormValue("exam_nos"), ",")
-	added, missing, aerr := a.events.AddScheduleStudentsByExamNo(c.UserContext(), id, examNos)
-	if aerr != nil {
-		return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?err="+url.QueryEscape(eventErrMsg(aerr)), fiber.StatusSeeOther)
-	}
-	a.audit(c, "jadwal.student.add", id.String(), map[string]any{"added": added, "missing": len(missing)})
-	msg := "Peserta ditambahkan: " + strconv.Itoa(added)
-	if len(missing) > 0 {
-		msg += ", tidak ditemukan: " + strings.Join(missing, ", ")
-	}
-	return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
-}
-
-func (a *App) handleScheduleStudentUpload(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "jadwal tidak ditemukan")
-	}
-	fh, ferr := c.FormFile("file")
-	if ferr != nil {
-		return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?err="+url.QueryEscape("File wajib diunggah"), fiber.StatusSeeOther)
-	}
-	if fh.Size > maxImportBytes {
-		return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?err="+url.QueryEscape("Ukuran file maksimal 5 MB"), fiber.StatusSeeOther)
-	}
-	f, oerr := fh.Open()
-	if oerr != nil {
-		return oerr
-	}
-	defer f.Close()
-	data, rerr := io.ReadAll(io.LimitReader(f, maxImportBytes))
-	if rerr != nil {
-		return rerr
-	}
-	examNos := parseExamNoList(data)
-	if len(examNos) == 0 {
-		return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?err="+url.QueryEscape("Tidak ada nomor ujian pada file"), fiber.StatusSeeOther)
-	}
-	added, missing, aerr := a.events.AddScheduleStudentsByExamNo(c.UserContext(), id, examNos)
-	if aerr != nil {
-		return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?err="+url.QueryEscape(eventErrMsg(aerr)), fiber.StatusSeeOther)
-	}
-	a.audit(c, "jadwal.student.upload", id.String(), map[string]any{"added": added, "missing": len(missing)})
-	msg := "Peserta ditambahkan: " + strconv.Itoa(added)
-	if len(missing) > 0 {
-		msg += ", tidak ditemukan: " + strings.Join(missing, ", ")
-	}
-	return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
-}
-
-func (a *App) handleScheduleDetail(c *fiber.Ctx) error {
-	sess, groups, can, csrf, ok := a.masterCtx(c, "jadwal")
-	if !ok {
-		return nil
-	}
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "jadwal tidak ditemukan")
-	}
-	sc, err := a.events.GetSchedule(c.UserContext(), id)
-	if err != nil {
-		return a.scheduleNotFound(err)
-	}
-	parts, err := a.events.ListParts(c.UserContext(), id)
-	if err != nil {
-		return err
-	}
-	students, err := a.events.ListScheduleStudents(c.UserContext(), id)
-	if err != nil {
-		return err
-	}
-	ready, err := a.events.CheckReadiness(c.UserContext(), id)
-	if err != nil {
-		return err
-	}
-	v := web.ScheduleDetailView{
-		Schedule:  *scheduleViewFromService(sc),
-		Readiness: web.ReadinessView{OK: ready.OK, Problems: ready.Problems},
-	}
-	if st, err := a.tokens.State(c.UserContext()); err == nil && st.Active != nil {
-		v.Token = st.Active.Value
-		if st.NextAt != nil {
-			v.TokenNext = clockText(*st.NextAt)
-		}
-	}
-	for _, p := range parts {
-		v.Parts = append(v.Parts, web.SchedulePartView{
-			BankID:   p.BankID.String(),
-			BankName: p.BankName,
-			Position: p.Position,
-			Weight:   strconv.FormatFloat(p.Weight, 'f', -1, 64),
-		})
-	}
-	for _, st := range students {
-		v.Students = append(v.Students, web.RoomMemberView{
-			StudentID:   st.StudentID.String(),
-			ExamNo:      st.ExamNo,
-			StudentName: st.StudentName,
-		})
-	}
-	return renderHTML(c, web.ScheduleDetailPage(sess, groups, can, v, c.Query("err"), csrf))
+	return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"/edit", fiber.StatusMovedPermanently)
 }
 
 func (a *App) renderScheduleForm(c *fiber.Ctx, s *web.ScheduleFormView, errMsg string) error {
@@ -944,21 +832,22 @@ func (a *App) renderScheduleForm(c *fiber.Ctx, s *web.ScheduleFormView, errMsg s
 	if err != nil {
 		return err
 	}
+	// Ruang mengikuti event yang terpilih; form baru tanpa event memakai event
+	// pertama (yang tampil terpilih di dropdown).
+	if s.EventID == "" && len(events) > 0 {
+		s.EventID = events[0].ID.String()
+	}
 	eventOpts := make([]web.SelectOption, 0, len(events))
 	for _, e := range events {
 		eventOpts = append(eventOpts, web.SelectOption{Value: e.ID.String(), Label: e.Code + " - " + e.Name, Selected: e.ID.String() == s.EventID})
+		if e.ID.String() == s.EventID {
+			s.EventStartsOn, s.EventEndsOn = dateInput(e.StartsOn), dateInput(e.EndsOn)
+			s.EventName = e.Name
+		}
 	}
-	var sessionOpts []web.SelectOption
 	var roomOpts []web.SelectOption
 	if s.EventID != "" {
 		if eid, perr := uuid.Parse(s.EventID); perr == nil {
-			sessions, serr := a.events.ListSessions(c.UserContext(), eid)
-			if serr != nil {
-				return serr
-			}
-			for _, ss := range sessions {
-				sessionOpts = append(sessionOpts, web.SelectOption{Value: ss.ID.String(), Label: ss.Name, Selected: ss.ID.String() == s.SessionID})
-			}
 			rooms, rerr := a.events.ListRooms(c.UserContext(), eid)
 			if rerr != nil {
 				return rerr
@@ -972,35 +861,43 @@ func (a *App) renderScheduleForm(c *fiber.Ctx, s *web.ScheduleFormView, errMsg s
 	if err != nil {
 		return err
 	}
+	picked := make(map[string]bool, len(s.GroupIDs))
+	for _, id := range s.GroupIDs {
+		picked[id] = true
+	}
 	groupOpts := make([]web.SelectOption, 0, len(grpList))
 	for _, g := range grpList {
-		groupOpts = append(groupOpts, web.SelectOption{Value: g.ID.String(), Label: g.Name, Selected: g.ID.String() == s.TargetGroupID})
+		groupOpts = append(groupOpts, web.SelectOption{Value: g.ID.String(), Label: g.Name, Selected: picked[g.ID.String()]})
 	}
 	banks, err := a.banks.List(c.UserContext(), service.BankFilter{})
 	if err != nil {
 		return err
 	}
-	selected := map[string]bool{}
-	for _, p := range s.Parts {
-		selected[p.BankID] = true
-	}
 	bankOpts := make([]web.SelectOption, 0, len(banks))
 	for _, b := range banks {
-		bankOpts = append(bankOpts, web.SelectOption{Value: b.ID.String(), Label: b.Code + " - " + b.Name, Selected: selected[b.ID.String()]})
+		bankOpts = append(bankOpts, web.SelectOption{Value: b.ID.String(), Label: b.Code + " - " + b.Name, Selected: b.ID.String() == s.BankID})
 	}
-	return renderHTML(c, web.ScheduleFormPage(sess, groups, can, s, eventOpts, sessionOpts, roomOpts, groupOpts, bankOpts, errMsg, csrf))
+	return renderHTML(c, web.ScheduleFormPage(sess, groups, can, s, eventOpts, roomOpts, groupOpts, bankOpts, errMsg, csrf))
+}
+
+// dateInput menulis tanggal untuk input type=date (kosong bila nil).
+func dateInput(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.Format("2006-01-02")
 }
 
 func scheduleInputFrom(c *fiber.Ctx) service.ScheduleInput {
 	duration, _ := strconv.ParseInt(c.FormValue("duration_min"), 10, 32)
 	minSubmit, _ := strconv.ParseInt(c.FormValue("min_submit_min"), 10, 32)
-	transition, _ := strconv.ParseInt(c.FormValue("transition_sec"), 10, 32)
 	in := service.ScheduleInput{
-		TransitionSec:    int32(transition), //nolint:gosec // dibatasi ParseInt 32 bit
 		AllowVoid:        c.FormValue("allow_void") == "1",
 		UseToken:         c.FormValue("use_token") == "1",
 		EventID:          strings.TrimSpace(c.FormValue("event_id")),
-		SessionID:        strings.TrimSpace(c.FormValue("session_id")),
+		ExamDate:         strings.TrimSpace(c.FormValue("exam_date")),
+		StartTime:        strings.TrimSpace(c.FormValue("start_time")),
+		BankID:           strings.TrimSpace(c.FormValue("bank_id")),
 		RoomID:           strings.TrimSpace(c.FormValue("room_id")),
 		Name:             strings.TrimSpace(c.FormValue("name")),
 		DurationMin:      int32(duration),  //nolint:gosec // dibatasi ParseInt 32 bit
@@ -1008,19 +905,11 @@ func scheduleInputFrom(c *fiber.Ctx) service.ScheduleInput {
 		ShuffleQuestions: c.FormValue("shuffle_questions") == "1",
 		ShuffleOptions:   c.FormValue("shuffle_options") == "1",
 		ShowResult:       c.FormValue("show_result") == "1",
-		TargetGroupID:    strings.TrimSpace(c.FormValue("target_group_id")),
-		IsActive:         c.FormValue("is_active") == "1",
 	}
-	for i, bankID := range c.Context().PostArgs().PeekMulti("bank_ids") {
-		raw := strings.Trim(string(bankID), `"`)
-		if raw == "" {
-			continue
+	for _, raw := range c.Context().PostArgs().PeekMulti("group_ids") {
+		if id := strings.TrimSpace(string(raw)); id != "" {
+			in.GroupIDs = append(in.GroupIDs, id)
 		}
-		in.Parts = append(in.Parts, service.SchedulePartInput{
-			BankID:   raw,
-			Position: int32(i + 1), //nolint:gosec // jumlah bank terbatas
-			Weight:   1,
-		})
 	}
 	return in
 }
@@ -1029,7 +918,10 @@ func scheduleViewFrom(in service.ScheduleInput, id string) *web.ScheduleFormView
 	v := &web.ScheduleFormView{
 		ID:               id,
 		EventID:          in.EventID,
-		SessionID:        in.SessionID,
+		ExamDate:         in.ExamDate,
+		StartTime:        in.StartTime,
+		BankID:           in.BankID,
+		GroupIDs:         in.GroupIDs,
 		RoomID:           in.RoomID,
 		Name:             in.Name,
 		DurationMin:      in.DurationMin,
@@ -1037,19 +929,8 @@ func scheduleViewFrom(in service.ScheduleInput, id string) *web.ScheduleFormView
 		ShuffleQuestions: in.ShuffleQuestions,
 		ShuffleOptions:   in.ShuffleOptions,
 		ShowResult:       in.ShowResult,
-		TargetGroupID:    in.TargetGroupID,
-		IsActive:         in.IsActive,
-		StudentIDs:       in.StudentIDs,
-		TransitionSec:    in.TransitionSec,
 		AllowVoid:        in.AllowVoid,
 		UseToken:         in.UseToken,
-	}
-	for _, p := range in.Parts {
-		v.Parts = append(v.Parts, web.SchedulePartView{
-			BankID:   p.BankID,
-			Position: p.Position,
-			Weight:   strconv.FormatFloat(p.Weight, 'f', -1, 64),
-		})
 	}
 	return v
 }
@@ -1064,19 +945,15 @@ func scheduleViewFromService(s *service.Schedule) *web.ScheduleFormView {
 		ShuffleQuestions: s.ShuffleQuestions,
 		ShuffleOptions:   s.ShuffleOptions,
 		ShowResult:       s.ShowResult,
-		IsActive:         s.IsActive,
-		TransitionSec:    s.TransitionSec,
 		AllowVoid:        s.AllowVoid,
 		UseToken:         s.UseToken,
-	}
-	if s.SessionID != nil {
-		v.SessionID = s.SessionID.String()
+		ExamDate:         dateInput(s.ExamDate),
+		StartTime:        s.StartTime,
+		EventName:        s.EventName,
+		SessionName:      s.SessionName,
 	}
 	if s.RoomID != nil {
 		v.RoomID = s.RoomID.String()
-	}
-	if s.TargetGroupID != nil {
-		v.TargetGroupID = s.TargetGroupID.String()
 	}
 	return v
 }

@@ -10,6 +10,7 @@ type StudentFormView struct {
 	MajorID      string
 	ReligionID   int16
 	IsActive     bool
+	SessionID    string
 	PasswordNote string
 }
 
@@ -20,15 +21,15 @@ type SelectOption struct {
 	Selected bool
 }
 
-templ StudentFormPage(sess SessionView, groups []NavGroup, can CanFunc, s *StudentFormView, majors []SelectOption, religions []SelectOption, errMsg, csrf string) {
-	@AdminLayout("Peserta", sess, groups, can, studentFormBody(s, majors, religions, errMsg, csrf))
+templ StudentFormPage(sess SessionView, groups []NavGroup, can CanFunc, s *StudentFormView, majors, religions, sessions []SelectOption, errMsg, csrf string) {
+	@AdminLayout("Peserta", sess, groups, can, studentFormBody(s, majors, religions, sessions, errMsg, csrf))
 }
 
-templ studentFormBody(s *StudentFormView, majors []SelectOption, religions []SelectOption, errMsg, csrf string) {
+templ studentFormBody(s *StudentFormView, majors, religions, sessions []SelectOption, errMsg, csrf string) {
 	<div class="mx-auto max-w-2xl">
 		<h1 class="page-title mb-4">
 			if s != nil && s.ID != "" {
-				Edit peserta
+				Ubah peserta
 			} else {
 				Peserta baru
 			}
@@ -43,7 +44,7 @@ templ studentFormBody(s *StudentFormView, majors []SelectOption, religions []Sel
 		}
 		<form method="post" action={ studentFormAction(s) } class="card p-6 space-y-4">
 			@csrfField(csrf)
-			@StudentFields("f", s, majors, religions)
+			@StudentFields("f", s, majors, religions, sessions)
 			<div class="flex justify-between">
 				<a href={ templ.SafeURL(paths.Admin + "/peserta") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>

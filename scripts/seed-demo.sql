@@ -63,52 +63,61 @@ INSERT INTO questions (bank_id, question_type, payload, answer_key, sequence)
 SELECT b.id, q.qtype, q.payload, q.akey, q.seq
 FROM demo_q q JOIN demo_bank b ON b.code = q.bank;
 
--- Kegiatan ujian hari ini + sesi dengan jendela waktu berbeda.
+-- Kegiatan ujian hari ini dengan dua sif (Master > Sesi, docs/spec/sesi-ulang.md).
+-- DEMO001 ikut Sesi 1.
 INSERT INTO events (code, name, starts_on, ends_on, is_active)
 VALUES ('DEMO-PAS', 'Penilaian Akhir Semester (Demo)', CURRENT_DATE - 1, CURRENT_DATE + 7, true);
 
-INSERT INTO event_sessions (event_id, name, starts_at, ends_at)
-SELECT e.id, s.name, s.st, s.en
-FROM events e,
-(VALUES ('Sesi buka',   now() - interval '1 hour',  now() + interval '6 hours'),
-        ('Sesi nanti',  now() + interval '3 hours', now() + interval '5 hours'),
-        ('Sesi lewat',  now() - interval '4 hours', now() - interval '2 hours')) AS s(name, st, en)
-WHERE e.code = 'DEMO-PAS';
+INSERT INTO exam_sessions (code, name, position)
+VALUES ('1', 'Sesi 1', 1), ('2', 'Sesi 2', 2)
+ON CONFLICT (code) DO NOTHING;
+
+UPDATE students SET session_id = (SELECT id FROM exam_sessions WHERE code = '1')
+WHERE exam_no = 'DEMO001';
 
 CREATE TEMP TABLE demo_sched (key text PRIMARY KEY, id uuid) ON COMMIT DROP;
 
--- key | nama | sesi | durasi | min selesai | pakai token | tampil nilai
-WITH spec(key, name, sess, dur, minsub, use_tok, show_res) AS (VALUES
-  ('mtk', 'Matematika',        'Sesi buka',  90, 10, true,  false),
-  ('bin', 'Bahasa Indonesia',  'Sesi buka',  60,  0, false, true),
-  ('big', 'Bahasa Inggris',    'Sesi nanti', 60,  0, true,  false),
-  ('ipa', 'IPA',               'Sesi lewat', 45,  0, true,  false),
-  ('sej', 'Sejarah',           'Sesi lewat', 60,  0, false, true),
-  ('pkn', 'PKn',               'Sesi lewat', 60,  0, false, false)
+-- key | nama | sesi dibuka (kosong = Tertutup) | jam mulai | durasi | min selesai | pakai token | tampil nilai
+-- Untuk DEMO001 (Sesi 1): Matematika dan Bahasa Indonesia bisa dimulai,
+-- Bahasa Inggris menunggu dibuka, IPA sedang dibuka untuk Sesi 2.
+WITH spec(key, name, sess, start, dur, minsub, use_tok, show_res) AS (VALUES
+  ('mtk', 'Matematika',        'Sesi 1', '07:30', 90, 10, true,  false),
+  ('bin', 'Bahasa Indonesia',  'Sesi 1', '09:30', 60,  0, false, true),
+  ('big', 'Bahasa Inggris',    '',       '10:45', 60,  0, true,  false),
+  ('ipa', 'IPA',               'Sesi 2', '13:00', 45,  0, true,  false),
+  ('sej', 'Sejarah',           'Sesi 1', '07:30', 60,  0, false, true),
+  ('pkn', 'PKn',               'Sesi 1', '09:00', 60,  0, false, false)
 ), ins AS (
-  INSERT INTO exam_schedules (event_id, session_id, name, duration_min, min_submit_min,
-                              use_token, show_result, is_active)
-  SELECT e.id, s.id, sp.name, sp.dur, sp.minsub, sp.use_tok, sp.show_res, true
+  INSERT INTO exam_schedules (event_id, exam_date, start_time, open_session_id, name, duration_min,
+                              min_submit_min, use_token, show_result)
+  SELECT e.id, (now() AT TIME ZONE 'Asia/Jakarta')::date, sp.start::time, s.id, sp.name, sp.dur,
+         sp.minsub, sp.use_tok, sp.show_res
   FROM spec sp
   JOIN events e ON e.code = 'DEMO-PAS'
-  JOIN event_sessions s ON s.event_id = e.id AND s.name = sp.sess
+  LEFT JOIN exam_sessions s ON s.name = sp.sess
   RETURNING id, name
 )
 INSERT INTO demo_sched
 SELECT sp.key, ins.id FROM ins JOIN spec sp ON sp.name = ins.name;
 
--- Part soal tiap jadwal (Matematika 2 part).
+-- Bank soal tiap jadwal (satu jadwal satu bank).
 INSERT INTO exam_schedule_parts (schedule_id, bank_id, position)
 SELECT s.id, b.id, p.pos
-FROM (VALUES ('mtk','DEMO-MTK',1), ('mtk','DEMO-IPA',2), ('bin','DEMO-BIN',1),
+FROM (VALUES ('mtk','DEMO-MTK',1), ('bin','DEMO-BIN',1),
              ('big','DEMO-BIG',1), ('ipa','DEMO-IPA',1), ('sej','DEMO-SEJ',1),
              ('pkn','DEMO-PKN',1)) AS p(sk, bk, pos)
 JOIN demo_sched s ON s.key = p.sk
 JOIN demo_bank b ON b.code = p.bk;
 
--- Daftarkan DEMO001 ke semua jadwal demo.
-INSERT INTO exam_schedule_students (schedule_id, student_id)
-SELECT s.id, st.id FROM demo_sched s, students st WHERE st.exam_no = 'DEMO001'
+-- Group demo berisi DEMO001, menjadi target semua jadwal demo.
+INSERT INTO groups (name)
+SELECT 'Demo peserta' WHERE NOT EXISTS (SELECT 1 FROM groups WHERE name = 'Demo peserta');
+INSERT INTO group_members (group_id, student_id)
+SELECT g.id, st.id FROM groups g, students st
+WHERE g.name = 'Demo peserta' AND st.exam_no = 'DEMO001'
+ON CONFLICT DO NOTHING;
+INSERT INTO exam_schedule_groups (schedule_id, group_id)
+SELECT s.id, g.id FROM demo_sched s, groups g WHERE g.name = 'Demo peserta'
 ON CONFLICT DO NOTHING;
 
 -- Riwayat: Sejarah sudah dinilai (nilai tampil), PKn sudah dikumpulkan (nilai disembunyikan).
@@ -132,10 +141,11 @@ INSERT INTO exam_tokens (token, kind, starts_at) VALUES ('DEMO01', 'manual', now
 
 COMMIT;
 
-SELECT sc.name, CASE WHEN sc.use_token THEN 'wajib (DEMO01)' ELSE '-' END AS token, sess.name AS sesi,
+SELECT sc.name, CASE WHEN sc.use_token THEN 'wajib (DEMO01)' ELSE '-' END AS token,
+       COALESCE(sess.name || ' dibuka', 'Tertutup') AS sesi,
        (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part,
        COALESCE((SELECT a.status FROM exam_attempts a WHERE a.schedule_id = sc.id LIMIT 1), 'belum') AS status
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id AND e.code = 'DEMO-PAS'
-JOIN event_sessions sess ON sess.id = sc.session_id
+LEFT JOIN exam_sessions sess ON sess.id = sc.open_session_id
 ORDER BY sc.name;

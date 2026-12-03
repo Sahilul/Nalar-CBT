@@ -269,6 +269,7 @@
     var canReset = can("monitor.reset"), canFinish = can("monitor.finish"), canPick = canReset || canFinish;
     var COLS = canPick ? 9 : 8;
     var cardsEl = $("[data-role=sched-cards]"), canPause = can("jadwal.pause");
+    var sessEl = $("[data-role=sess]"), openMenu = $("[data-role=open-menu]"), canOpen = can("jadwal.update");
     var snap = null, byId = {}, blurLimit = 3, sid = "", ws = null, retry = 0, pollTimer = null, reloadTimer = null;
     var schedList = [], schedById = {}, schedFilter = "";
     var tab = "all", sel = {}, prevStatus = {}, flashIds = {}, shownIds = [], lastAttn = -1;
@@ -344,6 +345,8 @@
       }
       rowsEl.closest("table").classList.toggle("mon-one", !allMode());
       fillRooms();
+      fillSess();
+      renderOpenMenu();
       renderCards();
       renderChips();
       render();
@@ -406,9 +409,74 @@
     function baseRows() {
       var room = roomEl.value;
       return (snap.rows || []).filter(function (r) {
-        return (!room || r.room_name === room) && (!schedFilter || r.schedule_id === schedFilter);
+        return (!room || r.room_name === room) && (!schedFilter || r.schedule_id === schedFilter) && sessOk(r);
       });
     }
+    // Saringan sesi. Bawaan "Sesi yang dibuka": pada jadwal yang sedang
+    // membuka sesi, peserta sif lain yang belum mulai disembunyikan supaya
+    // tab Belum mulai tidak penuh oleh sif berikutnya.
+    function sessOk(r) {
+      var v = sessEl ? sessEl.value : "";
+      if (!v) return true;
+      if (v !== "open") return r.session_name === v;
+      var x = schedById[r.schedule_id];
+      if (!x || !x.open_session_id) return true;
+      return r.status !== "not_started" || r.session_id === x.open_session_id;
+    }
+    function fillSess() {
+      if (!sessEl) return;
+      var names = {};
+      (snap.rows || []).forEach(function (r) { if (r.session_name) names[r.session_name] = true; });
+      var list = Object.keys(names).sort(function (a, b) { return a.localeCompare(b, "id", { numeric: true }); });
+      var cur = sessEl.value;
+      sessEl.innerHTML = '<option value="open">Sesi yang dibuka</option><option value="">Semua sesi</option>' +
+        list.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + "</option>"; }).join("");
+      sessEl.value = cur === "open" || cur === "" || names[cur] ? cur : "open";
+      if (window.NalarUI) window.NalarUI.refresh(sessEl);
+    }
+    // Menu Lainnya: buka/tutup sesi. Satu jadwal: sesi event jadwal itu.
+    // Semua jadwal: sesi bernama sama di semua jadwal hari ini.
+    function renderOpenMenu() {
+      if (!openMenu) return;
+      var svg = function (k) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[k] + "</svg>"; };
+      var h = "";
+      if (allMode()) {
+        // Sesi master sama untuk semua jadwal.
+        var list = schedList.length ? schedList[0].sessions || [] : [];
+        list.forEach(function (s) { h += '<button type="button" class="menu-item" data-open-today="' + esc(s.id) + '" data-name="' + esc(s.name) + '">' + svg("play") + "Buka " + esc(s.name) + " untuk jadwal hari ini</button>"; });
+        if (list.length) h += '<button type="button" class="menu-item" data-open-today="">' + svg("pause") + "Tutup semua jadwal hari ini</button>";
+      } else {
+        var x = schedById[sid];
+        if (x) {
+          (x.sessions || []).forEach(function (s) {
+            if (s.id !== x.open_session_id) h += '<button type="button" class="menu-item" data-open-sess="' + esc(s.id) + '">' + svg("play") + "Buka " + esc(s.name) + "</button>";
+          });
+          if (x.open_session_id) h += '<button type="button" class="menu-item" data-open-sess="">' + svg("pause") + "Tutup jadwal</button>";
+        }
+      }
+      openMenu.innerHTML = h;
+    }
+    function openSession(id, sessID) {
+      post(ADM + "/monitor/sesi", { schedule_id: id, session_id: sessID }).then(function () {
+        var x = schedById[id] || {}, s = (x.sessions || []).filter(function (o) { return o.id === sessID; })[0];
+        note(sessID ? (s ? s.name : "Sesi") + " dibuka di " + (x.name || "jadwal") + "." : (x.name || "Jadwal") + " ditutup.");
+        loadSnapshot();
+      }).catch(fail);
+    }
+    if (openMenu) openMenu.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-open-sess],[data-open-today]");
+      if (!b) return;
+      if (b.hasAttribute("data-open-sess")) { openSession(sid, b.getAttribute("data-open-sess")); return; }
+      var sessID = b.getAttribute("data-open-today"), name = b.getAttribute("data-name");
+      ask(sessID ? "Buka " + name + " di semua jadwal hari ini? Jadwal yang belum siap dilewati." : "Tutup semua jadwal hari ini? Peserta yang sedang mengerjakan tetap bisa melanjutkan.").then(function (y) {
+        if (!y) return;
+        post(ADM + "/monitor/sesi-hari-ini", { session_id: sessID }).then(function (j) {
+          note(j.message || "Selesai.");
+          loadSnapshot();
+        }).catch(fail);
+      });
+    });
+    if (sessEl) sessEl.addEventListener("change", function () { mst.page = 1; render(); });
     function rank(r) { return needsAttention(r) ? 0 : isRunning(r) ? 1 : r.status === "not_started" ? 2 : 3; }
 
     function renderTabs(base) {
@@ -464,6 +532,8 @@
         ' aria-haspopup="menu" aria-label="Aksi lain untuk ' + esc(r.student_name) + '" title="Aksi lain"') : "";
       var meta = sn ? ['<span class="font-semibold text-slate-700">' + esc(sn) + "</span>", esc(r.exam_no)] : [esc(r.exam_no)];
       if (r.room_name) meta.push(esc(r.room_name));
+      if (r.session_name) meta.push(esc(r.session_name));
+      var place = [r.room_name, r.session_name].filter(Boolean).map(esc).join(" · ");
       if (r.status !== "not_started") meta.push("Bagian " + partText(r));
       if (r.blur_count) meta.push(blurHTML(r) + " keluar layar");
       var left = leftHTML(r);
@@ -472,11 +542,11 @@
         (canPick ? '<td class="mon-check mon-c-chk"><input type="checkbox" class="chk" name="ids" value="' + esc(id) + '"' +
           (sel[id] ? " checked" : "") + ' aria-label="Pilih ' + esc(r.student_name) + '"/></td>' : "") +
         '<td class="mon-c-who"><span class="font-semibold text-slate-900">' + esc(r.student_name) + '</span><span class="mon-sub"><span class="nw">' + esc(r.exam_no) + "</span>" +
-          '<span class="mon-sub-md">' + (sn ? ' · <span class="nw">' + esc(sn) + "</span>" : "") + (r.room_name ? ' · <span class="nw">' + esc(r.room_name) + "</span>" : "") +
+          '<span class="mon-sub-md">' + (sn ? ' · <span class="nw">' + esc(sn) + "</span>" : "") + (place ? ' · <span class="nw">' + place + "</span>" : "") +
           (r.status !== "not_started" ? ' · <span class="nw">Bagian ' + partText(r) + "</span>" : "") + "</span></span></td>" +
         '<td class="mon-c-meta">' + meta.join(" · ") + "</td>" +
         '<td class="mon-c-sched">' + esc(sn) + "</td>" +
-        '<td class="mon-c-room">' + (r.room_name ? esc(r.room_name) : '<span class="text-slate-400">-</span>') + "</td>" +
+        '<td class="mon-c-room">' + (place || '<span class="text-slate-400">-</span>') + "</td>" +
         '<td class="mon-c-stat">' + statusBadge(r.status, r.blocked) + "</td>" +
         '<td class="mon-c-part font-mono">' + partText(r) + "</td>" +
         '<td class="mon-c-blur">' + blurHTML(r) + "</td>" +
@@ -788,8 +858,12 @@
       cardsEl.hidden = false;
       cardsEl.innerHTML = schedList.map(function (x) {
         var c = st[x.id], on = schedFilter === x.id;
-        var sub = [x.event_name, x.session_name].filter(Boolean).map(esc).join(" · ");
-        var items = (canPause ? '<button type="button" class="menu-item" data-card-act="' + (x.paused ? "resume" : "pause") + '">' +
+        var sub = [x.event_name, x.open_session ? x.open_session + " dibuka" : "Tertutup"].filter(Boolean).map(esc).join(" · ");
+        var svgI = function (k) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[k] + "</svg>"; };
+        var openItems = canOpen ? (x.sessions || []).filter(function (s) { return s.id !== x.open_session_id; }).map(function (s) {
+          return '<button type="button" class="menu-item" data-card-act="open" data-sess="' + esc(s.id) + '">' + svgI("play") + "Buka " + esc(s.name) + "</button>";
+        }).join("") + (x.open_session_id ? '<button type="button" class="menu-item" data-card-act="open" data-sess="">' + svgI("pause") + "Tutup jadwal</button>" : "") : "";
+        var items = openItems + (canPause ? '<button type="button" class="menu-item" data-card-act="' + (x.paused ? "resume" : "pause") + '">' +
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
             (x.paused ? ICON.play : ICON.pause) + "</svg>" + (x.paused ? "Lanjutkan jadwal" : "Jeda jadwal") + "</button>" : "") +
           '<button type="button" class="menu-item" data-card-act="msg" data-modal-open="mon-msg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON.send + "</svg>Kirim pesan</button>" +
@@ -823,6 +897,7 @@
       if (act === "pick") pickSched(schedFilter === id ? "" : id);
       else if (act === "pause" || act === "resume") pauseSchedule(id, x.name, act === "pause");
       else if (act === "msg") prepMsg(id);
+      else if (act === "open") openSession(id, b.getAttribute("data-sess"));
       else if (act === "only") { schedSel.value = id; if (window.NalarUI) window.NalarUI.refresh(schedSel); schedSel.dispatchEvent(new Event("change")); }
     });
 

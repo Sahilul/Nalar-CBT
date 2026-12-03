@@ -203,11 +203,11 @@ func (q *Queries) ListScheduleResults(ctx context.Context, arg ListScheduleResul
 
 const listScheduleRoster = `-- name: ListScheduleRoster :many
 WITH sch AS (
-    SELECT id, event_id, room_id, target_group_id FROM exam_schedules WHERE id = $1::uuid
+    SELECT id, event_id, room_id FROM exam_schedules WHERE id = $1::uuid
 ), members AS (
-    SELECT ss.student_id FROM exam_schedule_students ss WHERE ss.schedule_id = $1::uuid
-    UNION
-    SELECT gm.student_id FROM group_members gm JOIN sch ON gm.group_id = sch.target_group_id
+    SELECT gm.student_id FROM exam_schedule_groups sg
+    JOIN group_members gm ON gm.group_id = sg.group_id
+    WHERE sg.schedule_id = $1::uuid
     UNION
     SELECT ea.student_id FROM exam_attempts ea WHERE ea.schedule_id = $1::uuid
 )
@@ -248,8 +248,7 @@ type ListScheduleRosterRow struct {
 	RoomName    string             `json:"room_name"`
 }
 
-// Semua peserta jadwal (dipilih langsung, anggota group target, atau punya
-// attempt) beserta hasilnya bila ada, jurusan, dan ruang.
+// Semua peserta jadwal (anggota group target atau punya attempt) beserta hasilnya bila ada, jurusan, dan ruang.
 func (q *Queries) ListScheduleRoster(ctx context.Context, scheduleID uuid.UUID) ([]ListScheduleRosterRow, error) {
 	rows, err := q.db.Query(ctx, listScheduleRoster, scheduleID)
 	if err != nil {

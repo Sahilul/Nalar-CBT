@@ -29,7 +29,6 @@ type Event struct {
 	EndsOn        *time.Time `json:"ends_on,omitempty"`
 	IsActive      bool       `json:"is_active"`
 	RoomCount     int64      `json:"room_count"`
-	SessionCount  int64      `json:"session_count"`
 	ScheduleCount int64      `json:"schedule_count"`
 }
 
@@ -62,23 +61,15 @@ type RoomMember struct {
 	SeatNo      int32     `json:"seat_no"`
 }
 
-// Session adalah sesi ujian.
-type Session struct {
-	ID        uuid.UUID `json:"id"`
-	EventID   uuid.UUID `json:"event_id"`
-	Name      string    `json:"name"`
-	StartsAt  time.Time `json:"starts_at"`
-	EndsAt    time.Time `json:"ends_at"`
-	IsDefault bool      `json:"is_default"`
-}
-
 // Schedule adalah jadwal ujian.
 type Schedule struct {
-	ID               uuid.UUID  `json:"id"`
-	EventID          uuid.UUID  `json:"event_id"`
-	EventName        string     `json:"event_name"`
-	SessionID        *uuid.UUID `json:"session_id,omitempty"`
+	ID        uuid.UUID `json:"id"`
+	EventID   uuid.UUID `json:"event_id"`
+	EventName string    `json:"event_name"`
+	// OpenSessionID adalah sesi yang sedang dibuka; nil berarti Tertutup.
+	OpenSessionID    *uuid.UUID `json:"open_session_id,omitempty"`
 	SessionName      string     `json:"session_name"`
+	ExamDate         *time.Time `json:"exam_date,omitempty"`
 	RoomID           *uuid.UUID `json:"room_id,omitempty"`
 	RoomName         string     `json:"room_name"`
 	Name             string     `json:"name"`
@@ -87,13 +78,17 @@ type Schedule struct {
 	ShuffleQuestions bool       `json:"shuffle_questions"`
 	ShuffleOptions   bool       `json:"shuffle_options"`
 	ShowResult       bool       `json:"show_result"`
-	TargetGroupID    *uuid.UUID `json:"target_group_id,omitempty"`
-	GroupName        string     `json:"group_name"`
+	StartTime        string     `json:"start_time"` // JJ:MM
+	GroupName        string     `json:"group_name"` // nama group target, dipisah koma
 	IsActive         bool       `json:"is_active"`
 	PartCount        int64      `json:"part_count"`
+	BankCode         string     `json:"bank_code"` // diisi ListSchedules
 	TransitionSec    int32      `json:"transition_sec"`
 	AllowVoid        bool       `json:"allow_void"`
 	UseToken         bool       `json:"use_token"`
+
+	// Rentang tanggal event, untuk cek kesiapan (diisi GetSchedule).
+	eventStartsOn, eventEndsOn *time.Time
 }
 
 // SchedulePart adalah bank soal dalam jadwal.
@@ -110,7 +105,8 @@ type SchedulePart struct {
 // ScheduleInput adalah masukan pembuatan/perubahan jadwal.
 type ScheduleInput struct {
 	EventID          string
-	SessionID        string
+	ExamDate         string // YYYY-MM-DD
+	StartTime        string // JJ:MM
 	RoomID           string
 	Name             string
 	DurationMin      int32
@@ -118,20 +114,13 @@ type ScheduleInput struct {
 	ShuffleQuestions bool
 	ShuffleOptions   bool
 	ShowResult       bool
-	TargetGroupID    string
-	IsActive         bool
 	TransitionSec    int32
 	AllowVoid        bool
 	UseToken         bool
-	Parts            []SchedulePartInput
-	StudentIDs       []string
-}
-
-// SchedulePartInput adalah satu part jadwal.
-type SchedulePartInput struct {
-	BankID   string
-	Position int32
-	Weight   float64
+	// BankID adalah bank soal jadwal. Satu jadwal memakai satu bank soal.
+	BankID string
+	// GroupIDs adalah group target; pesertanya adalah anggota semua group ini.
+	GroupIDs []string
 }
 
 // Readiness adalah hasil cek kesiapan jadwal.
@@ -168,7 +157,6 @@ func (s *EventService) ListEvents(ctx context.Context, q string) ([]Event, error
 			EndsOn:        datePtr(r.EndsOn),
 			IsActive:      r.IsActive,
 			RoomCount:     r.RoomCount,
-			SessionCount:  r.SessionCount,
 			ScheduleCount: r.ScheduleCount,
 		})
 	}
@@ -193,7 +181,6 @@ func (s *EventService) GetEvent(ctx context.Context, id uuid.UUID) (*Event, erro
 		EndsOn:        datePtr(r.EndsOn),
 		IsActive:      r.IsActive,
 		RoomCount:     r.RoomCount,
-		SessionCount:  r.SessionCount,
 		ScheduleCount: r.ScheduleCount,
 	}, nil
 }
@@ -361,11 +348,13 @@ type Participant struct {
 	SeatNo      int32
 }
 
-// ListParticipants mengambil peserta event, opsional difilter per ruang.
-func (s *EventService) ListParticipants(ctx context.Context, eventID, roomID uuid.UUID) ([]Participant, error) {
+// ListParticipants mengambil peserta event, opsional difilter per ruang dan
+// per sesi (uuid.Nil = semua).
+func (s *EventService) ListParticipants(ctx context.Context, eventID, roomID, sessionID uuid.UUID) ([]Participant, error) {
 	rows, err := s.q.ListEventParticipants(ctx, gen.ListEventParticipantsParams{
-		EventID: eventID,
-		Column2: roomID,
+		EventID:   eventID,
+		RoomID:    roomID,
+		SessionID: sessionID,
 	})
 	if err != nil {
 		return nil, err
@@ -426,29 +415,6 @@ func (s *EventService) AddRoomMembersByExamNo(ctx context.Context, roomID uuid.U
 	return len(ids), missing, nil
 }
 
-// CopySession menyalin sesi ke event yang sama dengan nama baru.
-func (s *EventService) CopySession(ctx context.Context, id uuid.UUID, name string) (uuid.UUID, error) {
-	src, err := s.q.GetEventSession(ctx, id)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = src.Name + " (salinan)"
-	}
-	row, err := s.q.CreateEventSession(ctx, gen.CreateEventSessionParams{
-		EventID:   src.EventID,
-		Name:      name,
-		StartsAt:  src.StartsAt,
-		EndsAt:    src.EndsAt,
-		IsDefault: false,
-	})
-	if err != nil {
-		return uuid.Nil, err
-	}
-	return row.ID, nil
-}
-
 // AddRoomMembers menambahkan peserta ke ruang.
 func (s *EventService) AddRoomMembers(ctx context.Context, roomID uuid.UUID, studentIDs []uuid.UUID) error {
 	if len(studentIDs) == 0 {
@@ -471,106 +437,6 @@ func (s *EventService) RemoveRoomMembers(ctx context.Context, roomID uuid.UUID, 
 	})
 }
 
-// ListSessions mengembalikan sesi milik event.
-func (s *EventService) ListSessions(ctx context.Context, eventID uuid.UUID) ([]Session, error) {
-	rows, err := s.q.ListEventSessions(ctx, eventID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Session, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, Session{
-			ID:        r.ID,
-			EventID:   r.EventID,
-			Name:      r.Name,
-			StartsAt:  r.StartsAt,
-			EndsAt:    r.EndsAt,
-			IsDefault: r.IsDefault,
-		})
-	}
-	return out, nil
-}
-
-// GetSession mengambil satu sesi.
-func (s *EventService) GetSession(ctx context.Context, id uuid.UUID) (Session, error) {
-	r, err := s.q.GetEventSession(ctx, id)
-	if err != nil {
-		return Session{}, err
-	}
-	return Session{
-		ID:        r.ID,
-		EventID:   r.EventID,
-		Name:      r.Name,
-		StartsAt:  r.StartsAt,
-		EndsAt:    r.EndsAt,
-		IsDefault: r.IsDefault,
-	}, nil
-}
-
-// CreateSession membuat sesi baru.
-func (s *EventService) CreateSession(ctx context.Context, eventID uuid.UUID, name, startsAt, endsAt string, isDefault bool) (uuid.UUID, error) {
-	if strings.TrimSpace(name) == "" {
-		return uuid.Nil, fmt.Errorf("%w: nama sesi wajib diisi", ErrValidation)
-	}
-	st, err := parseTime(startsAt)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("%w: waktu mulai tidak valid", ErrValidation)
-	}
-	en, err := parseTime(endsAt)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("%w: waktu selesai tidak valid", ErrValidation)
-	}
-	if !en.After(st) {
-		return uuid.Nil, fmt.Errorf("%w: waktu selesai harus setelah waktu mulai", ErrValidation)
-	}
-	if isDefault {
-		if err := s.q.ClearDefaultSession(ctx, eventID); err != nil {
-			return uuid.Nil, err
-		}
-	}
-	r, err := s.q.CreateEventSession(ctx, gen.CreateEventSessionParams{
-		EventID:   eventID,
-		Name:      strings.TrimSpace(name),
-		StartsAt:  st,
-		EndsAt:    en,
-		IsDefault: isDefault,
-	})
-	if err != nil {
-		return uuid.Nil, err
-	}
-	return r.ID, nil
-}
-
-// UpdateSession mengubah sesi.
-func (s *EventService) UpdateSession(ctx context.Context, id uuid.UUID, name, startsAt, endsAt string, isDefault bool) error {
-	st, err := parseTime(startsAt)
-	if err != nil {
-		return fmt.Errorf("%w: waktu mulai tidak valid", ErrValidation)
-	}
-	en, err := parseTime(endsAt)
-	if err != nil {
-		return fmt.Errorf("%w: waktu selesai tidak valid", ErrValidation)
-	}
-	if !en.After(st) {
-		return fmt.Errorf("%w: waktu selesai harus setelah waktu mulai", ErrValidation)
-	}
-	return s.q.UpdateEventSession(ctx, gen.UpdateEventSessionParams{
-		ID:        id,
-		Name:      strings.TrimSpace(name),
-		StartsAt:  st,
-		EndsAt:    en,
-		IsDefault: isDefault,
-	})
-}
-
-// DeleteSessions menghapus sesi.
-func (s *EventService) DeleteSessions(ctx context.Context, ids []uuid.UUID) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	return s.q.DeleteEventSessions(ctx, ids)
-}
-
 // ListSchedules mengembalikan jadwal, opsional per event.
 func (s *EventService) ListSchedules(ctx context.Context, eventID string) ([]Schedule, error) {
 	eid, err := optionalUUID(eventID)
@@ -584,11 +450,13 @@ func (s *EventService) ListSchedules(ctx context.Context, eventID string) ([]Sch
 	out := make([]Schedule, 0, len(rows))
 	for _, r := range rows {
 		sc := scheduleFromRow(
-			r.ID, r.EventID, r.SessionID, r.RoomID, r.Name, r.DurationMin, r.MinSubmitMin,
+			r.ID, r.EventID, r.OpenSessionID, r.RoomID, r.Name, r.DurationMin, r.MinSubmitMin,
 			r.ShuffleQuestions, r.ShuffleOptions, r.ShowResult,
-			r.TargetGroupID, r.IsActive, r.EventName, r.SessionName, r.RoomName, r.GroupName, r.PartCount,
+			r.IsActive, r.EventName, r.SessionName, r.RoomName, r.GroupName, r.PartCount,
 		)
+		sc.StartTime, sc.BankCode = clockText(r.StartTime), r.BankCode
 		sc.TransitionSec, sc.AllowVoid, sc.UseToken = r.TransitionSec, r.AllowVoid, r.UseToken
+		sc.ExamDate = datePtr(r.ExamDate)
 		out = append(out, sc)
 	}
 	return out, nil
@@ -604,12 +472,58 @@ func (s *EventService) GetSchedule(ctx context.Context, id uuid.UUID) (*Schedule
 		return nil, err
 	}
 	sc := scheduleFromRow(
-		r.ID, r.EventID, r.SessionID, r.RoomID, r.Name, r.DurationMin, r.MinSubmitMin,
+		r.ID, r.EventID, r.OpenSessionID, r.RoomID, r.Name, r.DurationMin, r.MinSubmitMin,
 		r.ShuffleQuestions, r.ShuffleOptions, r.ShowResult,
-		r.TargetGroupID, r.IsActive, r.EventName, r.SessionName, r.RoomName, r.GroupName, r.PartCount,
+		r.IsActive, r.EventName, r.SessionName, r.RoomName, r.GroupName, r.PartCount,
 	)
+	sc.StartTime = clockText(r.StartTime)
 	sc.TransitionSec, sc.AllowVoid, sc.UseToken = r.TransitionSec, r.AllowVoid, r.UseToken
+	sc.ExamDate = datePtr(r.ExamDate)
+	sc.eventStartsOn, sc.eventEndsOn = datePtr(r.EventStartsOn), datePtr(r.EventEndsOn)
 	return &sc, nil
+}
+
+// scheduleExamDate memeriksa tanggal ujian: wajib dan di dalam rentang event.
+func (s *EventService) scheduleExamDate(ctx context.Context, eventID uuid.UUID, raw string) (pgtype.Date, error) {
+	d, err := optionalDate(raw)
+	if err != nil {
+		return d, fmt.Errorf("%w: tanggal ujian tidak valid", ErrValidation)
+	}
+	if !d.Valid {
+		return d, fmt.Errorf("%w: tanggal ujian wajib diisi", ErrValidation)
+	}
+	ev, err := s.q.GetEvent(ctx, eventID)
+	if err != nil {
+		return d, fmt.Errorf("%w: event tidak ditemukan", ErrValidation)
+	}
+	if msg := dateOutsideEvent(d.Time, datePtr(ev.StartsOn), datePtr(ev.EndsOn)); msg != "" {
+		return d, fmt.Errorf("%w: %s", ErrValidation, msg)
+	}
+	return d, nil
+}
+
+// scheduleRoom memeriksa ruang jadwal (kosong = semua ruang) milik event jadwal.
+func (s *EventService) scheduleRoom(ctx context.Context, eventID uuid.UUID, raw string) (uuid.UUID, error) {
+	id, err := optionalUUID(raw)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("%w: ruang tidak valid", ErrValidation)
+	}
+	if id == uuid.Nil {
+		return id, nil
+	}
+	room, err := s.q.GetEventRoom(ctx, id)
+	if err != nil || room.EventID != eventID {
+		return uuid.Nil, fmt.Errorf("%w: ruang bukan milik event jadwal", ErrValidation)
+	}
+	return id, nil
+}
+
+// dateOutsideEvent menjelaskan bila tanggal ujian di luar rentang event.
+func dateOutsideEvent(d time.Time, start, end *time.Time) string {
+	if start != nil && d.Before(*start) || end != nil && d.After(*end) {
+		return "tanggal ujian " + d.Format("02-01-2006") + " di luar rentang tanggal event"
+	}
+	return ""
 }
 
 // CreateSchedule membuat jadwal baru beserta part dan target peserta.
@@ -624,23 +538,23 @@ func (s *EventService) CreateSchedule(ctx context.Context, in ScheduleInput) (uu
 	if in.DurationMin <= 0 {
 		return uuid.Nil, fmt.Errorf("%w: durasi harus lebih dari 0", ErrValidation)
 	}
-	sessionID, err := optionalUUID(in.SessionID)
+	examDate, err := s.scheduleExamDate(ctx, eventID, in.ExamDate)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("%w: sesi tidak valid", ErrValidation)
+		return uuid.Nil, err
 	}
-	roomID, err := optionalUUID(in.RoomID)
+	roomID, err := s.scheduleRoom(ctx, eventID, in.RoomID)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("%w: ruang tidak valid", ErrValidation)
+		return uuid.Nil, err
 	}
-	groupID, err := optionalUUID(in.TargetGroupID)
+	start, bankID, groupIDs, err := scheduleTargets(in)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("%w: group tidak valid", ErrValidation)
+		return uuid.Nil, err
 	}
 	var newID uuid.UUID
 	err = s.withTx(ctx, func(q *gen.Queries) error {
 		r, err := q.CreateExamSchedule(ctx, gen.CreateExamScheduleParams{
 			EventID:          eventID,
-			SessionID:        pgUUID(sessionID),
+			ExamDate:         examDate,
 			RoomID:           pgUUID(roomID),
 			Name:             strings.TrimSpace(in.Name),
 			DurationMin:      in.DurationMin,
@@ -648,8 +562,7 @@ func (s *EventService) CreateSchedule(ctx context.Context, in ScheduleInput) (uu
 			ShuffleQuestions: in.ShuffleQuestions,
 			ShuffleOptions:   in.ShuffleOptions,
 			ShowResult:       in.ShowResult,
-			TargetGroupID:    pgUUID(groupID),
-			IsActive:         in.IsActive,
+			StartTime:        start,
 			TransitionSec:    max(in.TransitionSec, 0),
 			AllowVoid:        in.AllowVoid,
 			UseToken:         in.UseToken,
@@ -657,11 +570,8 @@ func (s *EventService) CreateSchedule(ctx context.Context, in ScheduleInput) (uu
 		if err != nil {
 			return err
 		}
-		newID = r.ID
-		if err := replaceParts(ctx, q, newID, in.Parts); err != nil {
-			return err
-		}
-		return replaceStudents(ctx, q, newID, in.StudentIDs)
+		newID = r
+		return replaceTargets(ctx, q, newID, bankID, groupIDs)
 	})
 	if err != nil {
 		return uuid.Nil, err
@@ -677,22 +587,26 @@ func (s *EventService) UpdateSchedule(ctx context.Context, id uuid.UUID, in Sche
 	if in.DurationMin <= 0 {
 		return fmt.Errorf("%w: durasi harus lebih dari 0", ErrValidation)
 	}
-	sessionID, err := optionalUUID(in.SessionID)
+	cur, err := s.GetSchedule(ctx, id)
 	if err != nil {
-		return fmt.Errorf("%w: sesi tidak valid", ErrValidation)
+		return err
 	}
-	roomID, err := optionalUUID(in.RoomID)
+	examDate, err := s.scheduleExamDate(ctx, cur.EventID, in.ExamDate)
 	if err != nil {
-		return fmt.Errorf("%w: ruang tidak valid", ErrValidation)
+		return err
 	}
-	groupID, err := optionalUUID(in.TargetGroupID)
+	roomID, err := s.scheduleRoom(ctx, cur.EventID, in.RoomID)
 	if err != nil {
-		return fmt.Errorf("%w: group tidak valid", ErrValidation)
+		return err
+	}
+	start, bankID, groupIDs, err := scheduleTargets(in)
+	if err != nil {
+		return err
 	}
 	return s.withTx(ctx, func(q *gen.Queries) error {
 		if err := q.UpdateExamSchedule(ctx, gen.UpdateExamScheduleParams{
 			ID:               id,
-			SessionID:        pgUUID(sessionID),
+			ExamDate:         examDate,
 			RoomID:           pgUUID(roomID),
 			Name:             strings.TrimSpace(in.Name),
 			DurationMin:      in.DurationMin,
@@ -700,18 +614,14 @@ func (s *EventService) UpdateSchedule(ctx context.Context, id uuid.UUID, in Sche
 			ShuffleQuestions: in.ShuffleQuestions,
 			ShuffleOptions:   in.ShuffleOptions,
 			ShowResult:       in.ShowResult,
-			TargetGroupID:    pgUUID(groupID),
-			IsActive:         in.IsActive,
+			StartTime:        start,
 			TransitionSec:    max(in.TransitionSec, 0),
 			AllowVoid:        in.AllowVoid,
 			UseToken:         in.UseToken,
 		}); err != nil {
 			return err
 		}
-		if err := replaceParts(ctx, q, id, in.Parts); err != nil {
-			return err
-		}
-		return replaceStudents(ctx, q, id, in.StudentIDs)
+		return replaceTargets(ctx, q, id, bankID, groupIDs)
 	})
 }
 
@@ -725,27 +635,21 @@ func (s *EventService) DeleteSchedules(ctx context.Context, ids []uuid.UUID) err
 		return err
 	}
 	if len(busy) > 0 {
-		return fmt.Errorf("%w: Jadwal sudah dikerjakan peserta dan tidak dapat dihapus: %s", ErrValidation, strings.Join(busy, ", "))
+		return fmt.Errorf("%w: jadwal sudah dikerjakan peserta sehingga tidak dapat dihapus: %s", ErrValidation, strings.Join(busy, ", "))
 	}
 	return s.q.DeleteExamSchedules(ctx, ids)
 }
 
-// TransferSchedules memindahkan jadwal ke event (dan sesi) lain. Ruang
-// dikosongkan karena ruang terikat pada event asal.
-func (s *EventService) TransferSchedules(ctx context.Context, ids []uuid.UUID, eventID uuid.UUID, sessionID string) (int64, error) {
+// TransferSchedules memindahkan jadwal ke event lain. Ruang dikosongkan
+// karena ruang terikat pada event asal.
+func (s *EventService) TransferSchedules(ctx context.Context, ids []uuid.UUID, eventID uuid.UUID) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
 	if _, err := s.q.GetEvent(ctx, eventID); err != nil {
 		return 0, fmt.Errorf("%w: event tujuan tidak ditemukan", ErrValidation)
 	}
-	sid, err := optionalUUID(sessionID)
-	if err != nil {
-		return 0, fmt.Errorf("%w: sesi tidak valid", ErrValidation)
-	}
-	return s.q.TransferExamSchedules(ctx, gen.TransferExamSchedulesParams{
-		Column1: ids, EventID: eventID, SessionID: pgUUID(sid),
-	})
+	return s.q.TransferExamSchedules(ctx, gen.TransferExamSchedulesParams{Column1: ids, EventID: eventID})
 }
 
 // DuplicateSchedule menyalin jadwal beserta part dan target peserta.
@@ -758,41 +662,35 @@ func (s *EventService) DuplicateSchedule(ctx context.Context, id uuid.UUID) (uui
 	if err != nil {
 		return uuid.Nil, err
 	}
-	students, err := s.ListScheduleStudents(ctx, id)
+	groups, err := s.ListScheduleGroups(ctx, id)
 	if err != nil {
 		return uuid.Nil, err
 	}
 	in := ScheduleInput{
 		EventID:          src.EventID.String(),
+		StartTime:        src.StartTime,
 		Name:             src.Name + " (salinan)",
 		DurationMin:      src.DurationMin,
 		MinSubmitMin:     src.MinSubmitMin,
 		ShuffleQuestions: src.ShuffleQuestions,
 		ShuffleOptions:   src.ShuffleOptions,
 		ShowResult:       src.ShowResult,
-		IsActive:         src.IsActive,
 		TransitionSec:    src.TransitionSec,
 		AllowVoid:        src.AllowVoid,
 		UseToken:         src.UseToken,
 	}
-	if src.SessionID != nil {
-		in.SessionID = src.SessionID.String()
+	if src.ExamDate != nil {
+		in.ExamDate = src.ExamDate.Format("2006-01-02")
 	}
 	if src.RoomID != nil {
 		in.RoomID = src.RoomID.String()
 	}
-	if src.TargetGroupID != nil {
-		in.TargetGroupID = src.TargetGroupID.String()
+	// Jadwal lama bisa punya beberapa bank; salinannya memakai bank pertama.
+	if len(parts) > 0 {
+		in.BankID = parts[0].BankID.String()
 	}
-	for _, p := range parts {
-		in.Parts = append(in.Parts, SchedulePartInput{
-			BankID:   p.BankID.String(),
-			Position: p.Position,
-			Weight:   p.Weight,
-		})
-	}
-	for _, st := range students {
-		in.StudentIDs = append(in.StudentIDs, st.StudentID.String())
+	for _, g := range groups {
+		in.GroupIDs = append(in.GroupIDs, g.ID.String())
 	}
 	return s.CreateSchedule(ctx, in)
 }
@@ -818,64 +716,23 @@ func (s *EventService) ListParts(ctx context.Context, scheduleID uuid.UUID) ([]S
 	return out, nil
 }
 
-// ListScheduleStudents mengembalikan target peserta jadwal.
-func (s *EventService) ListScheduleStudents(ctx context.Context, scheduleID uuid.UUID) ([]RoomMember, error) {
-	rows, err := s.q.ListScheduleStudents(ctx, scheduleID)
+// ScheduleGroup adalah satu group target jadwal.
+type ScheduleGroup struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// ListScheduleGroups mengembalikan group target jadwal.
+func (s *EventService) ListScheduleGroups(ctx context.Context, scheduleID uuid.UUID) ([]ScheduleGroup, error) {
+	rows, err := s.q.ListScheduleGroups(ctx, scheduleID)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]RoomMember, 0, len(rows))
+	out := make([]ScheduleGroup, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, RoomMember{
-			StudentID:   r.StudentID,
-			ExamNo:      r.ExamNo,
-			StudentName: r.StudentName,
-		})
+		out = append(out, ScheduleGroup{ID: r.GroupID, Name: r.Name})
 	}
 	return out, nil
-}
-
-// AddScheduleStudentsByExamNo menambahkan target peserta jadwal berdasarkan nomor ujian.
-func (s *EventService) AddScheduleStudentsByExamNo(ctx context.Context, scheduleID uuid.UUID, examNos []string) (int, []string, error) {
-	clean := make([]string, 0, len(examNos))
-	seen := map[string]bool{}
-	for _, n := range examNos {
-		n = strings.TrimSpace(n)
-		if n == "" || seen[n] {
-			continue
-		}
-		seen[n] = true
-		clean = append(clean, n)
-	}
-	if len(clean) == 0 {
-		return 0, nil, nil
-	}
-	rows, err := s.q.ListStudentIDsByExamNo(ctx, clean)
-	if err != nil {
-		return 0, nil, err
-	}
-	found := map[string]bool{}
-	ids := make([]uuid.UUID, 0, len(rows))
-	for _, r := range rows {
-		found[r.ExamNo] = true
-		ids = append(ids, r.ID)
-	}
-	missing := make([]string, 0)
-	for _, n := range clean {
-		if !found[n] {
-			missing = append(missing, n)
-		}
-	}
-	if len(ids) == 0 {
-		return 0, missing, nil
-	}
-	if err := s.q.AddScheduleStudents(ctx, gen.AddScheduleStudentsParams{
-		ScheduleID: scheduleID,
-		Column2:    ids,
-	}); err != nil {
-		return 0, missing, err
-	}
-	return len(ids), missing, nil
 }
 
 // CheckReadiness memeriksa kesiapan jadwal sebelum ujian.
@@ -888,7 +745,7 @@ func (s *EventService) CheckReadiness(ctx context.Context, id uuid.UUID) (Readin
 	if err != nil {
 		return Readiness{}, err
 	}
-	students, err := s.ListScheduleStudents(ctx, id)
+	groups, err := s.ListScheduleGroups(ctx, id)
 	if err != nil {
 		return Readiness{}, err
 	}
@@ -897,11 +754,9 @@ func (s *EventService) CheckReadiness(ctx context.Context, id uuid.UUID) (Readin
 		r.OK = false
 		r.Problems = append(r.Problems, "Jadwal belum memiliki bank soal")
 	}
+	// Kunci bank soal bukan syarat ujian: kunci menjaga kerahasiaan soal dari
+	// selain pembuatnya, bukan menandai soal sudah final.
 	for _, p := range parts {
-		if !p.IsLocked {
-			r.OK = false
-			r.Problems = append(r.Problems, fmt.Sprintf("Bank soal %s belum dikunci", p.BankCode))
-		}
 		if p.QuestionCount == 0 {
 			r.OK = false
 			r.Problems = append(r.Problems, fmt.Sprintf("Bank soal %s belum memiliki soal", p.BankCode))
@@ -917,13 +772,16 @@ func (s *EventService) CheckReadiness(ctx context.Context, id uuid.UUID) (Readin
 			r.Problems = append(r.Problems, fmt.Sprintf("Bank soal %s punya soal belum lengkap (nomor %s): audio Listening belum diunggah atau posisi titik label belum diatur", p.BankCode, strings.Join(nums, ", ")))
 		}
 	}
-	if sc.TargetGroupID == nil && len(students) == 0 {
+	if len(groups) == 0 {
 		r.OK = false
-		r.Problems = append(r.Problems, "Jadwal belum memiliki target peserta")
+		r.Problems = append(r.Problems, "Jadwal belum memiliki target group")
 	}
-	if sc.SessionID == nil {
+	if sc.ExamDate == nil {
 		r.OK = false
-		r.Problems = append(r.Problems, "Jadwal belum memilih sesi")
+		r.Problems = append(r.Problems, "Jadwal belum memiliki tanggal ujian")
+	} else if msg := dateOutsideEvent(*sc.ExamDate, sc.eventStartsOn, sc.eventEndsOn); msg != "" {
+		r.OK = false
+		r.Problems = append(r.Problems, "Tanggal ujian di luar rentang tanggal event")
 	}
 	return r, nil
 }
@@ -969,64 +827,82 @@ func (s *EventService) withTx(ctx context.Context, fn func(q *gen.Queries) error
 	return tx.Commit(ctx)
 }
 
-// replaceParts mengganti seluruh part jadwal.
-func replaceParts(ctx context.Context, q *gen.Queries, scheduleID uuid.UUID, parts []SchedulePartInput) error {
+// scheduleTargets memeriksa jam mulai, bank soal, dan group target dari form.
+func scheduleTargets(in ScheduleInput) (pgtype.Time, uuid.UUID, []uuid.UUID, error) {
+	start, err := clockTime(in.StartTime)
+	if err != nil {
+		return start, uuid.Nil, nil, err
+	}
+	bankID, err := uuid.Parse(strings.TrimSpace(in.BankID))
+	if err != nil {
+		return start, uuid.Nil, nil, fmt.Errorf("%w: bank soal wajib dipilih", ErrValidation)
+	}
+	groupIDs := make([]uuid.UUID, 0, len(in.GroupIDs))
+	for _, raw := range in.GroupIDs {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		id, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			return start, uuid.Nil, nil, fmt.Errorf("%w: group tidak valid", ErrValidation)
+		}
+		groupIDs = append(groupIDs, id)
+	}
+	if len(groupIDs) == 0 {
+		return start, uuid.Nil, nil, fmt.Errorf("%w: pilih minimal satu target group", ErrValidation)
+	}
+	return start, bankID, groupIDs, nil
+}
+
+// replaceTargets mengganti bank soal dan group target jadwal.
+func replaceTargets(ctx context.Context, q *gen.Queries, scheduleID, bankID uuid.UUID, groupIDs []uuid.UUID) error {
 	if err := q.ReplaceScheduleParts(ctx, scheduleID); err != nil {
 		return err
 	}
-	for i, p := range parts {
-		bankID, err := uuid.Parse(p.BankID)
-		if err != nil {
-			return fmt.Errorf("%w: bank soal tidak valid", ErrValidation)
+	if err := q.AddSchedulePart(ctx, gen.AddSchedulePartParams{
+		ScheduleID: scheduleID, BankID: bankID, Position: 1, Weight: numericFromFloat(1),
+	}); err != nil {
+		if isForeignKeyViolation(err) {
+			return fmt.Errorf("%w: bank soal tidak ditemukan", ErrValidation)
 		}
-		pos := p.Position
-		if pos == 0 {
-			pos = int32(i + 1) //nolint:gosec // jumlah part terbatas
-		}
-		weight := p.Weight
-		if weight <= 0 {
-			weight = 1
-		}
-		if err := q.AddSchedulePart(ctx, gen.AddSchedulePartParams{
-			ScheduleID: scheduleID,
-			BankID:     bankID,
-			Position:   pos,
-			Weight:     numericFromFloat(weight),
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// replaceStudents mengganti seluruh target peserta jadwal.
-func replaceStudents(ctx context.Context, q *gen.Queries, scheduleID uuid.UUID, ids []string) error {
-	if err := q.ReplaceScheduleStudents(ctx, scheduleID); err != nil {
 		return err
 	}
-	for _, raw := range ids {
-		studentID, err := uuid.Parse(raw)
-		if err != nil {
-			return fmt.Errorf("%w: peserta tidak valid", ErrValidation)
-		}
-		if err := q.AddScheduleStudent(ctx, gen.AddScheduleStudentParams{
-			ScheduleID: scheduleID,
-			StudentID:  studentID,
-		}); err != nil {
-			return err
-		}
+	if err := q.ReplaceScheduleGroups(ctx, scheduleID); err != nil {
+		return err
 	}
-	return nil
+	err := q.AddScheduleGroups(ctx, gen.AddScheduleGroupsParams{ScheduleID: scheduleID, Column2: groupIDs})
+	if isForeignKeyViolation(err) {
+		return fmt.Errorf("%w: group tidak ditemukan", ErrValidation)
+	}
+	return err
+}
+
+// clockTime membaca jam mulai "JJ:MM" (wajib).
+func clockTime(raw string) (pgtype.Time, error) {
+	t, err := time.Parse("15:04", strings.TrimSpace(raw))
+	if err != nil {
+		return pgtype.Time{}, fmt.Errorf("%w: jam mulai wajib diisi (JJ:MM)", ErrValidation)
+	}
+	us := int64(t.Hour())*int64(time.Hour/time.Microsecond) + int64(t.Minute())*int64(time.Minute/time.Microsecond)
+	return pgtype.Time{Microseconds: us, Valid: true}, nil
+}
+
+// clockText menulis jam mulai sebagai "JJ:MM".
+func clockText(t pgtype.Time) string {
+	if !t.Valid {
+		return ""
+	}
+	m := t.Microseconds / int64(time.Minute/time.Microsecond)
+	return fmt.Sprintf("%02d:%02d", m/60, m%60)
 }
 
 // scheduleFromRow mengubah baris sqlc menjadi Schedule.
 func scheduleFromRow(
 	id, eventID uuid.UUID,
-	sessionID, roomID pgtype.UUID,
+	openSessionID, roomID pgtype.UUID,
 	name string,
 	durationMin, minSubmitMin int32,
 	shuffleQuestions, shuffleOptions, showResult bool,
-	targetGroupID pgtype.UUID,
 	isActive bool,
 	eventName, sessionName, roomName, groupName string,
 	partCount int64,
@@ -1035,7 +911,7 @@ func scheduleFromRow(
 		ID:               id,
 		EventID:          eventID,
 		EventName:        eventName,
-		SessionID:        uuidPtr(sessionID),
+		OpenSessionID:    uuidPtr(openSessionID),
 		SessionName:      sessionName,
 		RoomID:           uuidPtr(roomID),
 		RoomName:         roomName,
@@ -1045,7 +921,6 @@ func scheduleFromRow(
 		ShuffleQuestions: shuffleQuestions,
 		ShuffleOptions:   shuffleOptions,
 		ShowResult:       showResult,
-		TargetGroupID:    uuidPtr(targetGroupID),
 		GroupName:        groupName,
 		IsActive:         isActive,
 		PartCount:        partCount,

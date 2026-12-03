@@ -205,7 +205,9 @@ SELECT a.schedule_id, s.id AS student_id, s.exam_no, s.name AS student_name,
        a.id AS attempt_id, a.status, a.current_part, a.blur_count, a.blocked, a.score,
        a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
        COALESCE(r.name, '')::text AS room_name,
-       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = a.schedule_id)::int AS part_total
+       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = a.schedule_id)::int AS part_total,
+       ses.id AS session_id,
+       COALESCE(ses.name, '')::text AS session_name
 FROM exam_attempts a
 JOIN students s ON s.id = a.student_id
 JOIN exam_schedules sc ON sc.id = a.schedule_id
@@ -216,6 +218,7 @@ LEFT JOIN event_rooms r ON r.id = COALESCE(
      WHERE rm.student_id = s.id AND er.event_id = sc.event_id
      ORDER BY er.name LIMIT 1),
     sc.room_id)
+LEFT JOIN exam_sessions ses ON ses.id = COALESCE(a.session_id, s.session_id)
 WHERE a.id = $1
 `
 
@@ -236,6 +239,8 @@ type GetMonitorRowByAttemptRow struct {
 	UpdatedAt   time.Time          `json:"updated_at"`
 	RoomName    string             `json:"room_name"`
 	PartTotal   int32              `json:"part_total"`
+	SessionID   pgtype.UUID        `json:"session_id"`
+	SessionName string             `json:"session_name"`
 }
 
 // Satu baris Monitor untuk attempt yang baru berubah (dikirim lewat WebSocket).
@@ -259,6 +264,8 @@ func (q *Queries) GetMonitorRowByAttempt(ctx context.Context, id uuid.UUID) (Get
 		&i.UpdatedAt,
 		&i.RoomName,
 		&i.PartTotal,
+		&i.SessionID,
+		&i.SessionName,
 	)
 	return i, err
 }
@@ -290,6 +297,51 @@ func (q *Queries) GetStudentByExamNo(ctx context.Context, examNo string) (GetStu
 	return i, err
 }
 
+const getStudentPlacement = `-- name: GetStudentPlacement :one
+SELECT sc.open_session_id,
+       COALESCE(os.name, '')::text AS open_session_name,
+       my.id AS session_id,
+       COALESCE(my.name, '')::text AS session_name,
+       COALESCE(COALESCE(mr.room_id, sc.room_id)::text, '')::text AS room_id
+FROM exam_schedules sc
+LEFT JOIN LATERAL (
+    SELECT rm.room_id FROM event_room_members rm
+    JOIN event_rooms er ON er.id = rm.room_id
+    WHERE rm.student_id = $1::uuid AND er.event_id = sc.event_id
+    ORDER BY er.name LIMIT 1) mr ON true
+LEFT JOIN exam_sessions os ON os.id = sc.open_session_id
+LEFT JOIN exam_sessions my ON my.id = (SELECT st.session_id FROM students st WHERE st.id = $1::uuid)
+WHERE sc.id = $2::uuid
+`
+
+type GetStudentPlacementParams struct {
+	StudentID  uuid.UUID `json:"student_id"`
+	ScheduleID uuid.UUID `json:"schedule_id"`
+}
+
+type GetStudentPlacementRow struct {
+	OpenSessionID   pgtype.UUID `json:"open_session_id"`
+	OpenSessionName string      `json:"open_session_name"`
+	SessionID       pgtype.UUID `json:"session_id"`
+	SessionName     string      `json:"session_name"`
+	RoomID          string      `json:"room_id"`
+}
+
+// Sesi peserta (master) dan ruangnya untuk satu jadwal: ruang anggota di
+// event jadwal, atau ruang jadwal.
+func (q *Queries) GetStudentPlacement(ctx context.Context, arg GetStudentPlacementParams) (GetStudentPlacementRow, error) {
+	row := q.db.QueryRow(ctx, getStudentPlacement, arg.StudentID, arg.ScheduleID)
+	var i GetStudentPlacementRow
+	err := row.Scan(
+		&i.OpenSessionID,
+		&i.OpenSessionName,
+		&i.SessionID,
+		&i.SessionName,
+		&i.RoomID,
+	)
+	return i, err
+}
+
 const insertAttemptEvent = `-- name: InsertAttemptEvent :exec
 INSERT INTO attempt_events (attempt_id, kind, payload)
 VALUES ($1, $2, $3)
@@ -307,11 +359,9 @@ func (q *Queries) InsertAttemptEvent(ctx context.Context, arg InsertAttemptEvent
 }
 
 const isStudentEnrolled = `-- name: IsStudentEnrolled :one
-SELECT EXISTS (SELECT 1 FROM exam_schedule_students ss
-               WHERE ss.schedule_id = $1::uuid AND ss.student_id = $2::uuid)
-    OR EXISTS (SELECT 1 FROM exam_schedules sc
-               JOIN group_members gm ON gm.group_id = sc.target_group_id
-               WHERE sc.id = $1::uuid AND gm.student_id = $2::uuid)
+SELECT EXISTS (SELECT 1 FROM exam_schedule_groups sg
+               JOIN group_members gm ON gm.group_id = sg.group_id
+               WHERE sg.schedule_id = $1::uuid AND gm.student_id = $2::uuid)
 `
 
 type IsStudentEnrolledParams struct {
@@ -319,12 +369,12 @@ type IsStudentEnrolledParams struct {
 	StudentID  uuid.UUID `json:"student_id"`
 }
 
-// Peserta terdaftar di jadwal bila dipilih langsung atau anggota group target.
-func (q *Queries) IsStudentEnrolled(ctx context.Context, arg IsStudentEnrolledParams) (pgtype.Bool, error) {
+// Peserta terdaftar di jadwal bila anggota salah satu group target.
+func (q *Queries) IsStudentEnrolled(ctx context.Context, arg IsStudentEnrolledParams) (bool, error) {
 	row := q.db.QueryRow(ctx, isStudentEnrolled, arg.ScheduleID, arg.StudentID)
-	var column_1 pgtype.Bool
-	err := row.Scan(&column_1)
-	return column_1, err
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listAnswers = `-- name: ListAnswers :many
@@ -476,11 +526,11 @@ func (q *Queries) ListExpiredAttempts(ctx context.Context, limit int32) ([]ListE
 
 const listMonitorRows = `-- name: ListMonitorRows :many
 WITH sch AS (
-    SELECT id, event_id, room_id, target_group_id FROM exam_schedules WHERE id = $1::uuid
+    SELECT id, event_id, room_id FROM exam_schedules WHERE id = $1::uuid
 ), members AS (
-    SELECT ss.student_id FROM exam_schedule_students ss WHERE ss.schedule_id = $1::uuid
-    UNION
-    SELECT gm.student_id FROM group_members gm JOIN sch ON gm.group_id = sch.target_group_id
+    SELECT gm.student_id FROM exam_schedule_groups sg
+    JOIN group_members gm ON gm.group_id = sg.group_id
+    WHERE sg.schedule_id = $1::uuid
     UNION
     SELECT ea.student_id FROM exam_attempts ea WHERE ea.schedule_id = $1::uuid
 )
@@ -491,7 +541,9 @@ SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
        COALESCE(a.blur_count, 0)::int AS blur_count,
        COALESCE(a.blocked, false)::boolean AS blocked,
        a.score, a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
-       COALESCE(r.name, '')::text AS room_name
+       COALESCE(r.name, '')::text AS room_name,
+       ses.id AS session_id,
+       COALESCE(ses.name, '')::text AS session_name
 FROM members m
 JOIN students s ON s.id = m.student_id
 CROSS JOIN sch
@@ -503,6 +555,7 @@ LEFT JOIN event_rooms r ON r.id = COALESCE(
      WHERE rm.student_id = s.id AND er.event_id = sch.event_id
      ORDER BY er.name LIMIT 1),
     sch.room_id)
+LEFT JOIN exam_sessions ses ON ses.id = COALESCE(a.session_id, s.session_id)
 ORDER BY s.exam_no
 `
 
@@ -521,10 +574,11 @@ type ListMonitorRowsRow struct {
 	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	RoomName    string             `json:"room_name"`
+	SessionID   pgtype.UUID        `json:"session_id"`
+	SessionName string             `json:"session_name"`
 }
 
-// Semua peserta jadwal (dipilih langsung, anggota group target, atau sudah
-// punya attempt) beserta attempt-nya bila ada dan ruangnya: ruang attempt,
+// Semua peserta jadwal (anggota group target atau sudah punya attempt) beserta attempt-nya bila ada dan ruangnya: ruang attempt,
 // lalu ruang peserta di event jadwal, lalu ruang jadwal.
 func (q *Queries) ListMonitorRows(ctx context.Context, scheduleID uuid.UUID) ([]ListMonitorRowsRow, error) {
 	rows, err := q.db.Query(ctx, listMonitorRows, scheduleID)
@@ -550,6 +604,8 @@ func (q *Queries) ListMonitorRows(ctx context.Context, scheduleID uuid.UUID) ([]
 			&i.SubmittedAt,
 			&i.UpdatedAt,
 			&i.RoomName,
+			&i.SessionID,
+			&i.SessionName,
 		); err != nil {
 			return nil, err
 		}
@@ -726,43 +782,55 @@ func (q *Queries) ListStudentResults(ctx context.Context, studentID uuid.UUID) (
 
 const listStudentSchedulesToday = `-- name: ListStudentSchedulesToday :many
 SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min,
-       sc.is_active, sc.show_result, sc.use_token,
-       s.starts_at AS session_starts_at, s.ends_at AS session_ends_at,
-       e.name AS event_name, e.starts_on, e.ends_on,
-       COALESCE(s.name, '') AS session_name,
+       sc.show_result, sc.use_token, sc.exam_date, sc.start_time,
+       sc.open_session_id,
+       COALESCE(os.name, '')::text AS open_session_name,
+       my.id AS my_session_id,
+       COALESCE(my.name, '')::text AS my_session_name,
+       e.name AS event_name,
        COALESCE(r.name, '') AS room_name,
        (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part_count
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id
-LEFT JOIN event_sessions s ON s.id = sc.session_id
+LEFT JOIN exam_sessions os ON os.id = sc.open_session_id
+LEFT JOIN exam_sessions my ON my.id = (SELECT st.session_id FROM students st WHERE st.id = $1::uuid)
 LEFT JOIN event_rooms r ON r.id = sc.room_id
-WHERE (EXISTS (SELECT 1 FROM exam_schedule_students ss WHERE ss.schedule_id = sc.id AND ss.student_id = $1)
-       OR EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = sc.target_group_id AND gm.student_id = $1))
-  AND (e.starts_on IS NULL OR e.starts_on <= CURRENT_DATE)
-  AND (e.ends_on IS NULL OR e.ends_on >= CURRENT_DATE)
-ORDER BY e.starts_on NULLS FIRST, sc.name
+WHERE EXISTS (SELECT 1 FROM exam_schedule_groups sg
+              JOIN group_members gm ON gm.group_id = sg.group_id
+              WHERE sg.schedule_id = sc.id AND gm.student_id = $1::uuid)
+  AND (sc.exam_date = $2::date
+       OR EXISTS (SELECT 1 FROM exam_attempts a WHERE a.schedule_id = sc.id AND a.student_id = $1::uuid
+                  AND a.status IN ('in_progress', 'paused', 'transition', 'blocked')))
+ORDER BY sc.start_time, sc.name
 `
 
-type ListStudentSchedulesTodayRow struct {
-	ID              uuid.UUID          `json:"id"`
-	Name            string             `json:"name"`
-	DurationMin     int32              `json:"duration_min"`
-	MinSubmitMin    int32              `json:"min_submit_min"`
-	IsActive        bool               `json:"is_active"`
-	ShowResult      bool               `json:"show_result"`
-	UseToken        bool               `json:"use_token"`
-	SessionStartsAt pgtype.Timestamptz `json:"session_starts_at"`
-	SessionEndsAt   pgtype.Timestamptz `json:"session_ends_at"`
-	EventName       string             `json:"event_name"`
-	StartsOn        pgtype.Date        `json:"starts_on"`
-	EndsOn          pgtype.Date        `json:"ends_on"`
-	SessionName     string             `json:"session_name"`
-	RoomName        string             `json:"room_name"`
-	PartCount       int64              `json:"part_count"`
+type ListStudentSchedulesTodayParams struct {
+	StudentID uuid.UUID   `json:"student_id"`
+	Today     pgtype.Date `json:"today"`
 }
 
-func (q *Queries) ListStudentSchedulesToday(ctx context.Context, studentID uuid.UUID) ([]ListStudentSchedulesTodayRow, error) {
-	rows, err := q.db.Query(ctx, listStudentSchedulesToday, studentID)
+type ListStudentSchedulesTodayRow struct {
+	ID              uuid.UUID   `json:"id"`
+	Name            string      `json:"name"`
+	DurationMin     int32       `json:"duration_min"`
+	MinSubmitMin    int32       `json:"min_submit_min"`
+	ShowResult      bool        `json:"show_result"`
+	UseToken        bool        `json:"use_token"`
+	ExamDate        pgtype.Date `json:"exam_date"`
+	StartTime       pgtype.Time `json:"start_time"`
+	OpenSessionID   pgtype.UUID `json:"open_session_id"`
+	OpenSessionName string      `json:"open_session_name"`
+	MySessionID     pgtype.UUID `json:"my_session_id"`
+	MySessionName   string      `json:"my_session_name"`
+	EventName       string      `json:"event_name"`
+	RoomName        string      `json:"room_name"`
+	PartCount       int64       `json:"part_count"`
+}
+
+// Jadwal peserta dengan tanggal ujian hari ini (tanggal lokal dari aplikasi),
+// ditambah ujian yang masih berjalan. my_session adalah sesi peserta (master).
+func (q *Queries) ListStudentSchedulesToday(ctx context.Context, arg ListStudentSchedulesTodayParams) ([]ListStudentSchedulesTodayRow, error) {
+	rows, err := q.db.Query(ctx, listStudentSchedulesToday, arg.StudentID, arg.Today)
 	if err != nil {
 		return nil, err
 	}
@@ -775,15 +843,15 @@ func (q *Queries) ListStudentSchedulesToday(ctx context.Context, studentID uuid.
 			&i.Name,
 			&i.DurationMin,
 			&i.MinSubmitMin,
-			&i.IsActive,
 			&i.ShowResult,
 			&i.UseToken,
-			&i.SessionStartsAt,
-			&i.SessionEndsAt,
+			&i.ExamDate,
+			&i.StartTime,
+			&i.OpenSessionID,
+			&i.OpenSessionName,
+			&i.MySessionID,
+			&i.MySessionName,
 			&i.EventName,
-			&i.StartsOn,
-			&i.EndsOn,
-			&i.SessionName,
 			&i.RoomName,
 			&i.PartCount,
 		); err != nil {

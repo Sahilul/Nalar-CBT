@@ -37,7 +37,7 @@ func (a *App) registerOpsPages(admin fiber.Router) {
 		schedules, events            bool
 		perms                        []string
 	}{
-		{"/monitor", "monitor.view", "monitor", "Monitor ujian", "", true, false, []string{"monitor.reset", "monitor.finish", "jadwal.pause"}},
+		{"/monitor", "monitor.view", "monitor", "Monitor ujian", "", true, false, []string{"monitor.reset", "monitor.finish", "jadwal.pause", "jadwal.update"}},
 		{"/koreksi", "koreksi.view", "koreksi", "Koreksi uraian", "Beri nilai jawaban uraian dan isian yang dinilai manual.", true, false, []string{"koreksi.save"}},
 		{"/hasil", "hasil.view", "hasil", "Hasil ujian", "", true, false, []string{"hasil.detail"}},
 		{"/summary", "summary.view", "summary", "Analisis soal", "Tingkat kesukaran, daya beda, dan pengecoh tiap butir dari hasil ujian.", false, false, []string{"summary.generate"}},

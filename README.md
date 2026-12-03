@@ -36,6 +36,17 @@ make reset   # hapus volume data dev
 Port dev: app `9989`, Postgres `5435`, PgBouncer `6435`, Redis `6380`,
 MinIO `9010` (API) / `9011` (console).
 
+## Deploy ke Dokploy
+
+1. Buat aplikasi **Compose** dari repo ini. Compose path: `./docker-compose.yml` (bawaan Dokploy).
+2. Tab **Environment**: isi `POSTGRES_PASSWORD` dan `S3_SECRET_KEY` (password acak). Tanpa keduanya deploy berhenti dengan pesan "isi ... di tab Environment".
+3. Tab **Domains**: tambahkan domain untuk service `app`, port `9989`, HTTPS aktif.
+4. Deploy. Migrasi database berjalan otomatis saat app mulai.
+5. Buat admin pertama sekali lewat terminal container `app`:
+   `/app/tool create-admin -username admin -password '<password>'`
+
+Untuk banyak replika, PgBouncer, dan observability pakai `deploy/compose.prod.yml`.
+
 ## Struktur
 
 ```

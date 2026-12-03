@@ -29,6 +29,22 @@ func (q *Queries) AddRoomMembers(ctx context.Context, arg AddRoomMembersParams) 
 	return err
 }
 
+const addScheduleGroups = `-- name: AddScheduleGroups :exec
+INSERT INTO exam_schedule_groups (schedule_id, group_id)
+SELECT $1, unnest($2::uuid[])
+ON CONFLICT (schedule_id, group_id) DO NOTHING
+`
+
+type AddScheduleGroupsParams struct {
+	ScheduleID uuid.UUID   `json:"schedule_id"`
+	Column2    []uuid.UUID `json:"column_2"`
+}
+
+func (q *Queries) AddScheduleGroups(ctx context.Context, arg AddScheduleGroupsParams) error {
+	_, err := q.db.Exec(ctx, addScheduleGroups, arg.ScheduleID, arg.Column2)
+	return err
+}
+
 const addSchedulePart = `-- name: AddSchedulePart :exec
 INSERT INTO exam_schedule_parts (schedule_id, bank_id, position, weight)
 VALUES ($1, $2, $3, $4)
@@ -49,47 +65,6 @@ func (q *Queries) AddSchedulePart(ctx context.Context, arg AddSchedulePartParams
 		arg.Position,
 		arg.Weight,
 	)
-	return err
-}
-
-const addScheduleStudent = `-- name: AddScheduleStudent :exec
-INSERT INTO exam_schedule_students (schedule_id, student_id)
-VALUES ($1, $2)
-ON CONFLICT (schedule_id, student_id) DO NOTHING
-`
-
-type AddScheduleStudentParams struct {
-	ScheduleID uuid.UUID `json:"schedule_id"`
-	StudentID  uuid.UUID `json:"student_id"`
-}
-
-func (q *Queries) AddScheduleStudent(ctx context.Context, arg AddScheduleStudentParams) error {
-	_, err := q.db.Exec(ctx, addScheduleStudent, arg.ScheduleID, arg.StudentID)
-	return err
-}
-
-const addScheduleStudents = `-- name: AddScheduleStudents :exec
-INSERT INTO exam_schedule_students (schedule_id, student_id)
-SELECT $1, unnest($2::uuid[])
-ON CONFLICT (schedule_id, student_id) DO NOTHING
-`
-
-type AddScheduleStudentsParams struct {
-	ScheduleID uuid.UUID   `json:"schedule_id"`
-	Column2    []uuid.UUID `json:"column_2"`
-}
-
-func (q *Queries) AddScheduleStudents(ctx context.Context, arg AddScheduleStudentsParams) error {
-	_, err := q.db.Exec(ctx, addScheduleStudents, arg.ScheduleID, arg.Column2)
-	return err
-}
-
-const clearDefaultSession = `-- name: ClearDefaultSession :exec
-UPDATE event_sessions SET is_default = false WHERE event_id = $1
-`
-
-func (q *Queries) ClearDefaultSession(ctx context.Context, eventID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, clearDefaultSession, eventID)
 	return err
 }
 
@@ -165,54 +140,18 @@ func (q *Queries) CreateEventRoom(ctx context.Context, arg CreateEventRoomParams
 	return i, err
 }
 
-const createEventSession = `-- name: CreateEventSession :one
-INSERT INTO event_sessions (event_id, name, starts_at, ends_at, is_default)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, event_id, name, starts_at, ends_at, is_default, created_at, updated_at
-`
-
-type CreateEventSessionParams struct {
-	EventID   uuid.UUID `json:"event_id"`
-	Name      string    `json:"name"`
-	StartsAt  time.Time `json:"starts_at"`
-	EndsAt    time.Time `json:"ends_at"`
-	IsDefault bool      `json:"is_default"`
-}
-
-func (q *Queries) CreateEventSession(ctx context.Context, arg CreateEventSessionParams) (EventSession, error) {
-	row := q.db.QueryRow(ctx, createEventSession,
-		arg.EventID,
-		arg.Name,
-		arg.StartsAt,
-		arg.EndsAt,
-		arg.IsDefault,
-	)
-	var i EventSession
-	err := row.Scan(
-		&i.ID,
-		&i.EventID,
-		&i.Name,
-		&i.StartsAt,
-		&i.EndsAt,
-		&i.IsDefault,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const createExamSchedule = `-- name: CreateExamSchedule :one
 INSERT INTO exam_schedules (
-    event_id, session_id, room_id, name, duration_min, min_submit_min,
-    shuffle_questions, shuffle_options, show_result, target_group_id, is_active,
+    event_id, exam_date, room_id, name, duration_min, min_submit_min,
+    shuffle_questions, shuffle_options, show_result, start_time,
     transition_sec, allow_void, use_token
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, event_id, session_id, room_id, name, duration_min, min_submit_min, shuffle_questions, shuffle_options, show_result, target_group_id, is_active, created_at, updated_at, transition_sec, allow_void, use_token
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+RETURNING id
 `
 
 type CreateExamScheduleParams struct {
 	EventID          uuid.UUID   `json:"event_id"`
-	SessionID        pgtype.UUID `json:"session_id"`
+	ExamDate         pgtype.Date `json:"exam_date"`
 	RoomID           pgtype.UUID `json:"room_id"`
 	Name             string      `json:"name"`
 	DurationMin      int32       `json:"duration_min"`
@@ -220,17 +159,16 @@ type CreateExamScheduleParams struct {
 	ShuffleQuestions bool        `json:"shuffle_questions"`
 	ShuffleOptions   bool        `json:"shuffle_options"`
 	ShowResult       bool        `json:"show_result"`
-	TargetGroupID    pgtype.UUID `json:"target_group_id"`
-	IsActive         bool        `json:"is_active"`
+	StartTime        pgtype.Time `json:"start_time"`
 	TransitionSec    int32       `json:"transition_sec"`
 	AllowVoid        bool        `json:"allow_void"`
 	UseToken         bool        `json:"use_token"`
 }
 
-func (q *Queries) CreateExamSchedule(ctx context.Context, arg CreateExamScheduleParams) (ExamSchedule, error) {
+func (q *Queries) CreateExamSchedule(ctx context.Context, arg CreateExamScheduleParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createExamSchedule,
 		arg.EventID,
-		arg.SessionID,
+		arg.ExamDate,
 		arg.RoomID,
 		arg.Name,
 		arg.DurationMin,
@@ -238,33 +176,14 @@ func (q *Queries) CreateExamSchedule(ctx context.Context, arg CreateExamSchedule
 		arg.ShuffleQuestions,
 		arg.ShuffleOptions,
 		arg.ShowResult,
-		arg.TargetGroupID,
-		arg.IsActive,
+		arg.StartTime,
 		arg.TransitionSec,
 		arg.AllowVoid,
 		arg.UseToken,
 	)
-	var i ExamSchedule
-	err := row.Scan(
-		&i.ID,
-		&i.EventID,
-		&i.SessionID,
-		&i.RoomID,
-		&i.Name,
-		&i.DurationMin,
-		&i.MinSubmitMin,
-		&i.ShuffleQuestions,
-		&i.ShuffleOptions,
-		&i.ShowResult,
-		&i.TargetGroupID,
-		&i.IsActive,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.TransitionSec,
-		&i.AllowVoid,
-		&i.UseToken,
-	)
-	return i, err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const deleteEventRooms = `-- name: DeleteEventRooms :exec
@@ -273,15 +192,6 @@ DELETE FROM event_rooms WHERE id = ANY($1::uuid[])
 
 func (q *Queries) DeleteEventRooms(ctx context.Context, dollar_1 []uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteEventRooms, dollar_1)
-	return err
-}
-
-const deleteEventSessions = `-- name: DeleteEventSessions :exec
-DELETE FROM event_sessions WHERE id = ANY($1::uuid[])
-`
-
-func (q *Queries) DeleteEventSessions(ctx context.Context, dollar_1 []uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteEventSessions, dollar_1)
 	return err
 }
 
@@ -307,7 +217,6 @@ const getEvent = `-- name: GetEvent :one
 SELECT e.id, e.code, e.name, e.description, e.starts_on, e.ends_on, e.is_active,
        e.created_at, e.updated_at,
        (SELECT count(*) FROM event_rooms r WHERE r.event_id = e.id) AS room_count,
-       (SELECT count(*) FROM event_sessions s WHERE s.event_id = e.id) AS session_count,
        (SELECT count(*) FROM exam_schedules sc WHERE sc.event_id = e.id) AS schedule_count
 FROM events e
 WHERE e.id = $1
@@ -324,7 +233,6 @@ type GetEventRow struct {
 	CreatedAt     time.Time   `json:"created_at"`
 	UpdatedAt     time.Time   `json:"updated_at"`
 	RoomCount     int64       `json:"room_count"`
-	SessionCount  int64       `json:"session_count"`
 	ScheduleCount int64       `json:"schedule_count"`
 }
 
@@ -342,7 +250,6 @@ func (q *Queries) GetEvent(ctx context.Context, id uuid.UUID) (GetEventRow, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RoomCount,
-		&i.SessionCount,
 		&i.ScheduleCount,
 	)
 	return i, err
@@ -382,73 +289,51 @@ func (q *Queries) GetEventRoom(ctx context.Context, id uuid.UUID) (GetEventRoomR
 	return i, err
 }
 
-const getEventSession = `-- name: GetEventSession :one
-SELECT id, event_id, name, starts_at, ends_at, is_default, created_at, updated_at
-FROM event_sessions
-WHERE id = $1
-`
-
-func (q *Queries) GetEventSession(ctx context.Context, id uuid.UUID) (EventSession, error) {
-	row := q.db.QueryRow(ctx, getEventSession, id)
-	var i EventSession
-	err := row.Scan(
-		&i.ID,
-		&i.EventID,
-		&i.Name,
-		&i.StartsAt,
-		&i.EndsAt,
-		&i.IsDefault,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const getExamSchedule = `-- name: GetExamSchedule :one
-SELECT sc.id, sc.event_id, sc.session_id, sc.room_id, sc.name, sc.duration_min,
+SELECT sc.id, sc.event_id, sc.open_session_id, sc.exam_date, sc.room_id, sc.name, sc.duration_min,
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
-       sc.target_group_id, sc.is_active,
+       sc.start_time, (sc.open_session_id IS NOT NULL)::boolean AS is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
        sc.created_at, sc.updated_at,
-       e.name AS event_name,
+       e.name AS event_name, e.starts_on AS event_starts_on, e.ends_on AS event_ends_on,
        COALESCE(s.name, '') AS session_name,
-       s.starts_at AS session_starts_at, s.ends_at AS session_ends_at,
        COALESCE(r.name, '') AS room_name,
-       COALESCE(g.name, '') AS group_name,
+       COALESCE((SELECT string_agg(g.name, ', ' ORDER BY g.name) FROM exam_schedule_groups sg
+                 JOIN groups g ON g.id = sg.group_id WHERE sg.schedule_id = sc.id), '')::text AS group_name,
        (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part_count
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id
-LEFT JOIN event_sessions s ON s.id = sc.session_id
+LEFT JOIN exam_sessions s ON s.id = sc.open_session_id
 LEFT JOIN event_rooms r ON r.id = sc.room_id
-LEFT JOIN groups g ON g.id = sc.target_group_id
 WHERE sc.id = $1
 `
 
 type GetExamScheduleRow struct {
-	ID               uuid.UUID          `json:"id"`
-	EventID          uuid.UUID          `json:"event_id"`
-	SessionID        pgtype.UUID        `json:"session_id"`
-	RoomID           pgtype.UUID        `json:"room_id"`
-	Name             string             `json:"name"`
-	DurationMin      int32              `json:"duration_min"`
-	MinSubmitMin     int32              `json:"min_submit_min"`
-	ShuffleQuestions bool               `json:"shuffle_questions"`
-	ShuffleOptions   bool               `json:"shuffle_options"`
-	ShowResult       bool               `json:"show_result"`
-	TargetGroupID    pgtype.UUID        `json:"target_group_id"`
-	IsActive         bool               `json:"is_active"`
-	TransitionSec    int32              `json:"transition_sec"`
-	AllowVoid        bool               `json:"allow_void"`
-	UseToken         bool               `json:"use_token"`
-	CreatedAt        time.Time          `json:"created_at"`
-	UpdatedAt        time.Time          `json:"updated_at"`
-	EventName        string             `json:"event_name"`
-	SessionName      string             `json:"session_name"`
-	SessionStartsAt  pgtype.Timestamptz `json:"session_starts_at"`
-	SessionEndsAt    pgtype.Timestamptz `json:"session_ends_at"`
-	RoomName         string             `json:"room_name"`
-	GroupName        string             `json:"group_name"`
-	PartCount        int64              `json:"part_count"`
+	ID               uuid.UUID   `json:"id"`
+	EventID          uuid.UUID   `json:"event_id"`
+	OpenSessionID    pgtype.UUID `json:"open_session_id"`
+	ExamDate         pgtype.Date `json:"exam_date"`
+	RoomID           pgtype.UUID `json:"room_id"`
+	Name             string      `json:"name"`
+	DurationMin      int32       `json:"duration_min"`
+	MinSubmitMin     int32       `json:"min_submit_min"`
+	ShuffleQuestions bool        `json:"shuffle_questions"`
+	ShuffleOptions   bool        `json:"shuffle_options"`
+	ShowResult       bool        `json:"show_result"`
+	StartTime        pgtype.Time `json:"start_time"`
+	IsActive         bool        `json:"is_active"`
+	TransitionSec    int32       `json:"transition_sec"`
+	AllowVoid        bool        `json:"allow_void"`
+	UseToken         bool        `json:"use_token"`
+	CreatedAt        time.Time   `json:"created_at"`
+	UpdatedAt        time.Time   `json:"updated_at"`
+	EventName        string      `json:"event_name"`
+	EventStartsOn    pgtype.Date `json:"event_starts_on"`
+	EventEndsOn      pgtype.Date `json:"event_ends_on"`
+	SessionName      string      `json:"session_name"`
+	RoomName         string      `json:"room_name"`
+	GroupName        string      `json:"group_name"`
+	PartCount        int64       `json:"part_count"`
 }
 
 func (q *Queries) GetExamSchedule(ctx context.Context, id uuid.UUID) (GetExamScheduleRow, error) {
@@ -457,7 +342,8 @@ func (q *Queries) GetExamSchedule(ctx context.Context, id uuid.UUID) (GetExamSch
 	err := row.Scan(
 		&i.ID,
 		&i.EventID,
-		&i.SessionID,
+		&i.OpenSessionID,
+		&i.ExamDate,
 		&i.RoomID,
 		&i.Name,
 		&i.DurationMin,
@@ -465,7 +351,7 @@ func (q *Queries) GetExamSchedule(ctx context.Context, id uuid.UUID) (GetExamSch
 		&i.ShuffleQuestions,
 		&i.ShuffleOptions,
 		&i.ShowResult,
-		&i.TargetGroupID,
+		&i.StartTime,
 		&i.IsActive,
 		&i.TransitionSec,
 		&i.AllowVoid,
@@ -473,9 +359,9 @@ func (q *Queries) GetExamSchedule(ctx context.Context, id uuid.UUID) (GetExamSch
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.EventName,
+		&i.EventStartsOn,
+		&i.EventEndsOn,
 		&i.SessionName,
-		&i.SessionStartsAt,
-		&i.SessionEndsAt,
 		&i.RoomName,
 		&i.GroupName,
 		&i.PartCount,
@@ -493,15 +379,17 @@ FROM event_room_members m
 JOIN event_rooms r ON r.id = m.room_id
 JOIN students s ON s.id = m.student_id
 LEFT JOIN majors mj ON mj.id = s.major_id
-LEFT JOIN event_sessions ss ON ss.event_id = r.event_id AND ss.is_default
-WHERE r.event_id = $1
-  AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR r.id = $2)
+LEFT JOIN exam_sessions ss ON ss.id = s.session_id
+WHERE r.event_id = $1::uuid
+  AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR r.id = $2::uuid)
+  AND ($3::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR ss.id = $3::uuid)
 ORDER BY r.name, m.seat_no, s.name
 `
 
 type ListEventParticipantsParams struct {
-	EventID uuid.UUID `json:"event_id"`
-	Column2 uuid.UUID `json:"column_2"`
+	EventID   uuid.UUID `json:"event_id"`
+	RoomID    uuid.UUID `json:"room_id"`
+	SessionID uuid.UUID `json:"session_id"`
 }
 
 type ListEventParticipantsRow struct {
@@ -514,8 +402,10 @@ type ListEventParticipantsRow struct {
 	SeatNo      int32     `json:"seat_no"`
 }
 
+// Anggota ruang event beserta sesi peserta. session_id kosong (uuid nol)
+// berarti semua sesi.
 func (q *Queries) ListEventParticipants(ctx context.Context, arg ListEventParticipantsParams) ([]ListEventParticipantsRow, error) {
-	rows, err := q.db.Query(ctx, listEventParticipants, arg.EventID, arg.Column2)
+	rows, err := q.db.Query(ctx, listEventParticipants, arg.EventID, arg.RoomID, arg.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -590,47 +480,10 @@ func (q *Queries) ListEventRooms(ctx context.Context, eventID uuid.UUID) ([]List
 	return items, nil
 }
 
-const listEventSessions = `-- name: ListEventSessions :many
-SELECT id, event_id, name, starts_at, ends_at, is_default, created_at, updated_at
-FROM event_sessions
-WHERE event_id = $1
-ORDER BY starts_at
-`
-
-func (q *Queries) ListEventSessions(ctx context.Context, eventID uuid.UUID) ([]EventSession, error) {
-	rows, err := q.db.Query(ctx, listEventSessions, eventID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []EventSession{}
-	for rows.Next() {
-		var i EventSession
-		if err := rows.Scan(
-			&i.ID,
-			&i.EventID,
-			&i.Name,
-			&i.StartsAt,
-			&i.EndsAt,
-			&i.IsDefault,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listEvents = `-- name: ListEvents :many
 SELECT e.id, e.code, e.name, e.description, e.starts_on, e.ends_on, e.is_active,
        e.created_at, e.updated_at,
        (SELECT count(*) FROM event_rooms r WHERE r.event_id = e.id) AS room_count,
-       (SELECT count(*) FROM event_sessions s WHERE s.event_id = e.id) AS session_count,
        (SELECT count(*) FROM exam_schedules sc WHERE sc.event_id = e.id) AS schedule_count
 FROM events e
 WHERE ($1::text = '' OR e.code ILIKE '%' || $1 || '%' OR e.name ILIKE '%' || $1 || '%')
@@ -648,7 +501,6 @@ type ListEventsRow struct {
 	CreatedAt     time.Time   `json:"created_at"`
 	UpdatedAt     time.Time   `json:"updated_at"`
 	RoomCount     int64       `json:"room_count"`
-	SessionCount  int64       `json:"session_count"`
 	ScheduleCount int64       `json:"schedule_count"`
 }
 
@@ -672,7 +524,6 @@ func (q *Queries) ListEvents(ctx context.Context, dollar_1 string) ([]ListEvents
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.RoomCount,
-			&i.SessionCount,
 			&i.ScheduleCount,
 		); err != nil {
 			return nil, err
@@ -686,29 +537,32 @@ func (q *Queries) ListEvents(ctx context.Context, dollar_1 string) ([]ListEvents
 }
 
 const listExamSchedules = `-- name: ListExamSchedules :many
-SELECT sc.id, sc.event_id, sc.session_id, sc.room_id, sc.name, sc.duration_min,
+SELECT sc.id, sc.event_id, sc.open_session_id, sc.exam_date, sc.room_id, sc.name, sc.duration_min,
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
-       sc.target_group_id, sc.is_active,
+       sc.start_time, (sc.open_session_id IS NOT NULL)::boolean AS is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
        sc.created_at, sc.updated_at,
        e.name AS event_name,
        COALESCE(s.name, '') AS session_name,
        COALESCE(r.name, '') AS room_name,
-       COALESCE(g.name, '') AS group_name,
-       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part_count
+       COALESCE((SELECT string_agg(g.name, ', ' ORDER BY g.name) FROM exam_schedule_groups sg
+                 JOIN groups g ON g.id = sg.group_id WHERE sg.schedule_id = sc.id), '')::text AS group_name,
+       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part_count,
+       COALESCE((SELECT b.code FROM exam_schedule_parts p JOIN question_banks b ON b.id = p.bank_id
+                 WHERE p.schedule_id = sc.id ORDER BY p.position LIMIT 1), '')::text AS bank_code
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id
-LEFT JOIN event_sessions s ON s.id = sc.session_id
+LEFT JOIN exam_sessions s ON s.id = sc.open_session_id
 LEFT JOIN event_rooms r ON r.id = sc.room_id
-LEFT JOIN groups g ON g.id = sc.target_group_id
 WHERE ($1::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR sc.event_id = $1)
-ORDER BY e.name, sc.name
+ORDER BY sc.exam_date NULLS LAST, sc.start_time, e.name, sc.name
 `
 
 type ListExamSchedulesRow struct {
 	ID               uuid.UUID   `json:"id"`
 	EventID          uuid.UUID   `json:"event_id"`
-	SessionID        pgtype.UUID `json:"session_id"`
+	OpenSessionID    pgtype.UUID `json:"open_session_id"`
+	ExamDate         pgtype.Date `json:"exam_date"`
 	RoomID           pgtype.UUID `json:"room_id"`
 	Name             string      `json:"name"`
 	DurationMin      int32       `json:"duration_min"`
@@ -716,7 +570,7 @@ type ListExamSchedulesRow struct {
 	ShuffleQuestions bool        `json:"shuffle_questions"`
 	ShuffleOptions   bool        `json:"shuffle_options"`
 	ShowResult       bool        `json:"show_result"`
-	TargetGroupID    pgtype.UUID `json:"target_group_id"`
+	StartTime        pgtype.Time `json:"start_time"`
 	IsActive         bool        `json:"is_active"`
 	TransitionSec    int32       `json:"transition_sec"`
 	AllowVoid        bool        `json:"allow_void"`
@@ -728,8 +582,10 @@ type ListExamSchedulesRow struct {
 	RoomName         string      `json:"room_name"`
 	GroupName        string      `json:"group_name"`
 	PartCount        int64       `json:"part_count"`
+	BankCode         string      `json:"bank_code"`
 }
 
+// is_active berarti jadwal sedang membuka satu sesi.
 func (q *Queries) ListExamSchedules(ctx context.Context, dollar_1 uuid.UUID) ([]ListExamSchedulesRow, error) {
 	rows, err := q.db.Query(ctx, listExamSchedules, dollar_1)
 	if err != nil {
@@ -742,7 +598,8 @@ func (q *Queries) ListExamSchedules(ctx context.Context, dollar_1 uuid.UUID) ([]
 		if err := rows.Scan(
 			&i.ID,
 			&i.EventID,
-			&i.SessionID,
+			&i.OpenSessionID,
+			&i.ExamDate,
 			&i.RoomID,
 			&i.Name,
 			&i.DurationMin,
@@ -750,7 +607,7 @@ func (q *Queries) ListExamSchedules(ctx context.Context, dollar_1 uuid.UUID) ([]
 			&i.ShuffleQuestions,
 			&i.ShuffleOptions,
 			&i.ShowResult,
-			&i.TargetGroupID,
+			&i.StartTime,
 			&i.IsActive,
 			&i.TransitionSec,
 			&i.AllowVoid,
@@ -762,6 +619,7 @@ func (q *Queries) ListExamSchedules(ctx context.Context, dollar_1 uuid.UUID) ([]
 			&i.RoomName,
 			&i.GroupName,
 			&i.PartCount,
+			&i.BankCode,
 		); err != nil {
 			return nil, err
 		}
@@ -825,11 +683,8 @@ const listRunningScheduleIDs = `-- name: ListRunningScheduleIDs :many
 SELECT sc.id, sc.name, e.name AS event_name, COALESCE(s.name, '')::text AS session_name
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id
-LEFT JOIN event_sessions s ON s.id = sc.session_id
-WHERE (sc.is_active
-       AND (e.starts_on IS NULL OR e.starts_on <= CURRENT_DATE)
-       AND (e.ends_on IS NULL OR e.ends_on >= CURRENT_DATE)
-       AND (sc.session_id IS NULL OR now() BETWEEN s.starts_at AND s.ends_at))
+LEFT JOIN exam_sessions s ON s.id = sc.open_session_id
+WHERE (sc.open_session_id IS NOT NULL AND (sc.exam_date IS NULL OR sc.exam_date = $1::date))
    OR EXISTS (SELECT 1 FROM exam_attempts a
               WHERE a.schedule_id = sc.id AND a.status IN ('in_progress', 'paused', 'transition', 'blocked'))
 ORDER BY sc.name, e.name
@@ -842,11 +697,11 @@ type ListRunningScheduleIDsRow struct {
 	SessionName string    `json:"session_name"`
 }
 
-// Jadwal yang sedang berlangsung: aktif, event mencakup hari ini, jam sesi
-// sedang berjalan (atau tanpa sesi), ditambah jadwal yang masih punya
+// Jadwal yang sedang berlangsung: membuka satu sesi dan tanggal ujiannya
+// hari ini (tanggal lokal dari aplikasi), ditambah jadwal yang masih punya
 // peserta mengerjakan.
-func (q *Queries) ListRunningScheduleIDs(ctx context.Context) ([]ListRunningScheduleIDsRow, error) {
-	rows, err := q.db.Query(ctx, listRunningScheduleIDs)
+func (q *Queries) ListRunningScheduleIDs(ctx context.Context, today pgtype.Date) ([]ListRunningScheduleIDsRow, error) {
+	rows, err := q.db.Query(ctx, listRunningScheduleIDs, today)
 	if err != nil {
 		return nil, err
 	}
@@ -860,6 +715,39 @@ func (q *Queries) ListRunningScheduleIDs(ctx context.Context) ([]ListRunningSche
 			&i.EventName,
 			&i.SessionName,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listScheduleGroups = `-- name: ListScheduleGroups :many
+SELECT sg.group_id, g.name
+FROM exam_schedule_groups sg
+JOIN groups g ON g.id = sg.group_id
+WHERE sg.schedule_id = $1
+ORDER BY g.name
+`
+
+type ListScheduleGroupsRow struct {
+	GroupID uuid.UUID `json:"group_id"`
+	Name    string    `json:"name"`
+}
+
+func (q *Queries) ListScheduleGroups(ctx context.Context, scheduleID uuid.UUID) ([]ListScheduleGroupsRow, error) {
+	rows, err := q.db.Query(ctx, listScheduleGroups, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListScheduleGroupsRow{}
+	for rows.Next() {
+		var i ListScheduleGroupsRow
+		if err := rows.Scan(&i.GroupID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -920,46 +808,6 @@ func (q *Queries) ListScheduleParts(ctx context.Context, scheduleID uuid.UUID) (
 	return items, nil
 }
 
-const listScheduleStudents = `-- name: ListScheduleStudents :many
-SELECT ss.schedule_id, ss.student_id, s.exam_no, s.name AS student_name
-FROM exam_schedule_students ss
-JOIN students s ON s.id = ss.student_id
-WHERE ss.schedule_id = $1
-ORDER BY s.name
-`
-
-type ListScheduleStudentsRow struct {
-	ScheduleID  uuid.UUID `json:"schedule_id"`
-	StudentID   uuid.UUID `json:"student_id"`
-	ExamNo      string    `json:"exam_no"`
-	StudentName string    `json:"student_name"`
-}
-
-func (q *Queries) ListScheduleStudents(ctx context.Context, scheduleID uuid.UUID) ([]ListScheduleStudentsRow, error) {
-	rows, err := q.db.Query(ctx, listScheduleStudents, scheduleID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListScheduleStudentsRow{}
-	for rows.Next() {
-		var i ListScheduleStudentsRow
-		if err := rows.Scan(
-			&i.ScheduleID,
-			&i.StudentID,
-			&i.ExamNo,
-			&i.StudentName,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listSchedulesWithWork = `-- name: ListSchedulesWithWork :many
 SELECT DISTINCT s.name
 FROM exam_schedules s
@@ -988,6 +836,59 @@ func (q *Queries) ListSchedulesWithWork(ctx context.Context, dollar_1 []uuid.UUI
 	return items, nil
 }
 
+const listTodaySchedulesForOpen = `-- name: ListTodaySchedulesForOpen :many
+SELECT sc.id, sc.name, sc.event_id FROM exam_schedules sc
+WHERE sc.exam_date = $1::date
+ORDER BY sc.name
+`
+
+type ListTodaySchedulesForOpenRow struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	EventID uuid.UUID `json:"event_id"`
+}
+
+// Jadwal dengan tanggal ujian hari ini, untuk aksi "Buka sesi untuk semua
+// jadwal hari ini" di Monitor.
+func (q *Queries) ListTodaySchedulesForOpen(ctx context.Context, today pgtype.Date) ([]ListTodaySchedulesForOpenRow, error) {
+	rows, err := q.db.Query(ctx, listTodaySchedulesForOpen, today)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTodaySchedulesForOpenRow{}
+	for rows.Next() {
+		var i ListTodaySchedulesForOpenRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.EventID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openScheduleSession = `-- name: OpenScheduleSession :execrows
+UPDATE exam_schedules SET open_session_id = $2, updated_at = now()
+WHERE id = $1
+`
+
+type OpenScheduleSessionParams struct {
+	ID            uuid.UUID   `json:"id"`
+	OpenSessionID pgtype.UUID `json:"open_session_id"`
+}
+
+// open_session_id NULL berarti jadwal ditutup.
+func (q *Queries) OpenScheduleSession(ctx context.Context, arg OpenScheduleSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, openScheduleSession, arg.ID, arg.OpenSessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const removeRoomMembers = `-- name: RemoveRoomMembers :exec
 DELETE FROM event_room_members
 WHERE room_id = $1 AND student_id = ANY($2::uuid[])
@@ -1003,6 +904,15 @@ func (q *Queries) RemoveRoomMembers(ctx context.Context, arg RemoveRoomMembersPa
 	return err
 }
 
+const replaceScheduleGroups = `-- name: ReplaceScheduleGroups :exec
+DELETE FROM exam_schedule_groups WHERE schedule_id = $1
+`
+
+func (q *Queries) ReplaceScheduleGroups(ctx context.Context, scheduleID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, replaceScheduleGroups, scheduleID)
+	return err
+}
+
 const replaceScheduleParts = `-- name: ReplaceScheduleParts :exec
 DELETE FROM exam_schedule_parts WHERE schedule_id = $1
 `
@@ -1012,29 +922,20 @@ func (q *Queries) ReplaceScheduleParts(ctx context.Context, scheduleID uuid.UUID
 	return err
 }
 
-const replaceScheduleStudents = `-- name: ReplaceScheduleStudents :exec
-DELETE FROM exam_schedule_students WHERE schedule_id = $1
-`
-
-func (q *Queries) ReplaceScheduleStudents(ctx context.Context, scheduleID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, replaceScheduleStudents, scheduleID)
-	return err
-}
-
 const transferExamSchedules = `-- name: TransferExamSchedules :execrows
 UPDATE exam_schedules
-SET event_id = $2, session_id = $3, room_id = NULL, updated_at = now()
+SET event_id = $2, room_id = NULL, updated_at = now()
 WHERE id = ANY($1::uuid[])
 `
 
 type TransferExamSchedulesParams struct {
-	Column1   []uuid.UUID `json:"column_1"`
-	EventID   uuid.UUID   `json:"event_id"`
-	SessionID pgtype.UUID `json:"session_id"`
+	Column1 []uuid.UUID `json:"column_1"`
+	EventID uuid.UUID   `json:"event_id"`
 }
 
+// Ruang milik event asal, jadi dikosongkan. Sesi berlaku untuk semua event.
 func (q *Queries) TransferExamSchedules(ctx context.Context, arg TransferExamSchedulesParams) (int64, error) {
-	result, err := q.db.Exec(ctx, transferExamSchedules, arg.Column1, arg.EventID, arg.SessionID)
+	result, err := q.db.Exec(ctx, transferExamSchedules, arg.Column1, arg.EventID)
 	if err != nil {
 		return 0, err
 	}
@@ -1094,43 +995,18 @@ func (q *Queries) UpdateEventRoom(ctx context.Context, arg UpdateEventRoomParams
 	return err
 }
 
-const updateEventSession = `-- name: UpdateEventSession :exec
-UPDATE event_sessions
-SET name = $2, starts_at = $3, ends_at = $4, is_default = $5, updated_at = now()
-WHERE id = $1
-`
-
-type UpdateEventSessionParams struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	StartsAt  time.Time `json:"starts_at"`
-	EndsAt    time.Time `json:"ends_at"`
-	IsDefault bool      `json:"is_default"`
-}
-
-func (q *Queries) UpdateEventSession(ctx context.Context, arg UpdateEventSessionParams) error {
-	_, err := q.db.Exec(ctx, updateEventSession,
-		arg.ID,
-		arg.Name,
-		arg.StartsAt,
-		arg.EndsAt,
-		arg.IsDefault,
-	)
-	return err
-}
-
 const updateExamSchedule = `-- name: UpdateExamSchedule :exec
 UPDATE exam_schedules
-SET session_id = $2, room_id = $3, name = $4, duration_min = $5, min_submit_min = $6,
+SET exam_date = $2, room_id = $3, name = $4, duration_min = $5, min_submit_min = $6,
     shuffle_questions = $7, shuffle_options = $8, show_result = $9,
-    target_group_id = $10, is_active = $11, transition_sec = $12, allow_void = $13,
-    use_token = $14, updated_at = now()
+    start_time = $10, transition_sec = $11, allow_void = $12,
+    use_token = $13, updated_at = now()
 WHERE id = $1
 `
 
 type UpdateExamScheduleParams struct {
 	ID               uuid.UUID   `json:"id"`
-	SessionID        pgtype.UUID `json:"session_id"`
+	ExamDate         pgtype.Date `json:"exam_date"`
 	RoomID           pgtype.UUID `json:"room_id"`
 	Name             string      `json:"name"`
 	DurationMin      int32       `json:"duration_min"`
@@ -1138,8 +1014,7 @@ type UpdateExamScheduleParams struct {
 	ShuffleQuestions bool        `json:"shuffle_questions"`
 	ShuffleOptions   bool        `json:"shuffle_options"`
 	ShowResult       bool        `json:"show_result"`
-	TargetGroupID    pgtype.UUID `json:"target_group_id"`
-	IsActive         bool        `json:"is_active"`
+	StartTime        pgtype.Time `json:"start_time"`
 	TransitionSec    int32       `json:"transition_sec"`
 	AllowVoid        bool        `json:"allow_void"`
 	UseToken         bool        `json:"use_token"`
@@ -1148,7 +1023,7 @@ type UpdateExamScheduleParams struct {
 func (q *Queries) UpdateExamSchedule(ctx context.Context, arg UpdateExamScheduleParams) error {
 	_, err := q.db.Exec(ctx, updateExamSchedule,
 		arg.ID,
-		arg.SessionID,
+		arg.ExamDate,
 		arg.RoomID,
 		arg.Name,
 		arg.DurationMin,
@@ -1156,8 +1031,7 @@ func (q *Queries) UpdateExamSchedule(ctx context.Context, arg UpdateExamSchedule
 		arg.ShuffleQuestions,
 		arg.ShuffleOptions,
 		arg.ShowResult,
-		arg.TargetGroupID,
-		arg.IsActive,
+		arg.StartTime,
 		arg.TransitionSec,
 		arg.AllowVoid,
 		arg.UseToken,

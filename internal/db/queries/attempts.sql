@@ -66,22 +66,47 @@ WHERE bank_id = $1
 ORDER BY sequence, id;
 
 -- name: ListStudentSchedulesToday :many
+-- Jadwal peserta dengan tanggal ujian hari ini (tanggal lokal dari aplikasi),
+-- ditambah ujian yang masih berjalan. my_session adalah sesi peserta (master).
 SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min,
-       sc.is_active, sc.show_result, sc.use_token,
-       s.starts_at AS session_starts_at, s.ends_at AS session_ends_at,
-       e.name AS event_name, e.starts_on, e.ends_on,
-       COALESCE(s.name, '') AS session_name,
+       sc.show_result, sc.use_token, sc.exam_date, sc.start_time,
+       sc.open_session_id,
+       COALESCE(os.name, '')::text AS open_session_name,
+       my.id AS my_session_id,
+       COALESCE(my.name, '')::text AS my_session_name,
+       e.name AS event_name,
        COALESCE(r.name, '') AS room_name,
        (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part_count
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id
-LEFT JOIN event_sessions s ON s.id = sc.session_id
+LEFT JOIN exam_sessions os ON os.id = sc.open_session_id
+LEFT JOIN exam_sessions my ON my.id = (SELECT st.session_id FROM students st WHERE st.id = sqlc.arg(student_id)::uuid)
 LEFT JOIN event_rooms r ON r.id = sc.room_id
-WHERE (EXISTS (SELECT 1 FROM exam_schedule_students ss WHERE ss.schedule_id = sc.id AND ss.student_id = $1)
-       OR EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = sc.target_group_id AND gm.student_id = $1))
-  AND (e.starts_on IS NULL OR e.starts_on <= CURRENT_DATE)
-  AND (e.ends_on IS NULL OR e.ends_on >= CURRENT_DATE)
-ORDER BY e.starts_on NULLS FIRST, sc.name;
+WHERE EXISTS (SELECT 1 FROM exam_schedule_groups sg
+              JOIN group_members gm ON gm.group_id = sg.group_id
+              WHERE sg.schedule_id = sc.id AND gm.student_id = sqlc.arg(student_id)::uuid)
+  AND (sc.exam_date = sqlc.arg(today)::date
+       OR EXISTS (SELECT 1 FROM exam_attempts a WHERE a.schedule_id = sc.id AND a.student_id = sqlc.arg(student_id)::uuid
+                  AND a.status IN ('in_progress', 'paused', 'transition', 'blocked')))
+ORDER BY sc.start_time, sc.name;
+
+-- name: GetStudentPlacement :one
+-- Sesi peserta (master) dan ruangnya untuk satu jadwal: ruang anggota di
+-- event jadwal, atau ruang jadwal.
+SELECT sc.open_session_id,
+       COALESCE(os.name, '')::text AS open_session_name,
+       my.id AS session_id,
+       COALESCE(my.name, '')::text AS session_name,
+       COALESCE(COALESCE(mr.room_id, sc.room_id)::text, '')::text AS room_id
+FROM exam_schedules sc
+LEFT JOIN LATERAL (
+    SELECT rm.room_id FROM event_room_members rm
+    JOIN event_rooms er ON er.id = rm.room_id
+    WHERE rm.student_id = sqlc.arg(student_id)::uuid AND er.event_id = sc.event_id
+    ORDER BY er.name LIMIT 1) mr ON true
+LEFT JOIN exam_sessions os ON os.id = sc.open_session_id
+LEFT JOIN exam_sessions my ON my.id = (SELECT st.session_id FROM students st WHERE st.id = sqlc.arg(student_id)::uuid)
+WHERE sc.id = sqlc.arg(schedule_id)::uuid;
 
 -- name: ListStudentResults :many
 -- Riwayat ujian yang sudah selesai milik satu peserta (semua tanggal).
@@ -97,12 +122,10 @@ ORDER BY a.submitted_at DESC NULLS LAST, a.created_at DESC
 LIMIT 100;
 
 -- name: IsStudentEnrolled :one
--- Peserta terdaftar di jadwal bila dipilih langsung atau anggota group target.
-SELECT EXISTS (SELECT 1 FROM exam_schedule_students ss
-               WHERE ss.schedule_id = sqlc.arg('schedule_id')::uuid AND ss.student_id = sqlc.arg('student_id')::uuid)
-    OR EXISTS (SELECT 1 FROM exam_schedules sc
-               JOIN group_members gm ON gm.group_id = sc.target_group_id
-               WHERE sc.id = sqlc.arg('schedule_id')::uuid AND gm.student_id = sqlc.arg('student_id')::uuid);
+-- Peserta terdaftar di jadwal bila anggota salah satu group target.
+SELECT EXISTS (SELECT 1 FROM exam_schedule_groups sg
+               JOIN group_members gm ON gm.group_id = sg.group_id
+               WHERE sg.schedule_id = sqlc.arg('schedule_id')::uuid AND gm.student_id = sqlc.arg('student_id')::uuid);
 
 -- name: GetStudentByExamNo :one
 SELECT id, exam_no, name, password_hash, is_active
@@ -164,15 +187,14 @@ SET deadline_at = deadline_at + $2::interval, updated_at = now(), version = vers
 WHERE id = $1 AND deadline_at IS NOT NULL;
 
 -- name: ListMonitorRows :many
--- Semua peserta jadwal (dipilih langsung, anggota group target, atau sudah
--- punya attempt) beserta attempt-nya bila ada dan ruangnya: ruang attempt,
+-- Semua peserta jadwal (anggota group target atau sudah punya attempt) beserta attempt-nya bila ada dan ruangnya: ruang attempt,
 -- lalu ruang peserta di event jadwal, lalu ruang jadwal.
 WITH sch AS (
-    SELECT id, event_id, room_id, target_group_id FROM exam_schedules WHERE id = sqlc.arg(schedule_id)::uuid
+    SELECT id, event_id, room_id FROM exam_schedules WHERE id = sqlc.arg(schedule_id)::uuid
 ), members AS (
-    SELECT ss.student_id FROM exam_schedule_students ss WHERE ss.schedule_id = sqlc.arg(schedule_id)::uuid
-    UNION
-    SELECT gm.student_id FROM group_members gm JOIN sch ON gm.group_id = sch.target_group_id
+    SELECT gm.student_id FROM exam_schedule_groups sg
+    JOIN group_members gm ON gm.group_id = sg.group_id
+    WHERE sg.schedule_id = sqlc.arg(schedule_id)::uuid
     UNION
     SELECT ea.student_id FROM exam_attempts ea WHERE ea.schedule_id = sqlc.arg(schedule_id)::uuid
 )
@@ -183,7 +205,9 @@ SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
        COALESCE(a.blur_count, 0)::int AS blur_count,
        COALESCE(a.blocked, false)::boolean AS blocked,
        a.score, a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
-       COALESCE(r.name, '')::text AS room_name
+       COALESCE(r.name, '')::text AS room_name,
+       ses.id AS session_id,
+       COALESCE(ses.name, '')::text AS session_name
 FROM members m
 JOIN students s ON s.id = m.student_id
 CROSS JOIN sch
@@ -195,6 +219,7 @@ LEFT JOIN event_rooms r ON r.id = COALESCE(
      WHERE rm.student_id = s.id AND er.event_id = sch.event_id
      ORDER BY er.name LIMIT 1),
     sch.room_id)
+LEFT JOIN exam_sessions ses ON ses.id = COALESCE(a.session_id, s.session_id)
 ORDER BY s.exam_no;
 
 -- name: CountScheduleParts :one
@@ -206,7 +231,9 @@ SELECT a.schedule_id, s.id AS student_id, s.exam_no, s.name AS student_name,
        a.id AS attempt_id, a.status, a.current_part, a.blur_count, a.blocked, a.score,
        a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
        COALESCE(r.name, '')::text AS room_name,
-       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = a.schedule_id)::int AS part_total
+       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = a.schedule_id)::int AS part_total,
+       ses.id AS session_id,
+       COALESCE(ses.name, '')::text AS session_name
 FROM exam_attempts a
 JOIN students s ON s.id = a.student_id
 JOIN exam_schedules sc ON sc.id = a.schedule_id
@@ -217,4 +244,5 @@ LEFT JOIN event_rooms r ON r.id = COALESCE(
      WHERE rm.student_id = s.id AND er.event_id = sc.event_id
      ORDER BY er.name LIMIT 1),
     sc.room_id)
+LEFT JOIN exam_sessions ses ON ses.id = COALESCE(a.session_id, s.session_id)
 WHERE a.id = $1;

@@ -32,14 +32,9 @@ var (
 // DefaultPaketTTL adalah masa simpan paket soal di Redis.
 const DefaultPaketTTL = 6 * time.Hour
 
-// IsEnrolled melaporkan apakah peserta terdaftar di jadwal, baik dipilih
-// langsung maupun lewat group target.
+// IsEnrolled melaporkan apakah peserta anggota salah satu group target jadwal.
 func (s *ExamService) IsEnrolled(ctx context.Context, scheduleID, studentID uuid.UUID) (bool, error) {
-	v, err := s.q.IsStudentEnrolled(ctx, gen.IsStudentEnrolledParams{ScheduleID: scheduleID, StudentID: studentID})
-	if err != nil {
-		return false, err
-	}
-	return v.Valid && v.Bool, nil
+	return s.q.IsStudentEnrolled(ctx, gen.IsStudentEnrolledParams{ScheduleID: scheduleID, StudentID: studentID})
 }
 
 // paketIndex memetakan soal ke part pada satu paket.

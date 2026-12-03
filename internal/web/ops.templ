@@ -330,6 +330,9 @@ templ monitorBody(p OpsPage) {
 						@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
 					</summary>
 					<div class="menu-panel">
+						if p.can("jadwal.update") {
+							<div data-role="open-menu"></div>
+						}
 						<button type="button" class="menu-item" data-act="msg-open" data-modal-open="mon-msg">
 							@templ.Raw(iconSVG("send", ""))
 							Kirim pesan ke peserta
@@ -374,6 +377,10 @@ templ monitorBody(p OpsPage) {
 			</label>
 			<select class="field w-full sm:w-40" data-role="room" aria-label="Ruang">
 				<option value="">Semua ruang</option>
+			</select>
+			<select class="field w-full sm:w-44" data-role="sess" aria-label="Sesi peserta">
+				<option value="open">Sesi yang dibuka</option>
+				<option value="">Semua sesi</option>
 			</select>
 			if len(p.Majors) > 0 || len(p.Groups) > 0 {
 				<details class="menu" data-menu data-role="filter-menu">

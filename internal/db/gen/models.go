@@ -138,17 +138,6 @@ type EventRoomMember struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-type EventSession struct {
-	ID        uuid.UUID `json:"id"`
-	EventID   uuid.UUID `json:"event_id"`
-	Name      string    `json:"name"`
-	StartsAt  time.Time `json:"starts_at"`
-	EndsAt    time.Time `json:"ends_at"`
-	IsDefault bool      `json:"is_default"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
 type ExamAttempt struct {
 	ID            uuid.UUID          `json:"id"`
 	ScheduleID    uuid.UUID          `json:"schedule_id"`
@@ -175,7 +164,6 @@ type ExamAttempt struct {
 type ExamSchedule struct {
 	ID               uuid.UUID   `json:"id"`
 	EventID          uuid.UUID   `json:"event_id"`
-	SessionID        pgtype.UUID `json:"session_id"`
 	RoomID           pgtype.UUID `json:"room_id"`
 	Name             string      `json:"name"`
 	DurationMin      int32       `json:"duration_min"`
@@ -183,13 +171,19 @@ type ExamSchedule struct {
 	ShuffleQuestions bool        `json:"shuffle_questions"`
 	ShuffleOptions   bool        `json:"shuffle_options"`
 	ShowResult       bool        `json:"show_result"`
-	TargetGroupID    pgtype.UUID `json:"target_group_id"`
-	IsActive         bool        `json:"is_active"`
 	CreatedAt        time.Time   `json:"created_at"`
 	UpdatedAt        time.Time   `json:"updated_at"`
 	TransitionSec    int32       `json:"transition_sec"`
 	AllowVoid        bool        `json:"allow_void"`
 	UseToken         bool        `json:"use_token"`
+	ExamDate         pgtype.Date `json:"exam_date"`
+	OpenSessionID    pgtype.UUID `json:"open_session_id"`
+	StartTime        pgtype.Time `json:"start_time"`
+}
+
+type ExamScheduleGroup struct {
+	ScheduleID uuid.UUID `json:"schedule_id"`
+	GroupID    uuid.UUID `json:"group_id"`
 }
 
 type ExamSchedulePart struct {
@@ -199,9 +193,13 @@ type ExamSchedulePart struct {
 	Weight     pgtype.Numeric `json:"weight"`
 }
 
-type ExamScheduleStudent struct {
-	ScheduleID uuid.UUID `json:"schedule_id"`
-	StudentID  uuid.UUID `json:"student_id"`
+type ExamSession struct {
+	ID        uuid.UUID `json:"id"`
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	Position  int32     `json:"position"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type ExamToken struct {
@@ -239,6 +237,12 @@ type ItemStatistic struct {
 	Discrimination pgtype.Numeric `json:"discrimination"`
 	Distractors    []byte         `json:"distractors"`
 	GeneratedAt    time.Time      `json:"generated_at"`
+}
+
+type Khusu struct {
+	ScheduleID uuid.UUID   `json:"schedule_id"`
+	GroupID    uuid.UUID   `json:"group_id"`
+	Name       interface{} `json:"name"`
 }
 
 type Major struct {
@@ -381,6 +385,7 @@ type Student struct {
 	PhotoPath    string      `json:"photo_path"`
 	CreatedAt    time.Time   `json:"created_at"`
 	UpdatedAt    time.Time   `json:"updated_at"`
+	SessionID    pgtype.UUID `json:"session_id"`
 }
 
 type Subject struct {

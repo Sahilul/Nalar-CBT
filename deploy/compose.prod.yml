@@ -229,15 +229,18 @@ services:
     restart: unless-stopped
 
   # object storage
+  # minio/minio tidak lagi tersedia di Docker Hub; pakai image Bitnami legacy.
   minio:
-    image: minio/minio:latest
+    image: bitnamilegacy/minio:latest
     profiles: ["single", "medium", "large"]
-    command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:-nalar}
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-nalar-secret}
+      MINIO_DEFAULT_BUCKETS: ${S3_BUCKET:-nalar}
+      MINIO_API_PORT_NUMBER: "9000"
+      MINIO_CONSOLE_PORT_NUMBER: "9001"
     volumes:
-      - miniodata:/data
+      - miniodata:/bitnami/minio/data
     restart: unless-stopped
 
   # observability (F6S.5)

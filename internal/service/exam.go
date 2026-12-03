@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -113,17 +114,33 @@ func attemptFromRow(r gen.ExamAttempt) Attempt {
 	return a
 }
 
-// EnsureAttempt membuat atau mengambil attempt peserta untuk jadwal.
-func (s *ExamService) EnsureAttempt(ctx context.Context, scheduleID, studentID uuid.UUID) (Attempt, error) {
+// EnsureAttempt membuat atau mengambil attempt peserta untuk jadwal. Attempt
+// baru menyimpan sesi dan ruang peserta saat itu.
+func (s *ExamService) EnsureAttempt(ctx context.Context, scheduleID, studentID uuid.UUID, at Placement) (Attempt, error) {
 	row, err := s.q.CreateAttempt(ctx, gen.CreateAttemptParams{
 		ScheduleID: scheduleID,
 		StudentID:  studentID,
+		RoomID:     pgUUID(at.RoomID),
+		SessionID:  pgUUID(at.SessionID),
 		Seed:       seedFor(scheduleID, studentID),
 	})
 	if err != nil {
 		return Attempt{}, err
 	}
 	return attemptFromRow(row), nil
+}
+
+// FindAttempt mengambil attempt peserta pada jadwal; nil bila belum ada.
+func (s *ExamService) FindAttempt(ctx context.Context, scheduleID, studentID uuid.UUID) (*Attempt, error) {
+	row, err := s.q.GetAttemptByScheduleStudent(ctx, gen.GetAttemptByScheduleStudentParams{ScheduleID: scheduleID, StudentID: studentID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	a := attemptFromRow(row)
+	return &a, nil
 }
 
 // GetAttempt mengambil attempt berdasarkan ID.
@@ -415,52 +432,44 @@ type TodaySchedule struct {
 	ID           uuid.UUID
 	Name         string
 	EventName    string
-	SessionName  string
 	RoomName     string
+	StartTime    string // JJ:MM
 	DurationMin  int32
 	MinSubmitMin int32
 	UseToken     bool
-	IsActive     bool
 	ShowResult   bool
 	PartCount    int64
-	StartsAt     *time.Time
-	EndsAt       *time.Time
-	// OpensAt/ClosesAt adalah jam sesi; nil bila jadwal tanpa sesi.
-	OpensAt  *time.Time
-	ClosesAt *time.Time
-	Attempt  *Attempt
+	// MySession adalah sesi peserta; OpenSession sesi yang sedang dibuka
+	// (kosong = Tertutup). Peserta bisa mulai bila keduanya sama.
+	MySessionName   string
+	OpenSessionName string
+	SessionOpen     bool
+	Attempt         *Attempt
 }
 
-// ListTodaySchedules mengambil jadwal peserta hari ini beserta attempt-nya.
+// ListTodaySchedules mengambil jadwal peserta dengan tanggal ujian hari ini,
+// ditambah ujian yang masih berjalan, beserta attempt-nya.
 func (s *ExamService) ListTodaySchedules(ctx context.Context, studentID uuid.UUID) ([]TodaySchedule, error) {
-	rows, err := s.q.ListStudentSchedulesToday(ctx, studentID)
+	rows, err := s.q.ListStudentSchedulesToday(ctx, gen.ListStudentSchedulesTodayParams{StudentID: studentID, Today: Today()})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]TodaySchedule, 0, len(rows))
 	for _, r := range rows {
 		ts := TodaySchedule{
-			ID:           r.ID,
-			Name:         r.Name,
-			EventName:    r.EventName,
-			SessionName:  r.SessionName,
-			RoomName:     r.RoomName,
-			DurationMin:  r.DurationMin,
-			MinSubmitMin: r.MinSubmitMin,
-			UseToken:     r.UseToken,
-			OpensAt:      timePtr(r.SessionStartsAt),
-			ClosesAt:     timePtr(r.SessionEndsAt),
-			IsActive:     r.IsActive,
-			ShowResult:   r.ShowResult,
-			PartCount:    r.PartCount,
-		}
-		if r.StartsOn.Valid {
-			t := r.StartsOn.Time
-			ts.StartsAt = &t
-		}
-		if r.EndsOn.Valid {
-			t := r.EndsOn.Time
-			ts.EndsAt = &t
+			ID:              r.ID,
+			Name:            r.Name,
+			EventName:       r.EventName,
+			RoomName:        r.RoomName,
+			StartTime:       clockText(r.StartTime),
+			DurationMin:     r.DurationMin,
+			MinSubmitMin:    r.MinSubmitMin,
+			UseToken:        r.UseToken,
+			ShowResult:      r.ShowResult,
+			PartCount:       r.PartCount,
+			MySessionName:   r.MySessionName,
+			OpenSessionName: r.OpenSessionName,
+			SessionOpen:     r.OpenSessionID.Valid && r.MySessionID.Valid && r.OpenSessionID.Bytes == r.MySessionID.Bytes,
 		}
 		if att, err := s.q.GetAttemptByScheduleStudent(ctx, gen.GetAttemptByScheduleStudentParams{
 			ScheduleID: r.ID,
@@ -547,8 +556,6 @@ type ScheduleConfig struct {
 	TransitionSec int32
 	AllowVoid     bool
 	UseToken      bool
-	OpensAt       *time.Time
-	ClosesAt      *time.Time
 }
 
 // GetScheduleConfig mengambil konfigurasi jadwal.
@@ -569,9 +576,41 @@ func (s *ExamService) GetScheduleConfig(ctx context.Context, scheduleID uuid.UUI
 		TransitionSec: row.TransitionSec,
 		AllowVoid:     row.AllowVoid,
 		UseToken:      row.UseToken,
-		OpensAt:       timePtr(row.SessionStartsAt),
-		ClosesAt:      timePtr(row.SessionEndsAt),
 	}, nil
+}
+
+// Placement adalah sesi dan ruang peserta untuk satu jadwal.
+type Placement struct {
+	SessionID       uuid.UUID
+	SessionName     string
+	OpenSessionID   uuid.UUID // uuid.Nil = jadwal Tertutup
+	OpenSessionName string
+	RoomID          uuid.UUID
+}
+
+// CanStart melaporkan apakah sesi peserta sedang dibuka di jadwal.
+func (p Placement) CanStart() bool {
+	return p.OpenSessionID != uuid.Nil && p.OpenSessionID == p.SessionID
+}
+
+// StudentPlacement mencari sesi peserta (penempatan, atau sesi utama) dan
+// ruangnya (anggota ruang di event jadwal, atau ruang jadwal).
+func (s *ExamService) StudentPlacement(ctx context.Context, scheduleID, studentID uuid.UUID) (Placement, error) {
+	r, err := s.q.GetStudentPlacement(ctx, gen.GetStudentPlacementParams{ScheduleID: scheduleID, StudentID: studentID})
+	if err != nil {
+		return Placement{}, err
+	}
+	p := Placement{SessionName: r.SessionName, OpenSessionName: r.OpenSessionName}
+	if r.SessionID.Valid {
+		p.SessionID = r.SessionID.Bytes
+	}
+	if r.OpenSessionID.Valid {
+		p.OpenSessionID = r.OpenSessionID.Bytes
+	}
+	if r.RoomID != "" {
+		p.RoomID, _ = uuid.Parse(r.RoomID)
+	}
+	return p, nil
 }
 
 // BuildPaket menyusun paket soal jadwal dari DB lalu menyimpannya ke Redis.

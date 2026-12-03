@@ -13,8 +13,8 @@ templ SubjectEditDialog(s *SubjectFormView, religions, majors, gurus []CheckOpti
 	@EditDialog("Ubah mapel", subjectFormAction(s), csrf, SubjectFields("ed", s, religions, majors, gurus))
 }
 
-templ StudentEditDialog(s *StudentFormView, majors, religions []SelectOption, csrf string) {
-	@EditDialog("Ubah peserta", studentFormAction(s), csrf, StudentFields("ed", s, majors, religions))
+templ StudentEditDialog(s *StudentFormView, majors, religions, sessions []SelectOption, csrf string) {
+	@EditDialog("Ubah peserta", studentFormAction(s), csrf, StudentFields("ed", s, majors, religions, sessions))
 }
 
 templ UserEditDialog(u *UserFormView, roles []RoleOption, csrf string) {
@@ -27,6 +27,10 @@ templ GroupEditDialog(g *GroupFormView, parents []SelectOption, csrf string) {
 
 templ EventEditDialog(e *EventFormView, csrf string) {
 	@EditDialog("Ubah event", eventFormAction(e), csrf, EventFields("ed", e))
+}
+
+templ SessionEditDialog(s *SessionFormView, csrf string) {
+	@EditDialog("Ubah sesi", paths.Admin + "/sesi/" + s.ID + "/edit", csrf, SessionFields("ed", s))
 }
 
 templ ProfileEditDialog(v ProfileView, csrf string) {

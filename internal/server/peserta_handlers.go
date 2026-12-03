@@ -161,7 +161,7 @@ func (a *App) handlePesertaLogin(c *fiber.Ctx) error {
 	}
 	token, err := a.examStore.NewToken()
 	if err != nil {
-		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal membuat sesi")
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal masuk. Coba lagi")
 	}
 	if err := a.examStore.SaveSession(ctx, token, exam.Session{
 		StudentID: p.ID.String(),
@@ -169,7 +169,7 @@ func (a *App) handlePesertaLogin(c *fiber.Ctx) error {
 		Name:      p.Name,
 		IssuedAt:  time.Now(),
 	}, 8*time.Hour); err != nil {
-		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyimpan sesi")
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal masuk. Coba lagi")
 	}
 	a.setPesertaCookie(c, token)
 	return apiOK(c, fiber.Map{
@@ -201,11 +201,11 @@ func (a *App) handlePesertaLogout(c *fiber.Ctx) error {
 func (a *App) handlePesertaSchedules(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	studentID, err := uuid.Parse(sess.StudentID)
 	if err != nil {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Login tidak berlaku. Masuk lagi")
 	}
 	rows, err := a.exams.ListTodaySchedules(c.UserContext(), studentID)
 	if err != nil {
@@ -218,16 +218,16 @@ func (a *App) handlePesertaSchedules(c *fiber.Ctx) error {
 			"id":             r.ID.String(),
 			"name":           r.Name,
 			"event_name":     r.EventName,
-			"session_name":   r.SessionName,
+			"session_name":   r.MySessionName,
+			"open_session":   r.OpenSessionName,
+			"session_open":   r.SessionOpen,
 			"room_name":      r.RoomName,
+			"start_time":     r.StartTime,
 			"duration_min":   r.DurationMin,
 			"min_submit_min": r.MinSubmitMin,
 			"use_token":      r.UseToken,
-			"is_active":      r.IsActive,
 			"show_result":    r.ShowResult,
 			"part_count":     r.PartCount,
-			"opens_at":       r.OpensAt,
-			"closes_at":      r.ClosesAt,
 			"status":         "not_started",
 		}
 		if r.Attempt != nil {
@@ -244,11 +244,11 @@ func (a *App) handlePesertaSchedules(c *fiber.Ctx) error {
 func (a *App) handlePesertaResults(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	studentID, err := uuid.Parse(sess.StudentID)
 	if err != nil {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Login tidak berlaku. Masuk lagi")
 	}
 	rows, err := a.exams.ListStudentResults(c.UserContext(), studentID)
 	if err != nil {
@@ -281,7 +281,7 @@ func (a *App) handlePesertaResults(c *fiber.Ctx) error {
 func (a *App) handlePesertaValidateToken(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	var in struct {
 		ScheduleID string `json:"schedule_id"`
@@ -296,12 +296,17 @@ func (a *App) handlePesertaValidateToken(c *fiber.Ctx) error {
 	}
 	studentID, err := uuid.Parse(sess.StudentID)
 	if err != nil {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Login tidak berlaku. Masuk lagi")
 	}
 	if ok, err := a.requireEnrolled(c, scheduleID, studentID); !ok {
 		return err
 	}
-	att, err := a.exams.EnsureAttempt(c.UserContext(), scheduleID, studentID)
+	place, err := a.exams.StudentPlacement(c.UserContext(), scheduleID, studentID)
+	if err != nil {
+		a.log.Error("sesi peserta gagal dibaca", "err", err)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memeriksa token")
+	}
+	att, err := a.exams.EnsureAttempt(c.UserContext(), scheduleID, studentID, place)
 	if err != nil {
 		a.log.Error("buat attempt gagal", "err", err)
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memeriksa token")
@@ -359,7 +364,7 @@ func (a *App) requireEnrolled(c *fiber.Ctx, scheduleID, studentID uuid.UUID) (bo
 func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	var in struct {
 		ScheduleID string `json:"schedule_id"`
@@ -374,19 +379,41 @@ func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 	}
 	studentID, err := uuid.Parse(sess.StudentID)
 	if err != nil {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Login tidak berlaku. Masuk lagi")
 	}
 	cfg, err := a.exams.GetScheduleConfig(c.UserContext(), scheduleID)
 	if err != nil {
 		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
 	}
-	if !cfg.IsActive {
-		return apiErr(c, fiber.StatusForbidden, "INACTIVE", "Jadwal tidak aktif")
-	}
 	if ok, err := a.requireEnrolled(c, scheduleID, studentID); !ok {
 		return err
 	}
-	att, err := a.exams.EnsureAttempt(c.UserContext(), scheduleID, studentID)
+	place, err := a.exams.StudentPlacement(c.UserContext(), scheduleID, studentID)
+	if err != nil {
+		a.log.Error("sesi peserta gagal dibaca", "err", err)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memulai ujian")
+	}
+	// Peserta baru hanya bisa mulai saat sesinya dibuka; yang sudah
+	// mengerjakan tetap bisa melanjutkan walau sesinya ditutup
+	// (docs/spec/sesi-ulang.md keputusan 6).
+	cur, err := a.exams.FindAttempt(c.UserContext(), scheduleID, studentID)
+	if err != nil {
+		a.log.Error("attempt gagal dibaca", "err", err)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memulai ujian")
+	}
+	if cur == nil || cur.Status == attempt.StatusNotStarted {
+		if !place.CanStart() {
+			if place.OpenSessionID == uuid.Nil {
+				return apiErr(c, fiber.StatusConflict, "NOT_OPEN", "Ujian belum dibuka pengawas. Tunggu arahan pengawas.")
+			}
+			return apiErr(c, fiber.StatusConflict, "OTHER_SESSION",
+				"Ujian sedang dibuka untuk "+place.OpenSessionName+". Sesimu "+place.SessionName+".")
+		}
+		if a.schedulePaused(c, scheduleID.String()) {
+			return apiErr(c, fiber.StatusConflict, "PAUSED", "Ujian sedang dijeda pengawas. Tunggu sebentar.")
+		}
+	}
+	att, err := a.exams.EnsureAttempt(c.UserContext(), scheduleID, studentID, place)
 	if err != nil {
 		a.log.Error("buat attempt gagal", "err", err)
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memulai ujian")
@@ -403,19 +430,6 @@ func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 		return apiErr(c, fiber.StatusConflict, "ALREADY_SUBMITTED", "Kamu sudah menyelesaikan ujian ini")
 	}
 	if att.Status == attempt.StatusNotStarted {
-		// Peserta baru tidak boleh mulai saat jadwal dijeda; yang sudah
-		// berjalan tetap boleh masuk kembali dan melihat layar jeda.
-		if a.schedulePaused(c, scheduleID.String()) {
-			return apiErr(c, fiber.StatusConflict, "PAUSED", "Ujian sedang dijeda pengawas. Tunggu sebentar.")
-		}
-		now := time.Now()
-		if cfg.OpensAt != nil && now.Before(*cfg.OpensAt) {
-			return apiErr(c, fiber.StatusConflict, "NOT_YET",
-				"Belum waktunya. Ujian dibuka pukul "+cfg.OpensAt.In(time.Local).Format("15:04")+".")
-		}
-		if cfg.ClosesAt != nil && now.After(*cfg.ClosesAt) {
-			return apiErr(c, fiber.StatusConflict, "CLOSED", "Waktu sesi ujian sudah berakhir.")
-		}
 		att, err = a.exams.StartAttempt(c.UserContext(), att.ID,
 			time.Duration(cfg.DurationMin)*time.Minute,
 			time.Duration(cfg.MinSubmitMin)*time.Minute)
@@ -449,11 +463,11 @@ func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 func (a *App) handlePesertaPaket(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	scheduleID, err := uuid.Parse(sess.ScheduleID)
 	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Data login tidak lengkap. Masuk lagi")
 	}
 	paket, err := a.exams.GetPaket(c.UserContext(), scheduleID, paketTTL)
 	if err != nil {
@@ -503,7 +517,7 @@ func (a *App) handlePesertaAnswer(c *fiber.Ctx) error {
 func (a *App) savePesertaAnswer(c *fiber.Ctx, doubtfulOnly bool) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	if len(c.Body()) > maxAnswerBody {
 		return apiErr(c, fiber.StatusRequestEntityTooLarge, "TOO_LARGE", "Jawaban terlalu besar")
@@ -519,7 +533,7 @@ func (a *App) savePesertaAnswer(c *fiber.Ctx, doubtfulOnly bool) error {
 	}
 	attemptID, err := uuid.Parse(sess.AttemptID)
 	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Data login tidak lengkap. Masuk lagi")
 	}
 	questionID, err := uuid.Parse(in.QuestionID)
 	if err != nil {
@@ -540,7 +554,7 @@ func (a *App) savePesertaAnswer(c *fiber.Ctx, doubtfulOnly bool) error {
 	case errors.Is(err, service.ErrAnswerClosed), errors.Is(err, service.ErrAttemptNotFound):
 		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Ujian sudah ditutup; jawaban tidak dapat diubah")
 	case errors.Is(err, service.ErrQuestionNotInPart):
-		return apiErr(c, fiber.StatusConflict, "WRONG_PART", "Soal ini tidak ada di bagian yang sedang dikerjakan")
+		return apiErr(c, fiber.StatusConflict, "WRONG_PART", "Soal ini tidak ada di part yang sedang dikerjakan")
 	case errors.Is(err, question.ErrBadAnswer):
 		return apiErr(c, fiber.StatusBadRequest, "BAD_ANSWER", "Format jawaban tidak valid")
 	default:
@@ -557,11 +571,11 @@ func (a *App) savePesertaAnswer(c *fiber.Ctx, doubtfulOnly bool) error {
 func (a *App) handlePesertaAnswers(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	attemptID, err := uuid.Parse(sess.AttemptID)
 	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Data login tidak lengkap. Masuk lagi")
 	}
 	rows, err := a.exams.ListAnswers(c.UserContext(), attemptID)
 	if err != nil {
@@ -589,11 +603,11 @@ func (a *App) handlePesertaDoubtful(c *fiber.Ctx) error {
 func (a *App) handlePesertaNextPart(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	attemptID, err := uuid.Parse(sess.AttemptID)
 	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Data login tidak lengkap. Masuk lagi")
 	}
 	scheduleID, _ := uuid.Parse(sess.ScheduleID)
 	cfg, err := a.exams.GetScheduleConfig(c.UserContext(), scheduleID)
@@ -631,17 +645,17 @@ func (a *App) handlePesertaNextPart(c *fiber.Ctx) error {
 func (a *App) handlePesertaBlur(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	attemptID, err := uuid.Parse(sess.AttemptID)
 	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Data login tidak lengkap. Masuk lagi")
 	}
 	ctx := c.UserContext()
 	att, err := a.exams.ApplyBlur(ctx, attemptID,
 		a.settings.GetBool(ctx, "security.auto_block"), a.settings.GetInt(ctx, "security.max_blur"))
 	if err != nil {
-		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Tidak dapat mencatat blur")
+		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Catatan keluar halaman tidak bisa disimpan")
 	}
 	return apiOK(c, fiber.Map{"blur_count": att.BlurCount, "blocked": att.Blocked})
 }
@@ -650,15 +664,15 @@ func (a *App) handlePesertaBlur(c *fiber.Ctx) error {
 func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	attemptID, err := uuid.Parse(sess.AttemptID)
 	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Data login tidak lengkap. Masuk lagi")
 	}
 	scheduleID, err := uuid.Parse(sess.ScheduleID)
 	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Data login tidak lengkap. Masuk lagi")
 	}
 	cfg, err := a.exams.GetScheduleConfig(c.UserContext(), scheduleID)
 	if err != nil {
@@ -709,15 +723,15 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 func (a *App) handlePesertaStatus(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	attemptID, err := uuid.Parse(sess.AttemptID)
 	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Data login tidak lengkap. Masuk lagi")
 	}
 	att, err := a.exams.GetAttempt(c.UserContext(), attemptID)
 	if err != nil {
-		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Attempt tidak ditemukan")
+		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Data ujianmu tidak ditemukan")
 	}
 	remaining := int64(0)
 	if att.DeadlineAt != nil {

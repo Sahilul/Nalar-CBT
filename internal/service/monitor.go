@@ -20,6 +20,8 @@ type MonitorRow struct {
 	ExamNo      string     `json:"exam_no"`
 	StudentName string     `json:"student_name"`
 	RoomName    string     `json:"room_name"`
+	SessionID   *uuid.UUID `json:"session_id"`
+	SessionName string     `json:"session_name"`
 	Status      string     `json:"status"`
 	CurrentPart int32      `json:"current_part"`
 	BlurCount   int32      `json:"blur_count"`
@@ -77,6 +79,8 @@ func (s *MonitorService) Snapshot(ctx context.Context, scheduleID uuid.UUID) (Mo
 			ExamNo:      r.ExamNo,
 			StudentName: r.StudentName,
 			RoomName:    r.RoomName,
+			SessionID:   uuidPtr(r.SessionID),
+			SessionName: r.SessionName,
 			Status:      r.Status,
 			CurrentPart: r.CurrentPart,
 			BlurCount:   r.BlurCount,
@@ -116,6 +120,8 @@ func (s *MonitorService) Row(ctx context.Context, attemptID uuid.UUID) (MonitorR
 		ExamNo:      r.ExamNo,
 		StudentName: r.StudentName,
 		RoomName:    r.RoomName,
+		SessionID:   uuidPtr(r.SessionID),
+		SessionName: r.SessionName,
 		Status:      r.Status,
 		CurrentPart: r.CurrentPart,
 		BlurCount:   r.BlurCount,
@@ -143,7 +149,7 @@ type MonitorSchedule struct {
 // RunningSchedules mengembalikan jadwal yang sedang berlangsung: aktif dan
 // sedang buka, atau masih punya peserta yang mengerjakan.
 func (s *MonitorService) RunningSchedules(ctx context.Context) ([]MonitorSchedule, error) {
-	rows, err := s.q.ListRunningScheduleIDs(ctx)
+	rows, err := s.q.ListRunningScheduleIDs(ctx, Today())
 	if err != nil {
 		return nil, err
 	}

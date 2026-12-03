@@ -24,11 +24,7 @@ WHERE ($1::text IS NULL OR s.name ILIKE '%' || $1::text || '%' OR s.exam_no ILIK
   AND ($5::uuid IS NULL OR EXISTS (
         SELECT 1 FROM event_room_members rm JOIN event_rooms er ON er.id = rm.room_id
         WHERE rm.student_id = s.id AND er.event_id = $5::uuid))
-  AND ($6::uuid IS NULL OR EXISTS (
-        SELECT 1 FROM exam_schedules es
-        WHERE es.session_id = $6::uuid
-          AND (EXISTS (SELECT 1 FROM exam_schedule_students ss WHERE ss.schedule_id = es.id AND ss.student_id = s.id)
-               OR EXISTS (SELECT 1 FROM group_members g2 WHERE g2.group_id = es.target_group_id AND g2.student_id = s.id))))
+  AND ($6::uuid IS NULL OR s.session_id = $6::uuid)
 `
 
 type CountStudentsParams struct {
@@ -55,8 +51,8 @@ func (q *Queries) CountStudents(ctx context.Context, arg CountStudentsParams) (i
 }
 
 const createStudent = `-- name: CreateStudent :one
-INSERT INTO students (exam_no, name, major_id, religion_id, password_hash, is_active)
-VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, exam_no, name, major_id, religion_id, password_hash, is_active, photo_path, created_at, updated_at
+INSERT INTO students (exam_no, name, major_id, religion_id, password_hash, is_active, session_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id
 `
 
 type CreateStudentParams struct {
@@ -66,9 +62,10 @@ type CreateStudentParams struct {
 	ReligionID   pgtype.Int2 `json:"religion_id"`
 	PasswordHash string      `json:"password_hash"`
 	IsActive     bool        `json:"is_active"`
+	SessionID    pgtype.UUID `json:"session_id"`
 }
 
-func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (Student, error) {
+func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createStudent,
 		arg.ExamNo,
 		arg.Name,
@@ -76,21 +73,11 @@ func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (S
 		arg.ReligionID,
 		arg.PasswordHash,
 		arg.IsActive,
+		arg.SessionID,
 	)
-	var i Student
-	err := row.Scan(
-		&i.ID,
-		&i.ExamNo,
-		&i.Name,
-		&i.MajorID,
-		&i.ReligionID,
-		&i.PasswordHash,
-		&i.IsActive,
-		&i.PhotoPath,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const deleteStudents = `-- name: DeleteStudents :exec
@@ -105,10 +92,11 @@ func (q *Queries) DeleteStudents(ctx context.Context, dollar_1 []uuid.UUID) erro
 const getStudent = `-- name: GetStudent :one
 SELECT s.id, s.exam_no, s.name, s.major_id, m.name AS major_name,
        s.religion_id, r.name AS religion_name, s.is_active, s.photo_path,
-       s.created_at, s.updated_at
+       s.created_at, s.updated_at, s.session_id, ses.name AS session_name
 FROM students s
 LEFT JOIN majors m ON m.id = s.major_id
 LEFT JOIN religions r ON r.id = s.religion_id
+LEFT JOIN exam_sessions ses ON ses.id = s.session_id
 WHERE s.id = $1
 `
 
@@ -124,6 +112,8 @@ type GetStudentRow struct {
 	PhotoPath    string      `json:"photo_path"`
 	CreatedAt    time.Time   `json:"created_at"`
 	UpdatedAt    time.Time   `json:"updated_at"`
+	SessionID    pgtype.UUID `json:"session_id"`
+	SessionName  pgtype.Text `json:"session_name"`
 }
 
 func (q *Queries) GetStudent(ctx context.Context, id uuid.UUID) (GetStudentRow, error) {
@@ -141,6 +131,8 @@ func (q *Queries) GetStudent(ctx context.Context, id uuid.UUID) (GetStudentRow, 
 		&i.PhotoPath,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SessionID,
+		&i.SessionName,
 	)
 	return i, err
 }
@@ -185,11 +177,7 @@ WHERE ($1::text IS NULL OR s.name ILIKE '%' || $1::text || '%' OR s.exam_no ILIK
   AND ($5::uuid IS NULL OR EXISTS (
         SELECT 1 FROM event_room_members rm JOIN event_rooms er ON er.id = rm.room_id
         WHERE rm.student_id = s.id AND er.event_id = $5::uuid))
-  AND ($6::uuid IS NULL OR EXISTS (
-        SELECT 1 FROM exam_schedules es
-        WHERE es.session_id = $6::uuid
-          AND (EXISTS (SELECT 1 FROM exam_schedule_students ss WHERE ss.schedule_id = es.id AND ss.student_id = s.id)
-               OR EXISTS (SELECT 1 FROM group_members g2 WHERE g2.group_id = es.target_group_id AND g2.student_id = s.id))))
+  AND ($6::uuid IS NULL OR s.session_id = $6::uuid)
 `
 
 type ListStudentIDsFilteredParams struct {
@@ -231,10 +219,11 @@ func (q *Queries) ListStudentIDsFiltered(ctx context.Context, arg ListStudentIDs
 const listStudents = `-- name: ListStudents :many
 SELECT s.id, s.exam_no, s.name, s.major_id, m.name AS major_name,
        s.religion_id, r.name AS religion_name, s.is_active, s.photo_path,
-       s.created_at, s.updated_at
+       s.created_at, s.updated_at, s.session_id, ses.name AS session_name
 FROM students s
 LEFT JOIN majors m ON m.id = s.major_id
 LEFT JOIN religions r ON r.id = s.religion_id
+LEFT JOIN exam_sessions ses ON ses.id = s.session_id
 WHERE ($3::text IS NULL OR s.name ILIKE '%' || $3::text || '%' OR s.exam_no ILIKE '%' || $3::text || '%')
   AND ($4::uuid IS NULL OR s.major_id = $4::uuid)
   AND ($5::uuid IS NULL OR EXISTS (
@@ -244,11 +233,7 @@ WHERE ($3::text IS NULL OR s.name ILIKE '%' || $3::text || '%' OR s.exam_no ILIK
   AND ($7::uuid IS NULL OR EXISTS (
         SELECT 1 FROM event_room_members rm JOIN event_rooms er ON er.id = rm.room_id
         WHERE rm.student_id = s.id AND er.event_id = $7::uuid))
-  AND ($8::uuid IS NULL OR EXISTS (
-        SELECT 1 FROM exam_schedules es
-        WHERE es.session_id = $8::uuid
-          AND (EXISTS (SELECT 1 FROM exam_schedule_students ss WHERE ss.schedule_id = es.id AND ss.student_id = s.id)
-               OR EXISTS (SELECT 1 FROM group_members g2 WHERE g2.group_id = es.target_group_id AND g2.student_id = s.id))))
+  AND ($8::uuid IS NULL OR s.session_id = $8::uuid)
 ORDER BY s.name
 LIMIT $1 OFFSET $2
 `
@@ -276,6 +261,8 @@ type ListStudentsRow struct {
 	PhotoPath    string      `json:"photo_path"`
 	CreatedAt    time.Time   `json:"created_at"`
 	UpdatedAt    time.Time   `json:"updated_at"`
+	SessionID    pgtype.UUID `json:"session_id"`
+	SessionName  pgtype.Text `json:"session_name"`
 }
 
 func (q *Queries) ListStudents(ctx context.Context, arg ListStudentsParams) ([]ListStudentsRow, error) {
@@ -308,6 +295,8 @@ func (q *Queries) ListStudents(ctx context.Context, arg ListStudentsParams) ([]L
 			&i.PhotoPath,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SessionID,
+			&i.SessionName,
 		); err != nil {
 			return nil, err
 		}
@@ -335,7 +324,7 @@ func (q *Queries) SetStudentsActive(ctx context.Context, arg SetStudentsActivePa
 
 const updateStudent = `-- name: UpdateStudent :exec
 UPDATE students
-SET exam_no = $2, name = $3, major_id = $4, religion_id = $5, is_active = $6, updated_at = now()
+SET exam_no = $2, name = $3, major_id = $4, religion_id = $5, is_active = $6, session_id = $7, updated_at = now()
 WHERE id = $1
 `
 
@@ -346,6 +335,7 @@ type UpdateStudentParams struct {
 	MajorID    pgtype.UUID `json:"major_id"`
 	ReligionID pgtype.Int2 `json:"religion_id"`
 	IsActive   bool        `json:"is_active"`
+	SessionID  pgtype.UUID `json:"session_id"`
 }
 
 func (q *Queries) UpdateStudent(ctx context.Context, arg UpdateStudentParams) error {
@@ -356,6 +346,7 @@ func (q *Queries) UpdateStudent(ctx context.Context, arg UpdateStudentParams) er
 		arg.MajorID,
 		arg.ReligionID,
 		arg.IsActive,
+		arg.SessionID,
 	)
 	return err
 }

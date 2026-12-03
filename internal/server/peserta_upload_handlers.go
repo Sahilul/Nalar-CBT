@@ -20,7 +20,7 @@ const maxAnswerImageBytes = 5 << 20
 func (a *App) handlePesertaUpload(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
-		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan login")
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
 	}
 	ctx := c.UserContext()
 	if !a.settings.GetBool(ctx, "security.answer_upload") {
@@ -28,11 +28,11 @@ func (a *App) handlePesertaUpload(c *fiber.Ctx) error {
 	}
 	attemptID, err := uuid.Parse(sess.AttemptID)
 	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Sesi tidak valid")
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Data login tidak lengkap. Masuk lagi")
 	}
 	att, err := a.exams.GetAttempt(ctx, attemptID)
 	if err != nil {
-		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Attempt tidak ditemukan")
+		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Data ujianmu tidak ditemukan")
 	}
 	if att.Status != attempt.StatusInProgress {
 		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Ujian tidak sedang berlangsung")

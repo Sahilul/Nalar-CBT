@@ -18,6 +18,7 @@ var studentImportColumns = []excel.Column{
 	{Key: "nama", Header: "Nama", Required: true, Example: "Budi Santoso"},
 	{Key: "major", Header: "Kode Jurusan", Example: "IPA"},
 	{Key: "agama", Header: "Kode Agama", Example: "islam"},
+	{Key: "sesi", Header: "Kode Sesi", Required: true, Example: "1"},
 	{Key: "password", Header: "Password", Example: "Rahasia#123"},
 }
 
@@ -85,9 +86,9 @@ func (a *App) handleStudentExport(c *fiber.Ctx) error {
 		if s.IsActive {
 			status = "Aktif"
 		}
-		rows = append(rows, []string{s.ExamNo, s.Name, s.MajorName, s.ReligionName, status})
+		rows = append(rows, []string{s.ExamNo, s.Name, s.MajorName, s.ReligionName, s.SessionName, status})
 	}
-	data, err := excel.Export("Peserta", []string{"No Ujian", "Nama", "Jurusan", "Agama", "Status"}, rows)
+	data, err := excel.Export("Peserta", []string{"No Ujian", "Nama", "Jurusan", "Agama", "Sesi", "Status"}, rows)
 	if err != nil {
 		return err
 	}

@@ -242,6 +242,7 @@ func (a *App) buildFiber() *fiber.App {
 	a.registerProfileRoutes(admin)
 	a.registerAuditRoutes(admin)
 	a.registerMasterRoutes(admin)
+	a.registerSessionRoutes(admin)
 	a.registerStudentRoutes(admin)
 	a.registerPhotoRoutes(admin)
 	a.registerGroupRoutes(admin)

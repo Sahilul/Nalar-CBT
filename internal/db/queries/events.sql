@@ -2,7 +2,6 @@
 SELECT e.id, e.code, e.name, e.description, e.starts_on, e.ends_on, e.is_active,
        e.created_at, e.updated_at,
        (SELECT count(*) FROM event_rooms r WHERE r.event_id = e.id) AS room_count,
-       (SELECT count(*) FROM event_sessions s WHERE s.event_id = e.id) AS session_count,
        (SELECT count(*) FROM exam_schedules sc WHERE sc.event_id = e.id) AS schedule_count
 FROM events e
 WHERE ($1::text = '' OR e.code ILIKE '%' || $1 || '%' OR e.name ILIKE '%' || $1 || '%')
@@ -12,7 +11,6 @@ ORDER BY e.starts_on DESC NULLS LAST, e.code;
 SELECT e.id, e.code, e.name, e.description, e.starts_on, e.ends_on, e.is_active,
        e.created_at, e.updated_at,
        (SELECT count(*) FROM event_rooms r WHERE r.event_id = e.id) AS room_count,
-       (SELECT count(*) FROM event_sessions s WHERE s.event_id = e.id) AS session_count,
        (SELECT count(*) FROM exam_schedules sc WHERE sc.event_id = e.id) AS schedule_count
 FROM events e
 WHERE e.id = $1;
@@ -75,90 +73,71 @@ ON CONFLICT (room_id, student_id) DO NOTHING;
 DELETE FROM event_room_members
 WHERE room_id = $1 AND student_id = ANY($2::uuid[]);
 
--- name: ListEventSessions :many
-SELECT id, event_id, name, starts_at, ends_at, is_default, created_at, updated_at
-FROM event_sessions
-WHERE event_id = $1
-ORDER BY starts_at;
-
--- name: GetEventSession :one
-SELECT id, event_id, name, starts_at, ends_at, is_default, created_at, updated_at
-FROM event_sessions
+-- name: OpenScheduleSession :execrows
+-- open_session_id NULL berarti jadwal ditutup.
+UPDATE exam_schedules SET open_session_id = $2, updated_at = now()
 WHERE id = $1;
-
--- name: CreateEventSession :one
-INSERT INTO event_sessions (event_id, name, starts_at, ends_at, is_default)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING *;
-
--- name: UpdateEventSession :exec
-UPDATE event_sessions
-SET name = $2, starts_at = $3, ends_at = $4, is_default = $5, updated_at = now()
-WHERE id = $1;
-
--- name: DeleteEventSessions :exec
-DELETE FROM event_sessions WHERE id = ANY($1::uuid[]);
-
--- name: ClearDefaultSession :exec
-UPDATE event_sessions SET is_default = false WHERE event_id = $1;
 
 -- name: ListExamSchedules :many
-SELECT sc.id, sc.event_id, sc.session_id, sc.room_id, sc.name, sc.duration_min,
+-- is_active berarti jadwal sedang membuka satu sesi.
+SELECT sc.id, sc.event_id, sc.open_session_id, sc.exam_date, sc.room_id, sc.name, sc.duration_min,
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
-       sc.target_group_id, sc.is_active,
+       sc.start_time, (sc.open_session_id IS NOT NULL)::boolean AS is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
        sc.created_at, sc.updated_at,
        e.name AS event_name,
        COALESCE(s.name, '') AS session_name,
        COALESCE(r.name, '') AS room_name,
-       COALESCE(g.name, '') AS group_name,
-       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part_count
+       COALESCE((SELECT string_agg(g.name, ', ' ORDER BY g.name) FROM exam_schedule_groups sg
+                 JOIN groups g ON g.id = sg.group_id WHERE sg.schedule_id = sc.id), '')::text AS group_name,
+       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part_count,
+       COALESCE((SELECT b.code FROM exam_schedule_parts p JOIN question_banks b ON b.id = p.bank_id
+                 WHERE p.schedule_id = sc.id ORDER BY p.position LIMIT 1), '')::text AS bank_code
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id
-LEFT JOIN event_sessions s ON s.id = sc.session_id
+LEFT JOIN exam_sessions s ON s.id = sc.open_session_id
 LEFT JOIN event_rooms r ON r.id = sc.room_id
-LEFT JOIN groups g ON g.id = sc.target_group_id
 WHERE ($1::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR sc.event_id = $1)
-ORDER BY e.name, sc.name;
+ORDER BY sc.exam_date NULLS LAST, sc.start_time, e.name, sc.name;
 
 -- name: GetExamSchedule :one
-SELECT sc.id, sc.event_id, sc.session_id, sc.room_id, sc.name, sc.duration_min,
+SELECT sc.id, sc.event_id, sc.open_session_id, sc.exam_date, sc.room_id, sc.name, sc.duration_min,
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
-       sc.target_group_id, sc.is_active,
+       sc.start_time, (sc.open_session_id IS NOT NULL)::boolean AS is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
        sc.created_at, sc.updated_at,
-       e.name AS event_name,
+       e.name AS event_name, e.starts_on AS event_starts_on, e.ends_on AS event_ends_on,
        COALESCE(s.name, '') AS session_name,
-       s.starts_at AS session_starts_at, s.ends_at AS session_ends_at,
        COALESCE(r.name, '') AS room_name,
-       COALESCE(g.name, '') AS group_name,
+       COALESCE((SELECT string_agg(g.name, ', ' ORDER BY g.name) FROM exam_schedule_groups sg
+                 JOIN groups g ON g.id = sg.group_id WHERE sg.schedule_id = sc.id), '')::text AS group_name,
        (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part_count
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id
-LEFT JOIN event_sessions s ON s.id = sc.session_id
+LEFT JOIN exam_sessions s ON s.id = sc.open_session_id
 LEFT JOIN event_rooms r ON r.id = sc.room_id
-LEFT JOIN groups g ON g.id = sc.target_group_id
 WHERE sc.id = $1;
 
 -- name: CreateExamSchedule :one
 INSERT INTO exam_schedules (
-    event_id, session_id, room_id, name, duration_min, min_submit_min,
-    shuffle_questions, shuffle_options, show_result, target_group_id, is_active,
+    event_id, exam_date, room_id, name, duration_min, min_submit_min,
+    shuffle_questions, shuffle_options, show_result, start_time,
     transition_sec, allow_void, use_token
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING *;
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+RETURNING id;
 
 -- name: UpdateExamSchedule :exec
 UPDATE exam_schedules
-SET session_id = $2, room_id = $3, name = $4, duration_min = $5, min_submit_min = $6,
+SET exam_date = $2, room_id = $3, name = $4, duration_min = $5, min_submit_min = $6,
     shuffle_questions = $7, shuffle_options = $8, show_result = $9,
-    target_group_id = $10, is_active = $11, transition_sec = $12, allow_void = $13,
-    use_token = $14, updated_at = now()
+    start_time = $10, transition_sec = $11, allow_void = $12,
+    use_token = $13, updated_at = now()
 WHERE id = $1;
 
 -- name: TransferExamSchedules :execrows
+-- Ruang milik event asal, jadi dikosongkan. Sesi berlaku untuk semua event.
 UPDATE exam_schedules
-SET event_id = $2, session_id = $3, room_id = NULL, updated_at = now()
+SET event_id = $2, room_id = NULL, updated_at = now()
 WHERE id = ANY($1::uuid[]);
 
 -- name: ListSchedulesWithWork :many
@@ -188,27 +167,24 @@ INSERT INTO exam_schedule_parts (schedule_id, bank_id, position, weight)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (schedule_id, bank_id) DO UPDATE SET position = $3, weight = $4;
 
--- name: ListScheduleStudents :many
-SELECT ss.schedule_id, ss.student_id, s.exam_no, s.name AS student_name
-FROM exam_schedule_students ss
-JOIN students s ON s.id = ss.student_id
-WHERE ss.schedule_id = $1
-ORDER BY s.name;
+-- name: ListScheduleGroups :many
+SELECT sg.group_id, g.name
+FROM exam_schedule_groups sg
+JOIN groups g ON g.id = sg.group_id
+WHERE sg.schedule_id = $1
+ORDER BY g.name;
 
--- name: ReplaceScheduleStudents :exec
-DELETE FROM exam_schedule_students WHERE schedule_id = $1;
+-- name: ReplaceScheduleGroups :exec
+DELETE FROM exam_schedule_groups WHERE schedule_id = $1;
 
--- name: AddScheduleStudent :exec
-INSERT INTO exam_schedule_students (schedule_id, student_id)
-VALUES ($1, $2)
-ON CONFLICT (schedule_id, student_id) DO NOTHING;
-
--- name: AddScheduleStudents :exec
-INSERT INTO exam_schedule_students (schedule_id, student_id)
+-- name: AddScheduleGroups :exec
+INSERT INTO exam_schedule_groups (schedule_id, group_id)
 SELECT $1, unnest($2::uuid[])
-ON CONFLICT (schedule_id, student_id) DO NOTHING;
+ON CONFLICT (schedule_id, group_id) DO NOTHING;
 
 -- name: ListEventParticipants :many
+-- Anggota ruang event beserta sesi peserta. session_id kosong (uuid nol)
+-- berarti semua sesi.
 SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
        COALESCE(mj.name, '') AS major_name,
        COALESCE(r.name, '') AS room_name,
@@ -218,24 +194,29 @@ FROM event_room_members m
 JOIN event_rooms r ON r.id = m.room_id
 JOIN students s ON s.id = m.student_id
 LEFT JOIN majors mj ON mj.id = s.major_id
-LEFT JOIN event_sessions ss ON ss.event_id = r.event_id AND ss.is_default
-WHERE r.event_id = $1
-  AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR r.id = $2)
+LEFT JOIN exam_sessions ss ON ss.id = s.session_id
+WHERE r.event_id = sqlc.arg(event_id)::uuid
+  AND (sqlc.arg(room_id)::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR r.id = sqlc.arg(room_id)::uuid)
+  AND (sqlc.arg(session_id)::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR ss.id = sqlc.arg(session_id)::uuid)
 ORDER BY r.name, m.seat_no, s.name;
 
 
 -- name: ListRunningScheduleIDs :many
--- Jadwal yang sedang berlangsung: aktif, event mencakup hari ini, jam sesi
--- sedang berjalan (atau tanpa sesi), ditambah jadwal yang masih punya
+-- Jadwal yang sedang berlangsung: membuka satu sesi dan tanggal ujiannya
+-- hari ini (tanggal lokal dari aplikasi), ditambah jadwal yang masih punya
 -- peserta mengerjakan.
 SELECT sc.id, sc.name, e.name AS event_name, COALESCE(s.name, '')::text AS session_name
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id
-LEFT JOIN event_sessions s ON s.id = sc.session_id
-WHERE (sc.is_active
-       AND (e.starts_on IS NULL OR e.starts_on <= CURRENT_DATE)
-       AND (e.ends_on IS NULL OR e.ends_on >= CURRENT_DATE)
-       AND (sc.session_id IS NULL OR now() BETWEEN s.starts_at AND s.ends_at))
+LEFT JOIN exam_sessions s ON s.id = sc.open_session_id
+WHERE (sc.open_session_id IS NOT NULL AND (sc.exam_date IS NULL OR sc.exam_date = sqlc.arg(today)::date))
    OR EXISTS (SELECT 1 FROM exam_attempts a
               WHERE a.schedule_id = sc.id AND a.status IN ('in_progress', 'paused', 'transition', 'blocked'))
 ORDER BY sc.name, e.name;
+
+-- name: ListTodaySchedulesForOpen :many
+-- Jadwal dengan tanggal ujian hari ini, untuk aksi "Buka sesi untuk semua
+-- jadwal hari ini" di Monitor.
+SELECT sc.id, sc.name, sc.event_id FROM exam_schedules sc
+WHERE sc.exam_date = sqlc.arg(today)::date
+ORDER BY sc.name;

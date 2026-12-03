@@ -236,9 +236,9 @@
       '<div class="px-6 py-6">' +
       (err ? '<div class="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700" role="alert">' + esc(err) + "</div>" : "") +
       '<form data-form="login" class="space-y-5" autocomplete="off">' +
-      '<div><label for="exam_no" class="block text-sm font-semibold text-slate-700">Nomor peserta</label>' +
+      '<div><label for="exam_no" class="block text-sm font-semibold text-slate-700">Nomor ujian</label>' +
       '<div class="' + field + '">' + addon + icon("user", "size-5") + "</span>" +
-      '<input id="exam_no" name="exam_no" placeholder="Nomor peserta" autocomplete="username" required autofocus class="min-w-0 flex-1 px-4 text-[15px] focus:outline-none"></div></div>' +
+      '<input id="exam_no" name="exam_no" placeholder="Nomor ujian" autocomplete="username" required autofocus class="min-w-0 flex-1 px-4 text-[15px] focus:outline-none"></div></div>' +
       '<div><label for="password" class="block text-sm font-semibold text-slate-700">Password</label>' +
       '<div class="' + field + '">' + addon + icon("lock", "size-5") + "</span>" +
       '<input id="password" name="password" type="password" placeholder="••••••••" autocomplete="current-password" required class="min-w-0 flex-1 px-4 text-[15px] focus:outline-none">' +
@@ -365,39 +365,38 @@
       '<button type="button" data-act="retry" class="btn btn-secondary btn-sm mt-3">Muat ulang</button></div>';
   }
 
-  // scheduleState menurunkan satu keadaan tampilan dari status attempt + jam sesi.
-  function scheduleState(s, nowSrv) {
+  // scheduleState menurunkan satu keadaan tampilan dari status attempt dan
+  // sesi yang dibuka pengawas (docs/spec/sesi-ulang.md).
+  function scheduleState(s) {
     if (s.status === "in_progress" || s.status === "paused" || s.status === "transition") return "resume";
     if (s.status === "blocked") return "blocked";
     if (s.status !== "not_started") return "resume";
-    if (s.opens_at && Date.parse(s.opens_at) > nowSrv) return "soon";
-    if (s.closes_at && Date.parse(s.closes_at) <= nowSrv) return "closed";
-    if (!s.is_active) return "inactive";
-    return "ready";
+    if (s.session_open) return "ready";
+    return s.open_session ? "other" : "waiting";
   }
 
   var STATE_INFO = {
     ready: ["Bisa dimulai", "badge-ok"],
     resume: ["Sedang dikerjakan", "badge-info"],
-    soon: ["Belum dibuka", "badge-off"],
-    closed: ["Sesi berakhir", "badge-off"],
-    inactive: ["Menunggu panitia", "badge-off"],
+    waiting: ["Menunggu dibuka", "badge-off"],
+    other: ["Bukan sesimu", "badge-off"],
     blocked: ["Diblokir", "badge-err"],
   };
 
-  function scheduleCard(s, nowSrv) {
-    var state = scheduleState(s, nowSrv);
+  function scheduleCard(s) {
+    var state = scheduleState(s);
     var info = state === "resume" && STATUS_LABEL[s.status] ? STATUS_LABEL[s.status] : STATE_INFO[state];
-    var canStart = (state === "ready" || state === "resume") && s.is_active;
-    var hasTime = !!s.opens_at;
-    var meta = [s.session_name, s.room_name].filter(Boolean).join(" \u00b7 ");
-    var facts = [s.duration_min + " menit", s.part_count + " part"];
+    var canStart = state === "ready" || state === "resume";
+    var meta = s.room_name || "";
+    var facts = [s.duration_min + " menit"];
+    if (s.start_time) facts.unshift("Mulai " + s.start_time.replace(":", "."));
+    if (s.part_count > 1) facts.push(s.part_count + " part");
     if (s.min_submit_min > 0) facts.push("kumpul setelah " + s.min_submit_min + " menit");
     var tok = "tok-" + esc(s.id);
     var h = '<article class="ex-sch card' + (canStart ? " is-open" : "") + '" data-sch="' + esc(s.id) + '" aria-labelledby="sch-' + esc(s.id) + '">' +
-      '<div class="ex-sch-time">' + (hasTime
-        ? '<p class="ex-sch-start">' + esc(hhmm(s.opens_at)) + "</p>" + (s.closes_at ? '<p class="text-xs text-slate-600">s.d. ' + esc(hhmm(s.closes_at)) + "</p>" : "")
-        : '<p class="text-xs font-semibold text-slate-600">Tanpa jam sesi</p>') + "</div>" +
+      '<div class="ex-sch-time">' + (s.session_name
+        ? '<p class="text-xs font-semibold text-slate-600">Sesimu</p><p class="ex-sch-start">' + esc(s.session_name) + "</p>"
+        : '<p class="text-xs font-semibold text-slate-600">Tanpa sesi</p>') + "</div>" +
       '<div class="min-w-0 flex-1 p-4 sm:p-5">' +
       '<div class="flex flex-wrap items-start justify-between gap-2"><div class="min-w-0">' +
       '<p class="text-sm font-semibold text-slate-600">' + esc(s.event_name) + "</p>" +
@@ -417,9 +416,8 @@
         '<p data-role="err" class="w-full text-sm font-semibold text-red-700" aria-live="polite"></p></form>';
     } else {
       var note = {
-        soon: "Ujian dibuka pukul <strong>" + esc(hhmm(s.opens_at)) + "</strong>. Halaman ini diperbarui otomatis.",
-        closed: "Waktu sesi berakhir pukul " + esc(hhmm(s.closes_at)) + ". Hubungi pengawas bila belum mengerjakan.",
-        inactive: "Jadwal belum dibuka panitia. Tunggu arahan pengawas.",
+        waiting: "Ujian belum dibuka pengawas. Halaman ini diperbarui otomatis.",
+        other: "Sedang dibuka untuk <strong>" + esc(s.open_session) + "</strong>. Tunggu " + esc(s.session_name || "sesimu") + " dibuka. Halaman ini diperbarui otomatis.",
         blocked: "Ujian ini diblokir. Hubungi pengawas ruang.",
       }[state];
       if (note) h += '<p class="mt-4 border-t border-slate-200 pt-3 text-sm text-slate-600">' + note + "</p>";
@@ -460,8 +458,6 @@
       if (!r.ok) { main.innerHTML = errorBox(r.error || "Gagal memuat jadwal"); return; }
       // Jadwal yang sudah selesai tidak ditampilkan di sini; lihat tab "Hasil ujian".
       var list = (r.schedules || []).filter(function (s) { return s.status !== "submitted" && s.status !== "graded"; });
-      var skew = r.server_time ? Date.parse(r.server_time) - Date.now() : 0;
-      var nowSrv = Date.now() + skew;
       var today = root.querySelector("[data-role=today]");
       if (today && r.server_time) today.textContent = fmtLongDate(new Date(r.server_time));
       var html = "";
@@ -471,16 +467,16 @@
           '<p class="mt-1 text-sm text-slate-600">Ujian yang sudah dikumpulkan ada di tab Hasil ujian.</p>' +
           '<button type="button" data-tab="hasil" class="btn btn-secondary btn-sm mt-4">Buka hasil ujian</button></div>';
       } else {
-        html += '<p class="mb-3 text-sm text-slate-600">Pilih ujian sesuai jam sesi, lalu masukkan token yang diumumkan pengawas.</p><div class="grid gap-3">';
-        list.forEach(function (s) { html += scheduleCard(s, nowSrv); });
+        html += '<p class="mb-3 text-sm text-slate-600">Ujian bisa dimulai setelah pengawas membuka sesimu. Bila diminta token, ketik token yang diumumkan di ruang ujian.</p><div class="grid gap-3">';
+        list.forEach(function (s) { html += scheduleCard(s); });
         html += "</div>";
       }
       main.innerHTML = html;
-      // Muat ulang otomatis saat jadwal "belum dibuka" mencapai jam mulai.
-      var next = list.map(function (s) { return s.status === "not_started" && s.opens_at ? Date.parse(s.opens_at) - nowSrv : 0; })
-        .filter(function (ms) { return ms > 0; }).sort(function (a, b) { return a - b; })[0];
-      if (next && next < 6 * 3600 * 1000) {
-        S.refresh = setTimeout(function () { if (S.tab === "jadwal" && document.getElementById("ex-tabbody")) showSchedules(null, "jadwal"); }, next + 1500);
+      // Sesi dibuka pengawas kapan saja; selama ada jadwal yang menunggu,
+      // daftar disegarkan tiap 30 detik.
+      var waiting = list.some(function (s) { var st = scheduleState(s); return st === "waiting" || st === "other"; });
+      if (waiting) {
+        S.refresh = setTimeout(function () { if (S.tab === "jadwal" && document.getElementById("ex-tabbody")) showSchedules(null, "jadwal"); }, 30000);
       }
       main.querySelectorAll("[data-form=start]").forEach(function (f) {
         f.addEventListener("submit", function (e) {
@@ -671,7 +667,7 @@
     if (!el) return;
     var n = Object.keys(readQueue()).length;
     el.className = off ? "flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800" : "hidden";
-    el.textContent = off ? "Offline" + (n ? " - " + n + " jawaban menunggu" : "") : "";
+    el.textContent = off ? "Offline" + (n ? " \u00b7 " + n + " jawaban belum terkirim" : "") : "";
   }
 
   window.addEventListener("online", function () { if (S.tick) flushQueue(); });
@@ -750,7 +746,7 @@
 
   function pollStatus() {
     api("GET", "/status").then(function (st) {
-      if (st._status === 401) { stopLoops(); showLogin("Sesi berakhir. Silakan login kembali."); return; }
+      if (st._status === 401) { stopLoops(); showLogin("Login kamu sudah berakhir. Masuk lagi untuk melanjutkan."); return; }
       if (st.ok) applyStatus(st, false);
     });
   }
@@ -809,7 +805,7 @@
     } else if (S.status === "paused") {
       body = lockView("Ujian dijeda", "Pengawas sedang menjeda ujian. Waktu tidak berjalan selama jeda. Tunggu hingga ujian dilanjutkan.");
     } else if (S.status === "blocked") {
-      body = lockView("Ujian diblokir", "Anda terdeteksi meninggalkan halaman ujian terlalu sering. Hubungi pengawas untuk membuka blokir.");
+      body = lockView("Ujian diblokir", "Kamu terlalu sering meninggalkan halaman ujian. Minta pengawas membuka blokir.");
     } else if (!part || !part.questions || !part.questions.length) {
       body = '<div class="card p-8 text-center text-sm text-slate-500">Tidak ada soal pada part ini.</div>' + finishBar();
     } else {
@@ -1115,7 +1111,7 @@
       if (!t) return;
       if (t.hasAttribute("data-go")) { closeNav(); go(+t.getAttribute("data-go")); return; }
       var act = t.getAttribute("data-act");
-      if (act === "logout") { confirmBox("Keluar dari aplikasi?", "Jawaban yang sudah tersimpan tidak hilang. Anda bisa login kembali untuk melanjutkan.", "Keluar", "btn-danger").then(function (ok) { if (ok) logout(); }); }
+      if (act === "logout") { confirmBox("Keluar dari aplikasi?", "Jawaban yang sudah tersimpan tidak hilang. Login lagi untuk melanjutkan.", "Keluar", "btn-danger").then(function (ok) { if (ok) logout(); }); }
       else if (act === "prev") go(S.idx - 1);
       else if (act === "next") go(S.idx + 1);
       else if (act === "finish" || act === "finish-nav") finish();
@@ -1179,7 +1175,7 @@
     function stat(n, label, cls) {
       return '<div class="ex-cf-stat ' + cls + '"><dt>' + label + '</dt><dd class="ex-cf-num">' + n + "</dd></div>";
     }
-    var body = "<p>" + (last ? "Setelah ujian diselesaikan, jawaban tidak dapat diubah lagi." : "Setelah part ini diselesaikan, Anda tidak dapat kembali ke soal part ini.") + "</p>" +
+    var body = "<p>" + (last ? "Setelah ujian diselesaikan, jawaban tidak bisa diubah lagi." : "Setelah part ini diselesaikan, kamu tidak bisa kembali ke soal part ini.") + "</p>" +
       '<dl class="ex-cf-stats">' +
       stat(qs.length - empty, "Terjawab", "is-done") +
       stat(empty, "Belum dijawab", empty ? "is-empty" : "") +
@@ -1228,7 +1224,7 @@
       (sch.name ? '<p class="mt-1 text-sm font-semibold text-slate-700">' + esc(sch.name) + (sch.event_name ? '<span class="font-normal text-slate-500"> &middot; ' + esc(sch.event_name) + "</span>" : "") + "</p>" : "") +
       "</div>" +
       (hasScore
-        ? '<div class="ex-fin-score"><p class="text-sm font-semibold text-slate-600">Nilai Anda</p><p class="ex-score mt-1">' + esc(String(Math.round(r.score * 100) / 100).replace(".", ",")) + "</p></div>"
+        ? '<div class="ex-fin-score"><p class="text-sm font-semibold text-slate-600">Nilaimu</p><p class="ex-score mt-1">' + esc(String(Math.round(r.score * 100) / 100).replace(".", ",")) + "</p></div>"
         : "") +
       '<dl class="ex-fin-list">' +
       (when ? row("Diserahkan", esc(when)) : "") +
@@ -1467,7 +1463,7 @@
         '<label class="btn btn-secondary btn-sm mt-3 cursor-pointer">' + icon("image", "size-4") + '<span>Unggah gambar</span><input type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="sr-only" data-role="file"></label>' +
         '<p data-role="uperr" class="mt-2 text-xs font-semibold text-red-700"></p><p class="mt-1 text-xs text-slate-500">Maksimal 5 MB per gambar, hingga 5 gambar.</p></div>'
       : "";
-    area.innerHTML = '<label class="label">Jawaban Anda</label><textarea rows="8" class="field w-full" placeholder="Tulis jawaban di sini...">' + esc(a.text || "") + "</textarea>" + up;
+    area.innerHTML = '<label class="label">Jawabanmu</label><textarea rows="8" class="field w-full" placeholder="Tulis jawaban di sini...">' + esc(a.text || "") + "</textarea>" + up;
     var ta = area.querySelector("textarea");
     function cur() { var o = { text: ta.value }; if (imgs.length) o.images = imgs.slice(); return o; }
     function thumbs() {
@@ -1515,7 +1511,7 @@
 
   RENDER[6] = function (q, area) {
     var a = getAns(q);
-    area.innerHTML = '<label class="label">Jawaban Anda</label><input type="text" class="field w-full max-w-md" placeholder="Tulis jawaban singkat" value="' + esc(a.text || "") + '">';
+    area.innerHTML = '<label class="label">Jawabanmu</label><input type="text" class="field w-full max-w-md" placeholder="Tulis jawaban singkat" value="' + esc(a.text || "") + '">';
     area.querySelector("input").oninput = function (e) { setAns(q, { text: e.target.value }); };
   };
 
@@ -1710,7 +1706,7 @@
       if (!r.ok) return;
       S.blurCount = r.blur_count;
       if (r.blocked) { pollStatus(); return; }
-      alertInto("Peringatan: Anda meninggalkan halaman ujian (" + r.blur_count + " kali). Pengawas dapat melihat catatan ini.");
+      alertInto("Kamu sudah " + r.blur_count + " kali meninggalkan halaman ujian. Pengawas bisa melihat catatan ini.");
     });
   }
 

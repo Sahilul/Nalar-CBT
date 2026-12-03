@@ -51,7 +51,7 @@ templ checkGroup(label, name string, opts []CheckOption) {
 	</fieldset>
 }
 
-templ StudentFields(p string, s *StudentFormView, majors, religions []SelectOption) {
+templ StudentFields(p string, s *StudentFormView, majors, religions, sessions []SelectOption) {
 	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 		<div>
 			<label for={ p + "-stu-no" } class="label">No Ujian</label>
@@ -78,6 +78,17 @@ templ StudentFields(p string, s *StudentFormView, majors, religions []SelectOpti
 					<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
 				}
 			</select>
+		</div>
+		<div>
+			<label for={ p + "-stu-ses" } class="label">Sesi</label>
+			<select id={ p + "-stu-ses" } name="session_id" required class="field w-full">
+				for _, o := range sessions {
+					<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+				}
+			</select>
+			if len(sessions) == 0 {
+				<p class="mt-1.5 text-xs text-slate-500">Belum ada sesi. Tambahkan di Master > Sesi.</p>
+			}
 		</div>
 	</div>
 	if s == nil || s.ID == "" {
@@ -194,6 +205,28 @@ templ EventFields(p string, e *EventFormView) {
 		<input type="checkbox" name="is_active" value="1" checked?={ e.IsActive } class="chk"/>
 		Aktif
 	</label>
+}
+
+// SessionFields adalah isian form sesi (Master > Sesi): kode dan nama.
+templ SessionFields(p string, s *SessionFormView) {
+	<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+		<div>
+			<label for={ p + "-ses-code" } class="label">Kode</label>
+			<input id={ p + "-ses-code" } name="code" type="text" value={ sessionVal(s).Code } required placeholder="mis. 1" class="field w-full font-mono"/>
+		</div>
+		<div class="sm:col-span-2">
+			<label for={ p + "-ses-name" } class="label">Nama sesi</label>
+			<input id={ p + "-ses-name" } name="name" type="text" value={ sessionVal(s).Name } required placeholder="mis. Sesi 1" class="field w-full"/>
+		</div>
+	</div>
+	<p class="text-xs text-slate-500">Kode dipakai di kolom Kode Sesi pada Excel peserta.</p>
+}
+
+func sessionVal(s *SessionFormView) SessionFormView {
+	if s == nil {
+		return SessionFormView{}
+	}
+	return *s
 }
 
 // ProfileFields adalah isian form profil pengguna yang sedang masuk.

@@ -68,6 +68,10 @@ func (s *StudentImporter) Check(ctx context.Context, data []byte, cols []excel.C
 	if err != nil {
 		return nil, err
 	}
+	sessions, err := s.students.SessionLookup(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, row := range rep.Rows {
 		no := row.Get("exam_no")
@@ -81,6 +85,11 @@ func (s *StudentImporter) Check(ctx context.Context, data []byte, cols []excel.C
 			out.Issues = append(out.Issues, Issue{Row: row.Number, Kind: "terdaftar", ExamNo: no,
 				Message: "No Ujian " + no + " sudah terdaftar"})
 			out.Exists++
+			continue
+		}
+		if lookupCode(sessions, row.Get("sesi")) == "" {
+			out.Issues = append(out.Issues, Issue{Row: row.Number, Kind: "sesi", ExamNo: no, Message: sessionCodeMsg(row.Get("sesi"))})
+			out.Empty++
 			continue
 		}
 		if v := row.Get("major"); v != "" && lookupCode(majors, v) == "" {
@@ -111,6 +120,10 @@ func (s *StudentImporter) ImportRows(ctx context.Context, rows []excel.Row, fn P
 	if err != nil {
 		return 0, err
 	}
+	sessions, err := s.students.SessionLookup(ctx)
+	if err != nil {
+		return 0, err
+	}
 	created := 0
 	for i, row := range rows {
 		if err := ctx.Err(); err != nil {
@@ -123,6 +136,7 @@ func (s *StudentImporter) ImportRows(ctx context.Context, rows []excel.Row, fn P
 			ReligionID: lookupReligion(religions, row.Get("agama")),
 			Password:   row.Get("password"),
 			IsActive:   true,
+			SessionID:  lookupCode(sessions, row.Get("sesi")),
 		}
 		var fail *Issue
 		if _, _, err := s.students.Create(ctx, in); err != nil {

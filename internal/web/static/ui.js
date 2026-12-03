@@ -16,10 +16,8 @@
 
   function labelOf(sel) {
     if (sel.multiple) {
-      var picked = Array.prototype.filter.call(sel.options, function (o) { return o.selected; });
-      if (!picked.length) return "";
-      if (picked.length <= 2) return picked.map(function (o) { return o.text; }).join(", ");
-      return picked.length + " dipilih";
+      return Array.prototype.filter.call(sel.options, function (o) { return o.selected; })
+        .map(function (o) { return o.text; }).join(", ");
     }
     var o = sel.options[sel.selectedIndex];
     return o ? o.text : "";
@@ -69,9 +67,24 @@
 
     var dd = { wrap: wrap, btn: btn, sel: sel, active: -1 };
 
+    // Pilih banyak: semua pilihan tampil sebagai chip yang membungkus ke
+    // baris berikutnya, bukan "N dipilih".
     function syncLabel() {
       var t = labelOf(sel);
-      lbl.textContent = t || "Pilih...";
+      if (sel.multiple && t) {
+        lbl.textContent = "";
+        lbl.classList.add("dd-chips");
+        Array.prototype.forEach.call(sel.options, function (o) {
+          if (!o.selected) return;
+          var c = document.createElement("span");
+          c.className = "dd-chip";
+          c.textContent = o.text;
+          lbl.appendChild(c);
+        });
+      } else {
+        lbl.classList.remove("dd-chips");
+        lbl.textContent = t || "Pilih...";
+      }
       lbl.classList.toggle("dd-ph", !t || (sel.value === "" && !sel.multiple));
       btn.disabled = sel.disabled;
     }
@@ -783,6 +796,13 @@
   document.addEventListener("change", function (e) {
     var s = e.target;
     if (s.matches && s.matches("select[data-nav]") && s.value) location.href = s.value;
+    // Pilihan yang menentukan isi form lain (mis. event jadwal menentukan
+    // pilihan ruang): muat ulang halaman dengan parameter itu.
+    if (s.matches && s.matches("select[data-nav-param]")) {
+      var u = new URL(location.href);
+      u.searchParams.set(s.getAttribute("data-nav-param"), s.value);
+      location.href = u.toString();
+    }
   });
 
   // Menu tombol (<details data-menu>): tutup saat klik di luar, Escape,
@@ -796,6 +816,27 @@
     var d = e.target.closest && e.target.closest("details[data-menu]");
     if (d && e.target.closest(".menu-item")) { d.open = false; return; }
     closeMenus(d);
+  });
+  // Menu di dalam tabel (details[data-menu-float]): panel .menu-float diberi
+  // posisi fixed dari tombolnya supaya tidak terpotong overflow tabel.
+  function placeFloat(d) {
+    var p = d.querySelector(".menu-float");
+    var r = d.querySelector("summary").getBoundingClientRect();
+    if (!p) return;
+    var left = Math.min(Math.max(8, r.right - p.offsetWidth), window.innerWidth - p.offsetWidth - 8);
+    var top = r.bottom + 6;
+    if (top + p.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - p.offsetHeight - 6);
+    p.style.left = left + "px";
+    p.style.top = top + "px";
+  }
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (d.matches && d.matches("details[data-menu-float]") && d.open) placeFloat(d);
+  }, true);
+  ["scroll", "resize"].forEach(function (ev) {
+    window.addEventListener(ev, function () {
+      document.querySelectorAll("details[data-menu-float][open]").forEach(placeFloat);
+    }, true);
   });
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape") return;

@@ -14,6 +14,22 @@ templ CreateDialog(title, action, csrf string, fields templ.Component) {
 	</div>
 }
 
+// FormDialog adalah tombol sekunder yang membuka modal form (alur sama dengan
+// CreateDialog), untuk aksi selain Tambah, mis. Atur peserta sesi.
+templ FormDialog(label, icon, title, action, csrf string, fields templ.Component) {
+	<div data-create>
+		<button type="button" class="btn btn-secondary" data-create-open>
+			if icon != "" {
+				@templ.Raw(iconSVG(icon, "size-[18px]"))
+			}
+			{ label }
+		</button>
+		<div class="modal imp-wrap hidden" data-create-modal>
+			@modalCard("dlg-"+importID(TableUpload{URL: action}), title, action, csrf, fields)
+		</div>
+	</div>
+}
+
 // EditDialog adalah isi modal "Ubah". Tautan ber-data-edit-open mengambilnya
 // dari halaman edit dengan header X-Nalar-Modal, lalu ui.js memasangnya di
 // modal bersama; penyimpanan memakai alur yang sama dengan CreateDialog.

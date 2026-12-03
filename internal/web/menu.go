@@ -11,6 +11,7 @@ func MenuGroups(active string) []NavGroup {
 		{Label: "Master", Icon: "database", Color: "blue", Items: []NavItem{
 			{Label: "Peserta", Href: paths.Admin + "/peserta", Perm: "peserta.view", Icon: "users", Active: active == "peserta"},
 			{Label: "Group", Href: paths.Admin + "/group", Perm: "group.view", Icon: "layers", Active: active == "group"},
+			{Label: "Sesi", Href: paths.Admin + "/sesi", Perm: "sesi.view", Icon: "clock", Active: active == "sesi"},
 			{Label: "Jurusan", Href: paths.Admin + "/jurusan", Perm: "jurusan.view", Icon: "branch", Active: active == "jurusan"},
 			{Label: "Agama", Href: paths.Admin + "/agama", Perm: "agama.view", Icon: "moon", Active: active == "agama"},
 			{Label: "Matpel", Href: paths.Admin + "/matpel", Perm: "matpel.view", Icon: "book", Active: active == "matpel"},

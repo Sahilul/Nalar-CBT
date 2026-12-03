@@ -37,14 +37,13 @@ JOIN questions q ON q.id = aa.question_id
 ORDER BY aa.part_index, q.sequence, aa.question_id;
 
 -- name: ListScheduleRoster :many
--- Semua peserta jadwal (dipilih langsung, anggota group target, atau punya
--- attempt) beserta hasilnya bila ada, jurusan, dan ruang.
+-- Semua peserta jadwal (anggota group target atau punya attempt) beserta hasilnya bila ada, jurusan, dan ruang.
 WITH sch AS (
-    SELECT id, event_id, room_id, target_group_id FROM exam_schedules WHERE id = sqlc.arg(schedule_id)::uuid
+    SELECT id, event_id, room_id FROM exam_schedules WHERE id = sqlc.arg(schedule_id)::uuid
 ), members AS (
-    SELECT ss.student_id FROM exam_schedule_students ss WHERE ss.schedule_id = sqlc.arg(schedule_id)::uuid
-    UNION
-    SELECT gm.student_id FROM group_members gm JOIN sch ON gm.group_id = sch.target_group_id
+    SELECT gm.student_id FROM exam_schedule_groups sg
+    JOIN group_members gm ON gm.group_id = sg.group_id
+    WHERE sg.schedule_id = sqlc.arg(schedule_id)::uuid
     UNION
     SELECT ea.student_id FROM exam_attempts ea WHERE ea.schedule_id = sqlc.arg(schedule_id)::uuid
 )

@@ -19,6 +19,9 @@ type TableRow struct {
 	ID    string
 	Cells map[string]string
 	Badge map[string]string // key kolom -> kelas badge (opsional)
+	// Comps mengganti isi sel dengan komponen (mis. menu Sesi jadwal). Tabel
+	// berada di dalam form dt-bulk, jadi tombolnya memakai formaction.
+	Comps map[string]templ.Component
 }
 
 // TableAction adalah tombol aksi per baris.
@@ -226,7 +229,9 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 									}
 									for _, col := range cfg.Columns {
 										<td class={ alignClass(col.Align), templ.KV("font-mono font-bold text-slate-900", col.Mono), templ.KV("whitespace-nowrap", col.Nowrap) }>
-											if badge, ok := row.Badge[col.Key]; ok && badge != "" {
+											if comp, ok := row.Comps[col.Key]; ok && comp != nil {
+											@comp
+										} else if badge, ok := row.Badge[col.Key]; ok && badge != "" {
 												<span class={ "badge", badgeClass(badge) }>{ row.Cells[col.Key] }</span>
 											} else {
 												{ row.Cells[col.Key] }

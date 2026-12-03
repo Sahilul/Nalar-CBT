@@ -33,6 +33,8 @@ func (a *App) registerMonitorRoutes(admin fiber.Router) {
 	admin.Post("/monitor/bulk/reset", a.requirePerm("monitor.reset"), a.handleMonitorBulk("reset"))
 	admin.Post("/monitor/bulk/finish", a.requirePerm("monitor.finish"), a.handleMonitorBulk("finish"))
 	admin.Post("/monitor/force-finish", a.requirePerm("monitor.finish"), a.handleMonitorForceFinish)
+	admin.Post("/monitor/sesi", a.requirePerm("jadwal.update"), a.handleMonitorOpenSession)
+	admin.Post("/monitor/sesi-hari-ini", a.requirePerm("jadwal.update"), a.handleMonitorOpenToday)
 	admin.Post("/monitor/pause", a.requirePerm("jadwal.pause"), a.handleMonitorPause(true))
 	admin.Post("/monitor/resume", a.requirePerm("jadwal.pause"), a.handleMonitorPause(false))
 }
@@ -260,15 +262,37 @@ func (a *App) handleMonitorSnapshot(c *fiber.Ctx) error {
 		}
 		snap.Rows = kept
 	}
+	type sessOpt struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
 	type schedInfo struct {
 		service.MonitorSchedule
 		Paused   bool       `json:"paused"`
 		PausedAt *time.Time `json:"paused_at"`
+		// Sesi yang dibuka (kosong = Tertutup) dan sesi event untuk menu Buka sesi.
+		OpenSessionID string    `json:"open_session_id"`
+		OpenSession   string    `json:"open_session"`
+		Sessions      []sessOpt `json:"sessions"`
+	}
+	allSess := []sessOpt{}
+	if ss, serr := a.events.ListSessions(ctx); serr == nil {
+		for _, s := range ss {
+			allSess = append(allSess, sessOpt{ID: s.ID.String(), Name: s.Name})
+		}
 	}
 	scheds := make([]schedInfo, 0, len(scope))
 	for _, sc := range scope {
 		p, at := a.schedulePausedAt(c, sc.ID.String())
-		scheds = append(scheds, schedInfo{MonitorSchedule: sc, Paused: p, PausedAt: at})
+		info := schedInfo{MonitorSchedule: sc, Paused: p, PausedAt: at, Sessions: []sessOpt{}}
+		if full, gerr := a.events.GetSchedule(ctx, sc.ID); gerr == nil {
+			info.Name, info.EventName = full.Name, full.EventName
+			if full.OpenSessionID != nil {
+				info.OpenSessionID, info.OpenSession = full.OpenSessionID.String(), full.SessionName
+			}
+			info.Sessions = allSess
+		}
+		scheds = append(scheds, info)
 	}
 	out := fiber.Map{
 		"snapshot":   snap,

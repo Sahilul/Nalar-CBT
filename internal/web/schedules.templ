@@ -6,7 +6,10 @@ import "nalar/internal/paths"
 type ScheduleFormView struct {
 	ID               string
 	EventID          string
-	SessionID        string
+	EventName        string
+	ExamDate         string // YYYY-MM-DD
+	StartTime        string // JJ:MM
+	SessionName      string // sesi yang dibuka; kosong = Tertutup
 	RoomID           string
 	Name             string
 	DurationMin      int32
@@ -14,45 +17,70 @@ type ScheduleFormView struct {
 	ShuffleQuestions bool
 	ShuffleOptions   bool
 	ShowResult       bool
-	TargetGroupID    string
-	IsActive         bool
-	TransitionSec    int32
 	AllowVoid        bool
 	UseToken         bool
-	Parts            []SchedulePartView
-	StudentIDs       []string
+	BankID           string   // satu jadwal memakai satu bank soal
+	GroupIDs         []string // group target
+	// Rentang tanggal event terpilih, untuk min/max input tanggal ujian.
+	EventStartsOn, EventEndsOn string
 }
 
-// SchedulePartView adalah satu bank soal pada form jadwal.
-type SchedulePartView struct {
-	BankID   string
-	BankName string
-	Position int32
-	Weight   string
-}
-
-// ScheduleDetailView adalah data halaman detail jadwal.
-type ScheduleDetailView struct {
-	Schedule ScheduleFormView
-	Parts    []SchedulePartView
-	Students []RoomMemberView
-	Readiness ReadinessView
-	Token     string // token ujian global yang berlaku
-	TokenNext string // jam pergantian berikutnya; kosong pada mode manual
-}
-
-// ReadinessView adalah hasil cek kesiapan.
-type ReadinessView struct {
-	OK       bool
-	Problems []string
-}
-
-// ScheduleBulkView adalah data panel aksi massal jadwal (pindah & hapus semua).
+// ScheduleBulkView adalah data panel aksi massal jadwal (buka sesi, pindah,
+// hapus semua).
 type ScheduleBulkView struct {
-	Targets     []SelectOption // value "eventID|sessionID"
-	EventFilter string
-	EventLabel  string
-	Total       int
+	Targets      []SelectOption // event tujuan pindah
+	Sessions     []SelectOption // sesi master untuk "Buka sesi"
+	EventFilter  string
+	EventLabel   string
+	Total        int
+	Back         string // alamat daftar saat ini, kembali ke sini setelah aksi
+}
+
+// ScheduleSessionMenu adalah isi kolom Sesi di daftar jadwal: status sesi yang
+// dibuka dan menu Buka/Tutup. Tabel berada di dalam form dt-bulk, jadi tombol
+// memakai formaction.
+templ ScheduleSessionMenu(scheduleID, openID, openName string, sessions []SelectOption, canOpen bool) {
+	if !canOpen {
+		@sessionStateBadge(openName)
+	} else {
+		<details class="menu" data-menu data-menu-float>
+			<summary class="sess-state" aria-label={ "Sesi jadwal: " + sessionStateText(openName) }>
+				@sessionStateBadge(openName)
+				@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
+			</summary>
+			<div class="menu-panel menu-float">
+				for _, o := range sessions {
+					if o.Value != openID {
+						<button type="submit" form="dt-bulk" name="session_id" value={ o.Value } formaction={ templ.SafeURL(paths.Admin + "/jadwal/" + scheduleID + "/sesi") } class="menu-item">
+							@templ.Raw(iconSVG("play", ""))
+							Buka { o.Label }
+						</button>
+					}
+				}
+				if openID != "" {
+					<button type="submit" form="dt-bulk" name="session_id" value="" formaction={ templ.SafeURL(paths.Admin + "/jadwal/" + scheduleID + "/sesi") } class="menu-item">
+						@templ.Raw(iconSVG("lock", ""))
+						Tutup
+					</button>
+				}
+			</div>
+		</details>
+	}
+}
+
+templ sessionStateBadge(openName string) {
+	if openName == "" {
+		<span class="badge badge-off">Tertutup</span>
+	} else {
+		<span class="badge badge-ok">{ openName } dibuka</span>
+	}
+}
+
+func sessionStateText(openName string) string {
+	if openName == "" {
+		return "Tertutup"
+	}
+	return openName + " dibuka"
 }
 
 templ ScheduleListPage(sess SessionView, groups []NavGroup, can CanFunc, cfg TableConfig, bulk ScheduleBulkView) {
@@ -60,15 +88,29 @@ templ ScheduleListPage(sess SessionView, groups []NavGroup, can CanFunc, cfg Tab
 }
 
 templ scheduleListBody(cfg TableConfig, can CanFunc, bulk ScheduleBulkView) {
+	<input type="hidden" name="back" form="dt-bulk" value={ bulk.Back }/>
 	@DataTable(cfg, can)
 	if can("jadwal.update") || can("jadwal.delete") {
-		<div class="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+		<div class="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
 			if can("jadwal.update") {
 				<section class="card p-5">
-					<h2 class="text-lg font-extrabold text-slate-900">Pindahkan jadwal terpilih</h2>
-					<p class="mt-1 text-sm text-slate-600">Centang jadwal pada tabel, pilih event/sesi tujuan. Ruang jadwal dikosongkan karena ruang terikat pada event asal.</p>
+					<h2 class="text-lg font-extrabold text-slate-900">Buka sesi jadwal terpilih</h2>
+					<p class="mt-1 text-sm text-slate-600">Centang jadwal, pilih sesi, lalu klik Terapkan. Pilih Tutup untuk menutup jadwal. Peserta hanya bisa mulai bila sesinya sedang dibuka; jadwal yang belum siap dilewati.</p>
 					<div class="mt-3 flex flex-wrap items-center gap-2">
-						<select name="target" form="dt-bulk" class="field field-sm w-full sm:w-80" aria-label="Event dan sesi tujuan">
+						<select name="bulk_session_id" form="dt-bulk" class="field field-sm w-full sm:w-48" aria-label="Sesi yang dibuka">
+							for _, o := range bulk.Sessions {
+								<option value={ o.Value }>Buka { o.Label }</option>
+							}
+							<option value="">Tutup</option>
+						</select>
+						<button type="submit" form="dt-bulk" formaction={ templ.SafeURL(paths.Admin + "/jadwal/buka-sesi") } class="btn btn-primary btn-sm">Terapkan</button>
+					</div>
+				</section>
+				<section class="card p-5">
+					<h2 class="text-lg font-extrabold text-slate-900">Pindahkan jadwal terpilih</h2>
+					<p class="mt-1 text-sm text-slate-600">Centang jadwal, pilih event tujuan, lalu klik Pindahkan. Ruang jadwal dikosongkan karena ruang milik event asal.</p>
+					<div class="mt-3 flex flex-wrap items-center gap-2">
+						<select name="target" form="dt-bulk" class="field field-sm w-full sm:w-80" aria-label="Event tujuan">
 							for _, o := range bulk.Targets {
 								<option value={ o.Value }>{ o.Label }</option>
 							}
@@ -86,7 +128,7 @@ templ scheduleListBody(cfg TableConfig, can CanFunc, bulk ScheduleBulkView) {
 						} else {
 							Menghapus seluruh jadwal di semua event ({ fmtInt(bulk.Total) } jadwal).
 						}
-						Jadwal yang sudah punya peserta mengerjakan tidak dapat dihapus.
+						Bila ada satu saja jadwal yang sudah dikerjakan peserta, tidak ada jadwal yang dihapus.
 					</p>
 					<form method="post" action={ templ.SafeURL(paths.Admin + "/jadwal/hapus-semua") } class="mt-3" data-confirm="Hapus semua jadwal ini? Tindakan tidak dapat dibatalkan.">
 						@csrfField(cfg.CSRF)
@@ -99,8 +141,8 @@ templ scheduleListBody(cfg TableConfig, can CanFunc, bulk ScheduleBulkView) {
 	}
 }
 
-templ ScheduleFormPage(sess SessionView, groups []NavGroup, can CanFunc, s *ScheduleFormView, events []SelectOption, sessions []SelectOption, rooms []SelectOption, groupsOpt []SelectOption, banks []SelectOption, errMsg string, csrf string) {
-	@AdminLayout(scheduleFormTitle(s), sess, groups, can, scheduleFormBody(s, events, sessions, rooms, groupsOpt, banks, errMsg, csrf))
+templ ScheduleFormPage(sess SessionView, groups []NavGroup, can CanFunc, s *ScheduleFormView, events []SelectOption, rooms []SelectOption, groupsOpt []SelectOption, banks []SelectOption, errMsg string, csrf string) {
+	@AdminLayout(scheduleFormTitle(s), sess, groups, can, scheduleFormBody(s, events, rooms, groupsOpt, banks, errMsg, csrf))
 }
 
 func scheduleFormTitle(s *ScheduleFormView) string {
@@ -117,7 +159,7 @@ func scheduleFormAction(s *ScheduleFormView) string {
 	return paths.Admin + "/jadwal/" + s.ID + "/edit"
 }
 
-templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, sessions []SelectOption, rooms []SelectOption, groupsOpt []SelectOption, banks []SelectOption, errMsg string, csrf string) {
+templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, rooms []SelectOption, groupsOpt []SelectOption, banks []SelectOption, errMsg string, csrf string) {
 	<div class="mx-auto max-w-4xl">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<h1 class="page-title">{ scheduleFormTitle(s) }</h1>
@@ -132,26 +174,42 @@ templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, sessions []Se
 		<form method="post" action={ templ.SafeURL(scheduleFormAction(s)) } class="card p-6 space-y-4">
 			@csrfField(csrf)
 			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<label class="block">
-					<span class="label">Event</span>
-					<select name="event_id" required class="field w-full">
-						for _, o := range events {
-							<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
-						}
-					</select>
-				</label>
+				if s.ID == "" {
+					<label class="block">
+						<span class="label">Event</span>
+						<select name="event_id" required class="field w-full" data-nav-param="event_id">
+							for _, o := range events {
+								<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+							}
+						</select>
+					</label>
+				} else {
+					<div>
+						<span class="label">Event</span>
+						<p class="field w-full bg-slate-50 text-slate-600">{ s.EventName }</p>
+						<input type="hidden" name="event_id" value={ s.EventID }/>
+					</div>
+				}
 				<label class="block">
 					<span class="label">Nama jadwal</span>
 					<input name="name" value={ s.Name } required class="field w-full"/>
 				</label>
 				<label class="block">
-					<span class="label">Sesi</span>
-					<select name="session_id" class="field w-full">
-						<option value="">- tanpa sesi -</option>
-						for _, o := range sessions {
+					<span class="label">Bank soal</span>
+					<select name="bank_id" class="field w-full">
+						<option value="">- pilih bank soal -</option>
+						for _, o := range banks {
 							<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
 						}
 					</select>
+				</label>
+				<label class="block">
+					<span class="label">Tanggal ujian</span>
+					<input name="exam_date" type="date" value={ s.ExamDate } min={ s.EventStartsOn } max={ s.EventEndsOn } required class="field w-full"/>
+				</label>
+				<label class="block">
+					<span class="label">Jam mulai</span>
+					<input name="start_time" type="time" value={ s.StartTime } required class="field w-full"/>
 				</label>
 				<label class="block">
 					<span class="label">Ruang</span>
@@ -167,22 +225,18 @@ templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, sessions []Se
 					<input name="duration_min" type="number" min="1" value={ fmtInt(int(s.DurationMin)) } required class="field w-full"/>
 				</label>
 				<label class="block">
-					<span class="label">Minimal submit (menit)</span>
+					<span class="label">Bisa dikumpulkan setelah (menit)</span>
 					<input name="min_submit_min" type="number" min="0" value={ fmtInt(int(s.MinSubmitMin)) } class="field w-full"/>
 				</label>
-				<label class="block">
-					<span class="label">Jeda antar part (detik)</span>
-					<input name="transition_sec" type="number" min="0" value={ fmtInt(int(s.TransitionSec)) } class="field w-full"/>
-				</label>
-				<label class="block">
-					<span class="label">Target group</span>
-					<select name="target_group_id" class="field w-full">
-						<option value="">- tanpa group -</option>
+				<div class="sm:col-span-2">
+					<label for="sch-groups" class="label">Target group</label>
+					<select id="sch-groups" name="group_ids" multiple aria-describedby="sch-groups-hint" class="field w-full">
 						for _, o := range groupsOpt {
 							<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
 						}
 					</select>
-				</label>
+					<p id="sch-groups-hint" class="mt-1.5 text-xs text-slate-500">Boleh lebih dari satu. Peserta jadwal adalah gabungan anggota group yang dipilih. Peserta susulan dimasukkan ke salah satu group di menu Group.</p>
+				</div>
 			</div>
 			<div class="flex flex-wrap gap-x-5 gap-y-3 text-sm font-semibold text-slate-700">
 				<label class="flex items-center gap-2.5">
@@ -205,169 +259,12 @@ templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, sessions []Se
 					<input type="checkbox" name="allow_void" value="1" checked?={ s.AllowVoid } class="chk"/>
 					<span>Boleh ada soal kosong</span>
 				</label>
-				<label class="flex items-center gap-2.5">
-					<input type="checkbox" name="is_active" value="1" checked?={ s.IsActive } class="chk"/>
-					<span>Aktif</span>
-				</label>
 			</div>
-			<div>
-				<h2 class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Bank soal</h2>
-				<p class="mb-2 text-xs text-slate-500">Pilih bank soal yang dipakai pada jadwal ini.</p>
-				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					for _, b := range banks {
-						<label class="flex items-center gap-2.5 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-700 has-checked:border-brand-500 has-checked:bg-brand-50">
-							<input type="checkbox" name="bank_ids" value={ b.Value } checked?={ b.Selected } class="chk"/>
-							<span>{ b.Label }</span>
-						</label>
-					}
-				</div>
-			</div>
+			<p class="text-sm text-slate-600">Jadwal dibuka per sesi dari kolom Sesi di daftar jadwal atau dari Monitor pada hari ujian. Sesi peserta diatur di menu Peserta.</p>
 			<div class="flex justify-between">
 				<a href={ templ.SafeURL(paths.Admin + "/jadwal") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>
 			</div>
 		</form>
-	</div>
-}
-
-templ ScheduleDetailPage(sess SessionView, groups []NavGroup, can CanFunc, v ScheduleDetailView, errMsg string, csrf string) {
-	@AdminLayout("Detail jadwal", sess, groups, can, scheduleDetailBody(v, errMsg, csrf))
-}
-
-templ scheduleDetailBody(v ScheduleDetailView, errMsg string, csrf string) {
-	<div class="space-y-6">
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<div>
-				<h1 class="page-title">{ v.Schedule.Name }</h1>
-				<p class="text-sm text-slate-500">
-					Durasi { fmtInt(int(v.Schedule.DurationMin)) } menit
-					if v.Schedule.TransitionSec > 0 {
-						&middot; jeda part { fmtInt(int(v.Schedule.TransitionSec)) } detik
-					}
-					if v.Schedule.UseToken {
-						&middot; wajib token
-					} else {
-						&middot; tanpa token
-					}
-					if !v.Schedule.AllowVoid {
-						&middot; semua soal wajib dijawab
-					}
-				</p>
-			</div>
-			<div class="flex flex-wrap items-center gap-2">
-				<a href={ templ.SafeURL(paths.Admin + "/jadwal/" + v.Schedule.ID + "/edit") } class="btn btn-secondary">
-					@templ.Raw(iconSVG("pen", "size-[18px]"))
-					Ubah
-				</a>
-				<a href={ templ.SafeURL(paths.Admin + "/jadwal") } class="btn btn-secondary">
-				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
-				Kembali
-			</a>
-			</div>
-		</div>
-		if errMsg != "" {
-			<div class="alert alert-err">{ errMsg }</div>
-		}
-		<section class="card p-6">
-			<h2 class="mb-3 text-lg font-extrabold text-slate-900">Kesiapan</h2>
-			if v.Readiness.OK {
-				<div class="alert alert-ok">Jadwal siap dijalankan.</div>
-			} else {
-				<div class="alert alert-warn block!">
-					<p class="font-bold">Jadwal belum siap dijalankan:</p>
-					<ul class="mt-1 list-inside list-disc space-y-1">
-						for _, p := range v.Readiness.Problems {
-							<li>{ p }</li>
-						}
-					</ul>
-				</div>
-			}
-		</section>
-		<section class="card p-6">
-			<h2 class="mb-3 text-lg font-extrabold text-slate-900">Token</h2>
-			if !v.Schedule.UseToken {
-				<p class="text-sm text-slate-600">Jadwal ini tidak wajib token. Peserta bisa langsung mulai.</p>
-			} else {
-				<div class="flex flex-wrap items-center gap-3">
-					if v.Token != "" {
-						<span class="rounded-xl bg-slate-900 px-4 py-2 font-mono text-lg font-bold tracking-widest text-white">{ v.Token }</span>
-						<span class="text-sm text-slate-600">
-							Token ujian global, berlaku untuk semua jadwal yang wajib token.
-							if v.TokenNext != "" {
-								Berganti pukul { v.TokenNext }.
-							}
-						</span>
-					} else {
-						<span class="text-sm text-slate-600">Belum ada token aktif. Peserta jadwal ini belum bisa mulai sampai token dibuat.</span>
-					}
-					<a href={ templ.SafeURL(paths.Admin + "/token") } class="btn btn-secondary btn-sm">Buka halaman Token</a>
-				</div>
-			}
-		</section>
-		<section class="card p-6">
-			<h2 class="mb-3 text-lg font-extrabold text-slate-900">Bank soal</h2>
-			if len(v.Parts) == 0 {
-				<p class="text-sm text-slate-500">Belum ada bank soal. Pilih bank soal lewat tombol Ubah.</p>
-			} else {
-				<div class="-mx-6 overflow-x-auto">
-					<table class="min-w-full text-left">
-						<thead>
-							<tr>
-								<th>Urutan</th>
-								<th>Bank soal</th>
-								<th class="text-right">Bobot</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-slate-100">
-							for _, p := range v.Parts {
-								<tr>
-									<td class="font-mono">{ fmtInt(int(p.Position)) }</td>
-									<td class="font-bold text-slate-900">{ p.BankName }</td>
-									<td class="text-right font-mono">{ p.Weight }</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			}
-		</section>
-		<section class="card p-6" data-client-rows>
-			<h2 class="mb-3 text-lg font-extrabold text-slate-900">Peserta</h2>
-			<form method="post" action={ templ.SafeURL(paths.Admin + "/jadwal/" + v.Schedule.ID + "/peserta") } class="mb-2 flex flex-wrap items-end gap-2">
-				@csrfField(csrf)
-				<input name="exam_nos" placeholder="Nomor ujian, pisahkan koma" aria-label="Nomor ujian peserta" class="field field-sm min-w-48 flex-1"/>
-				<button type="submit" class="btn btn-secondary btn-sm">Tambah peserta</button>
-			</form>
-			<form method="post" action={ templ.SafeURL(paths.Admin + "/jadwal/" + v.Schedule.ID + "/peserta/unggah") } enctype="multipart/form-data" class="mb-4 flex flex-wrap items-end gap-2">
-				@csrfField(csrf)
-				<input type="file" name="file" accept=".txt,.csv" required aria-label="Berkas daftar peserta (.txt atau .csv)" class="field field-sm flex-1"/>
-				<button type="submit" class="btn btn-secondary btn-sm">Unggah daftar</button>
-			</form>
-			if len(v.Students) == 0 {
-				<p class="text-sm text-slate-500">Belum ada peserta khusus. Anggota target group jadwal ini tetap bisa ikut tanpa didaftarkan di sini.</p>
-			} else {
-				<div class="-mx-6 overflow-x-auto">
-					<table class="min-w-full text-left">
-						<thead>
-							<tr>
-								<th>No ujian</th>
-								<th>Nama</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-slate-100">
-							for _, st := range v.Students {
-								<tr data-row>
-									<td class="font-mono font-bold text-slate-900">{ st.ExamNo }</td>
-									<td>{ st.StudentName }</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-				<div class="-mx-6 -mb-6 mt-4 border-t border-slate-100 px-5 py-3.5">
-					@pagerBar()
-				</div>
-			}
-		</section>
 	</div>
 }

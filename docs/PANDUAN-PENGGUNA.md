@@ -22,15 +22,18 @@ tanda centang.
 1. **Atur identitas sekolah** di menu **Instansi**. Isi nama sekolah, kota,
    alamat, logo, dan teks kop. Nilai ini dipakai pada kop naskah cetak dan
    halaman login peserta.
-2. **Tambah data master** di menu **Agama**, **Jurusan**, dan **Matpel**. Mata
-   pelajaran wajib ada sebelum membuat bank soal.
+2. **Tambah data master** di menu **Agama**, **Jurusan**, **Sesi**, dan
+   **Matpel**. Mata pelajaran wajib ada sebelum membuat bank soal; sesi wajib
+   ada sebelum menambah peserta.
 3. **Impor peserta** di menu **Peserta**. Peserta bisa ditambah satu per satu
-   atau diimpor dari berkas Excel. Format kolom ada di
-   `docs/spec/import-format.md`.
+   atau diimpor dari berkas Excel. Unduh templatnya lewat **Import Excel >
+   Template**. Kolom: No Ujian (wajib), Nama (wajib), Kode Jurusan, Kode Agama,
+   **Kode Sesi** (wajib, sesuai kode di Master > Sesi), dan Password (kosong =
+   dibuat otomatis). Baris dengan kode sesi kosong atau tidak dikenal ditolak.
 4. **Buat bank soal** di menu **Banksoal**. Buat bank, isi soal, lalu susun
    blueprint bila soal akan diacak per paket.
 5. **Susun event dan jadwal** di menu **Event** lalu **Jadwal**. Tentukan ruang,
-   sesi, durasi, dan token.
+   tanggal ujian, durasi, dan token.
 6. **Pantau dan koreksi** di menu **Monitor peserta**, **Koreksi**, lalu
    **Hasil ujian**.
 
@@ -68,12 +71,25 @@ diimpor tanpa diedit.
 
 ## 4. Menyiapkan jadwal ujian
 
-1. Buat **Event** sebagai wadah satu periode ujian.
-2. Di dalam event, buat **Ruang** dan **Sesi**.
-3. Buat **Jadwal**: pilih bank soal, sesi, durasi, dan apakah memakai token.
-4. Tambahkan peserta ke jadwal. Peserta bisa dipilih per group atau per
-   jurusan.
-5. Token ujian berlaku untuk **semua jadwal** yang wajib token. Buka menu
+1. Siapkan sesi di **Master > Sesi** (kode dan nama, mis. kode `1` Sesi 1,
+   kode `2` Sesi 2). Sesi adalah sif peserta dan berlaku untuk semua event.
+   Sesi tiap peserta diisi di form Peserta atau kolom **Kode Sesi** saat impor
+   Excel.
+2. Buat **Event** sebagai wadah satu periode ujian, lalu buat **Ruang** di
+   detail event.
+3. Buat **Jadwal**: pilih event, satu bank soal, tanggal ujian, jam mulai,
+   durasi, dan apakah memakai token. Satu jadwal memakai satu bank soal dan
+   melayani semua sif; jadwal baru berstatus **Tertutup**.
+4. Peserta jadwal diambil dari **Target group**, boleh lebih dari satu group.
+   Peserta susulan dimasukkan ke salah satu group itu di menu **Group**.
+5. Pada hari ujian, buka sesi di kolom **Sesi** daftar jadwal (**Buka Sesi 1**),
+   atau centang beberapa jadwal lalu pakai **Buka sesi jadwal terpilih**, atau
+   dari Monitor (**Lainnya > Buka Sesi 1 untuk jadwal hari ini**). Peserta hanya
+   bisa mulai bila sesinya sedang dibuka. Sesi tidak bisa dibuka sebelum cek
+   kesiapan lolos (bank soal berisi soal yang lengkap, peserta ada, tanggal ujian
+   di dalam rentang event). Setelah sif pertama mulai, buka **Sesi 2**; peserta
+   sif pertama yang masih mengerjakan tetap bisa melanjutkan.
+6. Token ujian berlaku untuk **semua jadwal** yang wajib token. Buka menu
    **Token**, klik **Buat token baru sekarang** sekali, lalu umumkan tokennya di
    ruang ujian. Token berganti otomatis sesuai **Interval ganti token** di
    Setting > Keamanan (0 = hanya lewat tombol); halaman Token menampilkan hitung
@@ -85,8 +101,10 @@ diimpor tanpa diedit.
 - **Monitor peserta** dibuka di **Semua jadwal berlangsung**: semua kelas
   yang sedang ujian tampil sekaligus. Di atas tabel ada kartu per jadwal
   (berapa yang mengerjakan, belum mulai, selesai, dan perlu perhatian). Klik
-  kartu untuk melihat peserta jadwal itu saja; tombol ⋯ di kartu berisi Jeda
-  jadwal, Kirim pesan, dan Buka jadwal ini saja. Pilih satu jadwal di kotak
+  kartu untuk melihat peserta jadwal itu saja; tombol ⋯ di kartu berisi Buka
+  sesi, Tutup jadwal, Jeda jadwal, Kirim pesan, dan Buka jadwal ini saja.
+  Saringan **Sesi** bawaan menampilkan peserta sesi yang sedang dibuka
+  (ditambah yang sudah mengerjakan); pilih **Semua sesi** untuk melihat semua. Pilih satu jadwal di kotak
   Jadwal untuk melihat jadwal lain yang tidak sedang berlangsung.
 - Tabel diperbarui otomatis. Tab di atas tabel berisi jumlah sekaligus saringan: Semua,
   **Perlu perhatian** (terblokir, terlalu sering keluar layar, atau sisa

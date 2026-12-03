@@ -15,7 +15,7 @@
     ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5M12 16.5v.5"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>'
   };
-  var KIND = { kosong: "Data kosong", dobel: "Dobel", terdaftar: "Sudah ada", gagal: "Gagal", kode: "Peringatan" };
+  var KIND = { kosong: "Data kosong", dobel: "Dobel", terdaftar: "Sudah ada", gagal: "Gagal", kode: "Peringatan", sesi: "Sesi" };
 
   function panel(f) { return f.querySelector("[data-imp-panel]"); }
   function show(f, html) {

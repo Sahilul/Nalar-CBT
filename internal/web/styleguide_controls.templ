@@ -151,6 +151,19 @@ templ sgForms() {
 				</select>
 			</div>
 			<div>
+				<label class="label" for="sg-multi">Target group (pilih banyak)</label>
+				<select id="sg-multi" multiple class="field w-full" aria-describedby="sg-multi-hint">
+					<option selected>Kelas XII IPA 1</option>
+					<option selected>Kelas XII IPA 2</option>
+					<option>Kelas XII IPS 1</option>
+				</select>
+				<p id="sg-multi-hint" class="mt-1.5 text-xs text-slate-500">select multiple: klik pilihan untuk mencentang atau melepas. Semua pilihan tampil sebagai chip di dalam kotak dan membungkus ke baris berikutnya. Jangan pakai required; periksa di server.</p>
+			</div>
+			<div>
+				<label class="label" for="sg-time">Jam mulai</label>
+				<input id="sg-time" type="time" class="field w-full" value="07:30"/>
+			</div>
+			<div>
 				<label class="label" for="sg-dis">Nomor ujian</label>
 				<input id="sg-dis" class="field w-full" value="2026-001" readonly/>
 				<p class="mt-1.5 text-xs text-slate-500">Nomor tidak bisa diubah setelah dibuat.</p>
