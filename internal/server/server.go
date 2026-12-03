@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -34,6 +35,9 @@ import (
 
 // App membungkus dependency runtime.
 type App struct {
+	// setupDone bernilai true setelah ada pengguna; halaman setup awal tidak
+	// perlu dicek lagi (lihat needsSetup).
+	setupDone atomic.Bool
 	cfg       config.Config
 	log       *slog.Logger
 	pool      *pgxpool.Pool
@@ -90,6 +94,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 
 	if err := db.Migrate(ctx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	if err := ensureAdmin(ctx, pool, cfg.Admin, log); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -220,10 +228,14 @@ func (a *App) buildFiber() *fiber.App {
 	})
 
 	f.Get("/", func(c *fiber.Ctx) error {
+		if a.needsSetup(c.UserContext()) {
+			return c.Redirect(setupPath, fiber.StatusFound)
+		}
 		c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 		return renderHTML(c, web.ExamApp())
 	})
 
+	a.registerSetupRoutes(f)
 	a.registerAuthRoutes(f)
 	a.registerPesertaRoutes(f)
 

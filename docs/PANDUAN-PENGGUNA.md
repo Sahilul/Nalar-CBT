@@ -16,6 +16,11 @@ periksa izin peran tersebut.
 
 ## 2. Mulai dari nol
 
+Saat aplikasi pertama kali dibuka, halaman **Setup awal** meminta nama sekolah,
+kota, alamat, serta nama, username, dan password admin. Setelah disimpan,
+halaman berikutnya menunjukkan dua alamat login: siswa di `/` (nomor ujian dan
+password peserta), admin, guru, dan operator di `/dapur`.
+
 Dashboard menampilkan panduan enam langkah. Langkah yang sudah selesai diberi
 tanda centang.
 

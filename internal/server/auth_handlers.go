@@ -24,6 +24,9 @@ func (a *App) registerAuthRoutes(f *fiber.App) {
 }
 
 func (a *App) handleLoginForm(c *fiber.Ctx) error {
+	if a.needsSetup(c.UserContext()) {
+		return c.Redirect(setupPath, fiber.StatusFound)
+	}
 	// Sudah login: alamat yang sama menampilkan Dashboard (rute "/" di grup
 	// admin, dijalankan lewat c.Next bersama middleware grupnya).
 	if id := c.Cookies(authmw.CookieName); id != "" {
@@ -101,6 +104,16 @@ func (a *App) handleLoginSubmit(c *fiber.Ctx) error {
 		}
 	}
 
+	a.setSessionCookie(c, sessionID)
+
+	a.log.Info("login berhasil", "username", sess.Username, "role", sess.RoleCode, "ip", c.IP())
+	a.auditAs(c, sess.UserID, sess.Username, "auth.login", "users", sess.UserID, map[string]any{"role": sess.RoleCode})
+	return c.Redirect(paths.Admin+"/", fiber.StatusFound)
+}
+
+// setSessionCookie memasang cookie sesi admin setelah login berhasil dan
+// membuang token CSRF form login.
+func (a *App) setSessionCookie(c *fiber.Ctx, sessionID string) {
 	c.Cookie(&fiber.Cookie{
 		Name:     authmw.CookieName,
 		Value:    sessionID,
@@ -111,10 +124,6 @@ func (a *App) handleLoginSubmit(c *fiber.Ctx) error {
 		MaxAge:   int(a.auth.SessionTTL().Seconds()),
 	})
 	c.Cookie(&fiber.Cookie{Name: loginCSRFCookie, Value: "", MaxAge: -1, Path: "/"})
-
-	a.log.Info("login berhasil", "username", sess.Username, "role", sess.RoleCode, "ip", c.IP())
-	a.auditAs(c, sess.UserID, sess.Username, "auth.login", "users", sess.UserID, map[string]any{"role": sess.RoleCode})
-	return c.Redirect(paths.Admin+"/", fiber.StatusFound)
 }
 
 func (a *App) renderLoginError(c *fiber.Ctx, username, msg string) error {

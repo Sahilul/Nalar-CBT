@@ -34,6 +34,15 @@ type Config struct {
 	Storage  Storage
 	S3       S3
 	Exam     Exam
+	Admin    Admin
+}
+
+// Admin berisi pemulihan akun admin (lihat server.ensureAdmin). Akun admin
+// pertama dibuat lewat halaman setup awal.
+type Admin struct {
+	// ResetPassword (ADMIN_RESET_PASSWORD) bila diisi mengganti password akun
+	// "admin" setiap server mulai. Dikosongkan lagi setelah bisa login.
+	ResetPassword string
 }
 
 // Storage memilih tempat menyimpan file media dan lampiran.
@@ -274,6 +283,10 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 
 	if v, ok := lookup("METRICS_TOKEN"); ok {
 		cfg.HTTP.MetricsToken = v
+	}
+
+	if v, ok := lookup("ADMIN_RESET_PASSWORD"); ok {
+		cfg.Admin.ResetPassword = strings.TrimSpace(v)
 	}
 
 	if v, ok := lookup("EXAM_FINISH_TEXT"); ok {

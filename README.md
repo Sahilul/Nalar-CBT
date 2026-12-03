@@ -41,11 +41,11 @@ MinIO `9010` (API) / `9011` (console).
 Tidak ada yang perlu diisi di tab Environment.
 
 1. Buat aplikasi **Compose** dari repo ini. Compose path: `./docker-compose.yml` (bawaan Dokploy).
-2. Klik **Deploy**. Saat pertama kali jalan, password database dibuat acak dan disimpan di volume `secrets`, migrasi database berjalan, dan akun admin pertama dibuat. File media (gambar, audio) disimpan di volume `media`; tidak ada MinIO.
-3. Buka tab **Logs**, pilih service `setup`. Di sana tertulis username (`admin`) dan password login pertama.
-4. Tab **Domains**: tambahkan domain untuk service `app`, port `9989`, HTTPS aktif. Login di `https://<domain>/dapur`, lalu ganti password di menu Profil.
+2. Tab **Domains**: tambahkan domain untuk service `app`, port `9989`, HTTPS aktif.
+3. Klik **Deploy**. Password database dibuat acak dan disimpan di volume `secrets`, migrasi database berjalan otomatis, dan file media disimpan di volume `media` (tanpa MinIO).
+4. Buka domainnya. Halaman **Setup awal** meminta data sekolah dan akun admin. Setelah disimpan, halaman berikutnya menjelaskan alamat login siswa (`/`) dan admin (`/dapur`). Halaman setup tertutup setelah akun pertama dibuat.
 
-Deploy berikutnya memakai password yang sama dan tidak membuat admin baru. Bila ingin menentukan password sendiri, isi `POSTGRES_PASSWORD` atau `ADMIN_PASSWORD` di tab Environment **sebelum deploy pertama**; setelah itu nilainya tidak dipakai lagi.
+Lupa password admin: isi `ADMIN_RESET_PASSWORD` di tab Environment, deploy, login di `/dapur` dengan username `admin` dan password itu, lalu kosongkan lagi isian tersebut.
 
 Untuk banyak replika, MinIO, PgBouncer, dan observability pakai `deploy/compose.prod.yml`. Penyimpanan dipilih lewat `STORAGE_DRIVER` (`s3` bawaan, atau `local` dengan `STORAGE_DIR`).
 

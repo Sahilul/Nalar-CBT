@@ -302,3 +302,60 @@ func IsUniqueViolation(err error) bool {
 	}
 	return false
 }
+
+// ErrSetupDone dikembalikan CreateFirstAdmin bila sudah ada pengguna.
+var ErrSetupDone = errors.New("setup awal sudah selesai")
+
+// HasUsers melaporkan apakah sudah ada akun pengguna (admin/guru/operator).
+// Selama belum ada, aplikasi menampilkan halaman setup awal.
+func (s *UserService) HasUsers(ctx context.Context) (bool, error) {
+	var exists bool
+	err := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users)").Scan(&exists)
+	return exists, err
+}
+
+// CreateFirstAdmin membuat akun admin pertama dari halaman setup awal. Kunci
+// advisory memastikan hanya satu permintaan yang berhasil bila dua orang
+// mengirim form bersamaan; berikutnya mendapat ErrSetupDone.
+func (s *UserService) CreateFirstAdmin(ctx context.Context, in UserInput) (uuid.UUID, error) {
+	in.RoleCode, in.IsActive = "admin", true
+	if err := validateUser(in, true); err != nil {
+		return uuid.Nil, err
+	}
+	hash, err := auth.HashPassword(in.Password)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('nalar.setup'))"); err != nil {
+		return uuid.Nil, err
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users)").Scan(&exists); err != nil {
+		return uuid.Nil, err
+	}
+	if exists {
+		return uuid.Nil, ErrSetupDone
+	}
+	q := gen.New(tx)
+	role, err := q.GetRoleByCode(ctx, in.RoleCode)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("cari role admin: %w", err)
+	}
+	u, err := q.CreateUser(ctx, gen.CreateUserParams{
+		Username:     strings.TrimSpace(in.Username),
+		Email:        textOrNull(in.Email),
+		Name:         strings.TrimSpace(in.Name),
+		PasswordHash: hash,
+		RoleID:       role.ID,
+		IsActive:     true,
+	})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return u.ID, tx.Commit(ctx)
+}

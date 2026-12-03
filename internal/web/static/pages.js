@@ -1906,7 +1906,7 @@
     });
 
     // Shortcut
-    var ROLES = { admin: "Head Master", operator: "Operator", guru: "Pengampu" };
+    var ROLES = { admin: "Admin", operator: "Operator", guru: "Pengampu" };
     function loadShortcuts() {
       var tb = $("[data-role=shortcuts]");
       if (!tb) return;

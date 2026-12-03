@@ -1,0 +1,155 @@
+package web
+
+// SetupView adalah isian form setup awal (dikembalikan saat ada galat).
+type SetupView struct {
+	SchoolName    string
+	SchoolCity    string
+	SchoolAddress string
+	AdminName     string
+	Username      string
+}
+
+// SetupDoneView adalah data halaman setelah setup awal selesai.
+type SetupDoneView struct {
+	StudentURL string
+	AdminURL   string
+	Brand      LoginBrand
+}
+
+// setupBand adalah kepala halaman setup, sama dengan halaman login.
+templ setupBand(b LoginBrand) {
+	<div class="login-band bg-brand-600 pt-10 pb-24">
+		<div class="login-orn" aria-hidden="true"></div>
+		<div class="mx-auto flex max-w-xl items-center gap-4 px-4">
+			<span class="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white p-1.5">
+				if b.Logo != "" {
+					<img src={ b.Logo } alt="" class="size-full object-contain"/>
+				} else {
+					<span class="text-2xl font-extrabold text-brand-600">N</span>
+				}
+			</span>
+			<div class="min-w-0 leading-tight text-white">
+				<p class="truncate text-lg font-extrabold uppercase">{ loginTitle(b) }</p>
+				<p class="truncate text-sm text-white/80 uppercase">{ loginSubtitle(b) }</p>
+			</div>
+		</div>
+	</div>
+}
+
+// SetupPage adalah form setup awal: data sekolah dan akun admin pertama.
+// Tampil selama database belum punya pengguna.
+templ SetupPage(v SetupView, errMsg, csrf string) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>Setup awal · Nalar CBT</title>
+			<link rel="stylesheet" href={ Asset("app.css") }/>
+		</head>
+		<body class="min-h-screen bg-slate-100 font-sans text-slate-900 antialiased">
+			@setupBand(LoginBrand{})
+			<main class="mx-auto -mt-14 max-w-xl px-4 pb-10">
+				<div class="rounded-2xl border border-slate-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.08)]">
+					<div class="border-b border-slate-200 px-6 py-4">
+						<h1 class="text-xl font-bold">Setup awal</h1>
+						<p class="mt-1 text-sm text-slate-600">Isi data sekolah dan buat akun admin. Halaman ini hanya muncul sekali, sebelum ada akun apa pun.</p>
+					</div>
+					<form method="post" action="/setup" class="space-y-6 px-6 py-6">
+						<input type="hidden" name="_csrf" value={ csrf }/>
+						if errMsg != "" {
+							<div class="alert alert-err" role="alert">{ errMsg }</div>
+						}
+						<fieldset class="space-y-4">
+							<legend class="mb-3 text-xs font-bold tracking-wide text-slate-500 uppercase">Data sekolah</legend>
+							<div>
+								<label for="school_name" class="label">Nama sekolah</label>
+								<input id="school_name" name="school_name" value={ v.SchoolName } required autofocus placeholder="SMA Negeri 1 Contoh" class="field w-full"/>
+							</div>
+							<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+								<div>
+									<label for="school_city" class="label">Kota/kabupaten</label>
+									<input id="school_city" name="school_city" value={ v.SchoolCity } class="field w-full"/>
+								</div>
+								<div>
+									<label for="school_address" class="label">Alamat</label>
+									<input id="school_address" name="school_address" value={ v.SchoolAddress } class="field w-full"/>
+								</div>
+							</div>
+							<p class="text-xs text-slate-500">Logo dan kop cetak bisa ditambahkan nanti di menu Instansi.</p>
+						</fieldset>
+						<fieldset class="space-y-4">
+							<legend class="mb-3 text-xs font-bold tracking-wide text-slate-500 uppercase">Akun admin</legend>
+							<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+								<div>
+									<label for="admin_name" class="label">Nama</label>
+									<input id="admin_name" name="admin_name" value={ v.AdminName } required class="field w-full"/>
+								</div>
+								<div>
+									<label for="username" class="label">Username</label>
+									<input id="username" name="username" value={ v.Username } required autocomplete="username" autocapitalize="none" spellcheck="false" class="field w-full"/>
+								</div>
+								<div>
+									<label for="password" class="label">Password</label>
+									<input id="password" name="password" type="password" required minlength="8" autocomplete="new-password" aria-describedby="password-hint" class="field w-full"/>
+									<p id="password-hint" class="mt-1.5 text-xs text-slate-500">Minimal 8 karakter.</p>
+								</div>
+								<div>
+									<label for="password_confirm" class="label">Ulangi password</label>
+									<input id="password_confirm" name="password_confirm" type="password" required minlength="8" autocomplete="new-password" class="field w-full"/>
+								</div>
+							</div>
+						</fieldset>
+						<button type="submit" class="btn btn-primary w-full">Simpan dan mulai</button>
+					</form>
+				</div>
+				@loginSep()
+				<p class="mt-3 text-center text-sm text-slate-500">&copy; { yearNow() } Nalar CBT · <span class="font-mono">{ AppVersion }</span></p>
+			</main>
+		</body>
+	</html>
+}
+
+// SetupDonePage menjelaskan alamat login siswa dan admin setelah setup.
+templ SetupDonePage(v SetupDoneView) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>Setup selesai · Nalar CBT</title>
+			<link rel="stylesheet" href={ Asset("app.css") }/>
+		</head>
+		<body class="min-h-screen bg-slate-100 font-sans text-slate-900 antialiased">
+			@setupBand(v.Brand)
+			<main class="mx-auto -mt-14 max-w-xl px-4 pb-10">
+				<div class="rounded-2xl border border-slate-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.08)]">
+					<div class="border-b border-slate-200 px-6 py-4">
+						<h1 class="text-xl font-bold">Setup selesai</h1>
+						<p class="mt-1 text-sm text-slate-600">Ada dua alamat login. Simpan keduanya dan bagikan alamat siswa ke pengawas ruang.</p>
+					</div>
+					<div class="space-y-4 px-6 py-6">
+						<section class="rounded-xl border border-slate-200 p-4">
+							<h2 class="flex items-center gap-2 font-bold">
+								@templ.Raw(iconSVG("users", "size-5 text-brand-600"))
+								Login siswa
+							</h2>
+							<p class="mt-2 font-mono text-sm break-all text-brand-700">{ v.StudentURL }</p>
+							<p class="mt-2 text-sm text-slate-600">Siswa masuk dengan nomor ujian dan password peserta. Data peserta diisi di menu Peserta, satu per satu atau impor Excel.</p>
+						</section>
+						<section class="rounded-xl border border-slate-200 p-4">
+							<h2 class="flex items-center gap-2 font-bold">
+								@templ.Raw(iconSVG("usercog", "size-5 text-brand-600"))
+								Login admin, guru, dan operator
+							</h2>
+							<p class="mt-2 font-mono text-sm break-all text-brand-700">{ v.AdminURL }</p>
+							<p class="mt-2 text-sm text-slate-600">Masuk dengan username dan password admin yang baru dibuat. Akun guru dan operator ditambahkan di menu Pengguna.</p>
+						</section>
+						<a href="/dapur" class="btn btn-primary w-full">Masuk ke Dashboard</a>
+					</div>
+				</div>
+				@loginSep()
+			</main>
+		</body>
+	</html>
+}
