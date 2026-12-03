@@ -135,14 +135,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	bankSvc := service.NewBankService(pool)
 	questionSvc := service.NewQuestionService(pool)
 	supportSvc := service.NewSupportService(pool)
-	store, err := storage.NewS3(ctx, storage.S3Config{
-		Endpoint:  cfg.S3.Endpoint,
-		AccessKey: cfg.S3.AccessKey,
-		SecretKey: cfg.S3.SecretKey,
-		Bucket:    cfg.S3.Bucket,
-		UseSSL:    cfg.S3.UseSSL,
-		Region:    cfg.S3.Region,
-	})
+	store, err := newStorage(ctx, cfg)
 	if err != nil {
 		pool.Close()
 		_ = rdb.Close()
@@ -457,4 +450,20 @@ func (a *App) renderError(c *fiber.Ctx, code int, err error) error {
 	c.Status(code)
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return web.ErrorPage(code, title, msg, home).Render(c.UserContext(), c.Response().BodyWriter())
+}
+
+// newStorage membuka penyimpanan file sesuai STORAGE_DRIVER: folder lokal
+// (satu server, tanpa MinIO) atau S3/MinIO.
+func newStorage(ctx context.Context, cfg config.Config) (storage.Storage, error) {
+	if cfg.Storage.Driver == "local" {
+		return storage.NewLocal(cfg.Storage.Dir)
+	}
+	return storage.NewS3(ctx, storage.S3Config{
+		Endpoint:  cfg.S3.Endpoint,
+		AccessKey: cfg.S3.AccessKey,
+		SecretKey: cfg.S3.SecretKey,
+		Bucket:    cfg.S3.Bucket,
+		UseSSL:    cfg.S3.UseSSL,
+		Region:    cfg.S3.Region,
+	})
 }

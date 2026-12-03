@@ -160,3 +160,19 @@ func TestWithFiles(t *testing.T) {
 		t.Fatal("LOG_LEVEL: tanpa env dan _FILE harus tidak diisi")
 	}
 }
+
+func TestStorageDriver(t *testing.T) {
+	cfg, err := LoadFrom(envMap(map[string]string{"STORAGE_DRIVER": "local", "STORAGE_DIR": "/data/media", "S3_BUCKET": ""}))
+	if err != nil {
+		t.Fatalf("local tanpa bucket harus lolos: %v", err)
+	}
+	if cfg.Storage.Driver != "local" || cfg.Storage.Dir != "/data/media" {
+		t.Fatalf("storage = %+v", cfg.Storage)
+	}
+	if _, err := LoadFrom(envMap(map[string]string{"STORAGE_DRIVER": "ftp"})); err == nil {
+		t.Fatal("driver tidak dikenal harus ditolak")
+	}
+	if _, err := LoadFrom(envMap(map[string]string{"STORAGE_DRIVER": "local", "STORAGE_DIR": " "})); err == nil {
+		t.Fatal("local tanpa folder harus ditolak")
+	}
+}

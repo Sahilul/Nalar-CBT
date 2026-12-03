@@ -31,8 +31,18 @@ type Config struct {
 	HTTP     HTTP
 	Postgres Postgres
 	Redis    Redis
+	Storage  Storage
 	S3       S3
 	Exam     Exam
+}
+
+// Storage memilih tempat menyimpan file media dan lampiran.
+type Storage struct {
+	// Driver (STORAGE_DRIVER): "s3" (MinIO/S3, bawaan) atau "local" (folder
+	// di disk server, untuk satu server tanpa MinIO).
+	Driver string
+	// Dir (STORAGE_DIR) adalah folder penyimpanan untuk driver "local".
+	Dir string
 }
 
 // Exam berisi konfigurasi aplikasi peserta.
@@ -111,6 +121,10 @@ func Default() Config {
 		Redis: Redis{
 			Addr: "localhost:6380",
 			DB:   0,
+		},
+		Storage: Storage{
+			Driver: "s3",
+			Dir:    "/data/media",
 		},
 		S3: S3{
 			Endpoint:  "localhost:9010",
@@ -228,6 +242,12 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
+	if v, ok := lookup("STORAGE_DRIVER"); ok {
+		cfg.Storage.Driver = strings.ToLower(strings.TrimSpace(v))
+	}
+	if v, ok := lookup("STORAGE_DIR"); ok {
+		cfg.Storage.Dir = v
+	}
 	if v, ok := lookup("S3_ENDPOINT"); ok {
 		cfg.S3.Endpoint = v
 	}
@@ -293,8 +313,17 @@ func (c Config) Validate() error {
 	if c.Redis.Addr == "" {
 		errs = append(errs, errors.New("REDIS_ADDR: wajib diisi"))
 	}
-	if c.S3.Bucket == "" {
-		errs = append(errs, errors.New("S3_BUCKET: wajib diisi"))
+	switch c.Storage.Driver {
+	case "s3":
+		if c.S3.Bucket == "" {
+			errs = append(errs, errors.New("S3_BUCKET: wajib diisi"))
+		}
+	case "local":
+		if strings.TrimSpace(c.Storage.Dir) == "" {
+			errs = append(errs, errors.New("STORAGE_DIR: wajib diisi untuk STORAGE_DRIVER=local"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("STORAGE_DRIVER: %q tidak dikenal (pakai s3 atau local)", c.Storage.Driver))
 	}
 
 	return errors.Join(errs...)
