@@ -57,7 +57,7 @@ var settingRegistry = []SettingDef{
 	{Key: "security.login_once", Label: "Login sekali", Group: "keamanan", Kind: SettingBool, Default: "false"},
 	{Key: "security.verify_device", Label: "Verifikasi device", Group: "keamanan", Kind: SettingBool, Default: "false"},
 	{Key: "security.logout_code", Label: "Kode logout", Group: "keamanan", Kind: SettingText, Default: ""},
-	{Key: "security.token_ttl", Label: "Masa berlaku token (detik)", Group: "keamanan", Kind: SettingNumber, Default: "900"},
+	{Key: "security.token_interval_min", Label: "Interval ganti token (menit, 0 = manual)", Group: "keamanan", Kind: SettingNumber, Default: "15"},
 	{Key: "security.auto_block", Label: "Auto-block keluar layar", Group: "keamanan", Kind: SettingBool, Default: "false"},
 	{Key: "security.max_blur", Label: "Maksimal keluar layar", Group: "keamanan", Kind: SettingNumber, Default: "3"},
 	{Key: "security.fullscreen", Label: "Wajib layar penuh", Group: "keamanan", Kind: SettingBool, Default: "false"},

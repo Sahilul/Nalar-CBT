@@ -310,11 +310,10 @@
     });
   }, true);
 
-  // ---------- paginasi bersama ----------
-  // renderPager meniru pagerSized (Acuan UI > Paginasi): nomor halaman dengan
-  // panah dan elipsis (pola pageWindow di components.templ) di nav el, plus
-  // pilihan baris [data-role=per] di footer [data-pager-bar] yang sama.
-  // Keduanya tampil selama ada data. Dipakai pages.js dan tabel klien di bawah.
+  // Paginasi bersama untuk pages.js dan tabel klien di bawah. renderPager meniru
+  // pagerSized (Acuan UI > Paginasi): nomor halaman dengan panah dan elipsis
+  // (pageWindow di components.templ), plus pilihan baris [data-role=per] di
+  // footer [data-pager-bar] yang sama. Keduanya tampil selama ada data.
   var CHEV = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4%s"><path d="M9 6l6 6-6 6"/></svg>';
   function pageWindow(cur, n) {
     var out = [], p;
@@ -421,13 +420,13 @@
       method: "POST",
       body: fd,
       credentials: "same-origin",
-      headers: { "X-CSRF-Token": csrf || "" }
+      headers: { "X-CSRF-Token": csrf || "", "X-Nalar-Modal": "1" }
     }).then(function (r) {
       return r.json().catch(function () { return { ok: false, error: "Respons server tidak valid (HTTP " + r.status + ")" }; });
     }).then(function (j) {
       var errs = (j.errors || []).map(function (x) { return "Baris " + (x.Row || x.row) + ": " + (x.Message || x.message); });
       var msg = j.ok ? (j.summary || okMsg || "Berhasil diunggah.") : (j.error || "Unggah gagal.");
-      return window.NalarUI.alert(msg, { detail: errs.join("\n") }).then(function () {
+      return window.NalarUI.alert(msg, { detail: j.detail || errs.join("\n") }).then(function () {
         if (!j.ok) return j;
         if (redirect) { location.href = redirect.replace("{bank_id}", j.bank_id || ""); } else { location.reload(); }
         return j;
@@ -519,6 +518,43 @@
     var m = document.querySelector("[data-create-modal]:not(.hidden)");
     if (m) closeCreate(m);
   });
+  // Dialog "Ubah": tautan data-edit-open mengambil isi form dari halaman edit
+  // (header X-Nalar-Modal) lalu memasangnya di satu modal bersama. Simpan,
+  // tutup, dan Esc memakai alur dialog Tambah di atas. Bila gagal dimuat,
+  // tautan dibuka sebagai halaman biasa.
+  var editWrap = null;
+  function editModal() {
+    if (!editWrap) {
+      editWrap = document.createElement("div");
+      editWrap.setAttribute("data-create", "");
+      editWrap.innerHTML = '<div class="modal imp-wrap hidden" data-create-modal></div>';
+      document.body.appendChild(editWrap);
+    }
+    return editWrap.firstChild;
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[data-edit-open]");
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (a.hasAttribute("data-edit-busy")) return;
+    a.setAttribute("data-edit-busy", "");
+    var href = a.getAttribute("href");
+    fetch(href, { credentials: "same-origin", headers: { "X-Nalar-Modal": "1" } }).then(function (r) {
+      if (!r.ok || (r.headers.get("Content-Type") || "").indexOf("text/html") < 0) throw new Error("http " + r.status);
+      return r.text();
+    }).then(function (html) {
+      a.removeAttribute("data-edit-busy");
+      var m = editModal();
+      m.innerHTML = html;
+      if (!m.querySelector("[data-create-form]")) throw new Error("bukan form");
+      m._opener = a;
+      m.classList.remove("hidden");
+      var first = m.querySelector(".imp-body input:not([type=hidden]):not([readonly]), .imp-body select, .imp-body textarea");
+      if (first) first.focus();
+    }).catch(function () {
+      location.href = href;
+    });
+  });
   document.addEventListener("submit", function (e) {
     var f = e.target;
     if (!f.matches || !f.matches("[data-create-form]")) return;
@@ -542,12 +578,24 @@
     }).then(function (r) {
       var ct = r.headers.get("Content-Type") || "";
       if (ct.indexOf("application/json") < 0) {
-        createErr(m, r.status === 403 ? "Anda tidak punya izin untuk menambah data ini." : "Sesi berakhir atau server bermasalah. Muat ulang halaman lalu coba lagi.");
+        createErr(m, r.status === 403 ? "Anda tidak punya izin untuk menyimpan data ini." : "Sesi berakhir atau server bermasalah. Muat ulang halaman lalu coba lagi.");
         done();
         return;
       }
       return r.json().then(function (j) {
         if (r.ok && j.redirect) { location.href = j.redirect; return; }
+        if (r.ok && j.notice) {
+          window.NalarUI.alert(j.notice).then(function () { location.reload(); });
+          return;
+        }
+        if (r.ok && j.ok) {
+          // Muat ulang halaman asal (pencarian dan halaman tabel tetap) dengan pesan sukses.
+          var u = new URL(location.href);
+          u.searchParams.set("ok", j.ok);
+          u.searchParams.delete("err");
+          location.href = u.toString();
+          return;
+        }
         createErr(m, j.error || "Gagal menyimpan data.");
         done();
         var first = f.querySelector("input:not([type=hidden])");
@@ -597,10 +645,11 @@
     var inp = f.querySelector("input[type=file]");
     if (!inp.files.length) return;
     var btn = f.querySelector("[data-import-submit]");
+    if (!btn._label) btn._label = btn.textContent.trim();
     btn.disabled = true;
     btn.textContent = "Mengunggah...";
     sendUpload(f.getAttribute("action"), inp.files[0], f.getAttribute("data-csrf"), f.getAttribute("data-upload-redirect")).then(function () {
-      btn.textContent = "Import";
+      btn.textContent = btn._label;
       syncImport(f);
     });
   });

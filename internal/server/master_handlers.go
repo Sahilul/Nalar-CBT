@@ -43,7 +43,7 @@ func (a *App) masterCtx(c *fiber.Ctx, active string) (web.SessionView, []web.Nav
 	}
 	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName, CSRF: sess.CSRFToken}
 	can := func(p string) bool { return authmw.Can(c, p) }
-	return view, web.MenuGroups(active), can, sess.CSRFToken, true
+	return view, a.menuGroups(c, active), can, sess.CSRFToken, true
 }
 
 func (a *App) handleReligionList(c *fiber.Ctx) error {
@@ -125,7 +125,7 @@ func (a *App) handleMajorList(c *fiber.Ctx) error {
 		BasePath:    paths.Admin + "/jurusan",
 		CreateURL:   paths.Admin + "/jurusan/baru",
 		CreatePerm:  "jurusan.create",
-		CreateForm:  web.MajorFields(),
+		CreateForm:  web.MajorFields("new", nil),
 		CreateTitle: "Tambah jurusan",
 		Columns: []web.TableColumn{
 			{Key: "code", Label: "Kode", Mono: true},
@@ -134,7 +134,7 @@ func (a *App) handleMajorList(c *fiber.Ctx) error {
 		Rows:       out,
 		Selectable: true,
 		Actions: []web.TableAction{
-			{Label: "Edit", Href: paths.Admin + "/jurusan/{id}/edit", Perm: "jurusan.update"},
+			{Label: "Ubah", Href: paths.Admin + "/jurusan/{id}/edit", Perm: "jurusan.update", Modal: true},
 		},
 		BulkActions: []web.TableAction{
 			{Label: "Hapus terpilih", Method: "delete", Perm: "jurusan.delete", Danger: true},
@@ -191,10 +191,13 @@ func (a *App) handleMajorUpdate(c *fiber.Ctx) error {
 	}
 	code, name := c.FormValue("code"), c.FormValue("name")
 	if err := a.master.UpdateMajor(c.UserContext(), id, code, name); err != nil {
+		if fromModal(c) {
+			return modalFail(c, masterErrMsg(err))
+		}
 		return a.renderMajorForm(c, &service.Major{ID: id, Code: code, Name: name}, masterErrMsg(err))
 	}
 	a.audit(c, "major.update", id.String(), map[string]any{"code": code})
-	return c.Redirect(paths.Admin+"/jurusan?ok="+url.QueryEscape("Jurusan diperbarui"), fiber.StatusSeeOther)
+	return editDone(c, paths.Admin+"/jurusan", "Jurusan diperbarui")
 }
 
 func (a *App) handleMajorDelete(c *fiber.Ctx) error {
@@ -214,6 +217,9 @@ func (a *App) renderMajorForm(c *fiber.Ctx, m *service.Major, errMsg string) err
 	var fv *web.MajorFormView
 	if m != nil {
 		fv = &web.MajorFormView{ID: m.ID.String(), Code: m.Code, Name: m.Name}
+	}
+	if fromModal(c) {
+		return modalForm(c, web.MajorEditDialog(fv, csrf))
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.MajorFormPage(view, groups, can, fv, errMsg, "", csrf))
@@ -275,7 +281,7 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 		Rows:       out,
 		Selectable: true,
 		Actions: []web.TableAction{
-			{Label: "Edit", Href: paths.Admin + "/matpel/{id}/edit", Perm: "matpel.update"},
+			{Label: "Ubah", Href: paths.Admin + "/matpel/{id}/edit", Perm: "matpel.update", Modal: true},
 		},
 		BulkActions: []web.TableAction{
 			{Label: "Hapus terpilih", Method: "delete", Perm: "matpel.delete", Danger: true},
@@ -298,7 +304,7 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 		if err != nil {
 			return err
 		}
-		cfg.CreateForm = web.SubjectFields(relOpts, majOpts, guruOpts)
+		cfg.CreateForm = web.SubjectFields("new", nil, relOpts, majOpts, guruOpts)
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.MasterPage("Mapel", view, groups, can, cfg))
@@ -350,12 +356,15 @@ func (a *App) handleSubjectUpdate(c *fiber.Ctx) error {
 	}
 	in := subjectInputFrom(c)
 	if err := a.master.UpdateSubject(c.UserContext(), id, in); err != nil {
+		if fromModal(c) {
+			return modalFail(c, masterErrMsg(err))
+		}
 		v := subjectViewFrom(in)
 		v.ID = id.String()
 		return a.renderSubjectForm(c, v, masterErrMsg(err))
 	}
 	a.audit(c, "subject.update", id.String(), map[string]any{"code": in.Code})
-	return c.Redirect(paths.Admin+"/matpel?ok="+url.QueryEscape("Mapel diperbarui"), fiber.StatusSeeOther)
+	return editDone(c, paths.Admin+"/matpel", "Mapel diperbarui")
 }
 
 func (a *App) handleSubjectDelete(c *fiber.Ctx) error {
@@ -375,6 +384,9 @@ func (a *App) renderSubjectForm(c *fiber.Ctx, fv *web.SubjectFormView, errMsg st
 	relOpts, majOpts, guruOpts, err := a.subjectOptions(c, fv)
 	if err != nil {
 		return err
+	}
+	if fromModal(c) {
+		return modalForm(c, web.SubjectEditDialog(fv, relOpts, majOpts, guruOpts, csrf))
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.SubjectFormPage(view, groups, can, fv, relOpts, majOpts, guruOpts, errMsg, csrf))

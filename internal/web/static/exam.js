@@ -36,7 +36,7 @@
     offline: false,
   };
 
-  // ---------- util ----------
+  // Util
   function esc(s) {
     return String(s == null ? "" : s)
       .replace(/&/g, "&amp;")
@@ -128,7 +128,7 @@
     clearTimeout(S.refresh); S.refresh = null;
   }
 
-  // ---------- kerangka layar ----------
+  // Kerangka layar
   function brandBlock() {
     var c = S.config;
     var logo = c.school_logo
@@ -169,7 +169,7 @@
     return '<div class="alert ' + (kind === "ok" ? "alert-ok" : kind === "warn" ? "alert-warn" : "alert-err") + '" role="alert">' + esc(msg) + "</div>";
   }
 
-  // ---------- modal konfirmasi ----------
+  // Modal konfirmasi
   function confirmBox(title, body, okLabel, okClass) {
     return new Promise(function (resolve) {
       var prev = document.activeElement;
@@ -207,7 +207,7 @@
     });
   }
 
-  // ---------- login ----------
+  // Login
   // Warna aksen mengikuti setting "Warna utama" (exam.color) bila ada.
   function accent() {
     var v = String(S.config.color || "").trim();
@@ -325,7 +325,7 @@
     });
   }
 
-  // ---------- jadwal ----------
+  // Jadwal
   var STATUS_LABEL = {
     not_started: ["Belum mulai", "badge-off"],
     in_progress: ["Sedang dikerjakan", "badge-info"],
@@ -407,7 +407,9 @@
       '<p class="mt-2 text-sm font-semibold text-slate-800 tabular-nums">' + esc(facts.join(" \u00b7 ")) + "</p>";
     if (canStart) {
       h += '<form data-form="start" data-id="' + esc(s.id) + '" class="mt-4 flex flex-wrap items-end gap-3 border-t border-slate-200 pt-4" novalidate>';
-      if (s.use_token) {
+      // Token hanya diminta saat pertama mulai; ujian yang sudah berjalan
+      // dilanjutkan tanpa token (lihat docs/spec/token-global.md).
+      if (s.use_token && s.status === "not_started") {
         h += '<div class="min-w-0 flex-1 basis-48"><label for="' + tok + '" class="label">Token dari pengawas</label>' +
           '<input id="' + tok + '" name="token" required autocomplete="off" autocapitalize="characters" spellcheck="false" class="field w-full font-mono tracking-widest uppercase placeholder:font-sans placeholder:tracking-normal placeholder:normal-case" placeholder="Ketik token"></div>';
       }
@@ -568,7 +570,7 @@
     return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
   }
 
-  // ---------- ujian ----------
+  // Ujian
   function startExam() {
     dropNav();
     root.innerHTML = topbar() + '<main class="mx-auto max-w-3xl px-4 py-8">' + loadingBox("Memuat soal...") + "</main>";
@@ -598,8 +600,7 @@
     });
   }
 
-  // ---------- antrean offline ----------
-  // Jawaban yang belum terkonfirmasi server disimpan di localStorage per attempt,
+  // Antrean offline. Jawaban yang belum terkonfirmasi server disimpan di localStorage per attempt,
   // lalu dikirim ulang saat koneksi kembali.
   function qKey() { return "nalar_q_" + S.attemptId; }
 
@@ -676,7 +677,7 @@
   window.addEventListener("online", function () { if (S.tick) flushQueue(); });
   window.addEventListener("offline", function () { if (S.tick) setOffline(true); });
 
-  // ---------- layar penuh wajib ----------
+  // Layar penuh wajib
   function fsSupported() {
     var d = document.documentElement;
     return !!(d.requestFullscreen || d.webkitRequestFullscreen);
@@ -843,7 +844,7 @@
       '<button type="button" data-act="continue" class="btn btn-primary mt-6">Lanjut ke part berikutnya</button></div>';
   }
 
-  // ---------- ukuran font soal ----------
+  // Ukuran font soal
   var FONT_STEPS = [0.875, 1, 1.125, 1.25, 1.375, 1.5];
   var FONT_KEY = "nalar_font_scale";
 
@@ -875,7 +876,7 @@
       '<button type="button" data-act="font-plus" class="flex size-8 items-center justify-center rounded-lg text-base font-bold text-slate-700 hover:bg-white disabled:opacity-40" aria-label="Perbesar huruf" title="Perbesar huruf">A+</button></div>';
   }
 
-  // ---------- modal nomor soal ----------
+  // Modal nomor soal
   function navModal() {
     return '<div id="ex-navmodal" class="modal ex-navwrap hidden" role="dialog" aria-modal="true" aria-labelledby="ex-navtitle">' +
       '<div class="ex-navcard card">' +
@@ -1251,7 +1252,7 @@
     root.onchange = null;
   }
 
-  // ---------- broadcast ----------
+  // Broadcast
   function showBroadcast(bc) {
     S.broadcastAt = bc.at;
     S.bc = bc;
@@ -1272,7 +1273,7 @@
     if (el) el.innerHTML = "";
   }
 
-  // ---------- render soal ----------
+  // Render soal
   function renderQuestion() {
     var part = curPart();
     var q = part.questions[S.idx];
@@ -1703,13 +1704,13 @@
     };
   };
 
-  // ---------- deteksi keluar halaman ----------
+  // Deteksi keluar halaman
   function recordBlur() {
     api("POST", "/blur").then(function (r) {
       if (!r.ok) return;
       S.blurCount = r.blur_count;
       if (r.blocked) { pollStatus(); return; }
-      alertInto("Peringatan: Anda meninggalkan halaman ujian (" + r.blur_count + " kali). Aktivitas ini dicatat oleh pengawas.");
+      alertInto("Peringatan: Anda meninggalkan halaman ujian (" + r.blur_count + " kali). Pengawas dapat melihat catatan ini.");
     });
   }
 
@@ -1721,7 +1722,7 @@
 
   window.addEventListener("beforeunload", function () { flushAll(); });
 
-  // ---------- boot ----------
+  // Boot
   function boot() {
     api("GET", "/config").then(function (c) {
       S.config = c.ok ? c : {};

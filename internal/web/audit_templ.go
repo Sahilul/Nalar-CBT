@@ -45,7 +45,7 @@ func AuditPage(sess SessionView, groups []NavGroup, can CanFunc, rows []AuditRow
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = AdminLayout("Audit Log", sess, groups, can, auditBody(rows, q, page, total, perPage)).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = AdminLayout("Audit log", sess, groups, can, auditBody(rows, q, page, total, perPage)).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -74,7 +74,7 @@ func auditBody(rows []AuditRow, q string, page int, total int64, perPage int) te
 			templ_7745c5c3_Var2 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div><div class=\"mb-5 flex flex-wrap items-center justify-between gap-3\"><h1 class=\"page-title\">Audit Log</h1><span class=\"text-sm font-semibold text-slate-500\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div><div class=\"mb-5 flex flex-wrap items-center justify-between gap-3\"><h1 class=\"page-title\">Audit log</h1><span class=\"text-sm font-semibold text-slate-500\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -4,13 +4,8 @@ import "nalar/internal/paths"
 
 // RichTextEditor merender editor rich text berbasis contenteditable.
 // Nilai disimpan di hidden input bernama name (HTML), dan pratinjau
-// merender rumus KaTeX dari penanda $...$ / $$...$$.
-//
-// Param:
-//   - name: nama field form (hidden input)
-//   - value: HTML awal
-//   - placeholder: teks bantuan saat kosong
-//   - mediaURL: URL halaman pemilih media (boleh kosong = tombol gambar disembunyikan)
+// merender rumus KaTeX dari penanda $...$ / $$...$$. mediaURL adalah URL
+// pemilih media; bila kosong, tombol gambar disembunyikan.
 templ RichTextEditor(name, value, placeholder, mediaURL string) {
 	@richTextEditor("rte", name, value, placeholder, mediaURL)
 }

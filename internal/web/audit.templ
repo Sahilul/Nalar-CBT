@@ -17,13 +17,13 @@ type AuditRow struct {
 }
 
 templ AuditPage(sess SessionView, groups []NavGroup, can CanFunc, rows []AuditRow, q string, page int, total int64, perPage int) {
-	@AdminLayout("Audit Log", sess, groups, can, auditBody(rows, q, page, total, perPage))
+	@AdminLayout("Audit log", sess, groups, can, auditBody(rows, q, page, total, perPage))
 }
 
 templ auditBody(rows []AuditRow, q string, page int, total int64, perPage int) {
 	<div>
 		<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-			<h1 class="page-title">Audit Log</h1>
+			<h1 class="page-title">Audit log</h1>
 			<span class="text-sm font-semibold text-slate-500">{ fmtInt(int(total)) } entri</span>
 		</div>
 		<div class="card overflow-hidden">

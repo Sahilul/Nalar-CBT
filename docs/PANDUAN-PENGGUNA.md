@@ -19,19 +19,19 @@ periksa izin peran tersebut.
 Dashboard menampilkan panduan enam langkah. Langkah yang sudah selesai diberi
 tanda centang.
 
-1. **Atur identitas sekolah** — menu **Instansi**. Isi nama sekolah, kota,
+1. **Atur identitas sekolah** di menu **Instansi**. Isi nama sekolah, kota,
    alamat, logo, dan teks kop. Nilai ini dipakai pada kop naskah cetak dan
    halaman login peserta.
-2. **Tambah data master** — menu **Agama**, **Jurusan**, **Matpel**. Mata
+2. **Tambah data master** di menu **Agama**, **Jurusan**, dan **Matpel**. Mata
    pelajaran wajib ada sebelum membuat bank soal.
-3. **Impor peserta** — menu **Peserta**. Peserta bisa ditambah satu per satu
+3. **Impor peserta** di menu **Peserta**. Peserta bisa ditambah satu per satu
    atau diimpor dari berkas Excel. Format kolom ada di
    `docs/spec/import-format.md`.
-4. **Buat bank soal** — menu **Banksoal**. Buat bank, isi soal, lalu susun
+4. **Buat bank soal** di menu **Banksoal**. Buat bank, isi soal, lalu susun
    blueprint bila soal akan diacak per paket.
-5. **Susun event dan jadwal** — menu **Event** lalu **Jadwal**. Tentukan ruang,
+5. **Susun event dan jadwal** di menu **Event** lalu **Jadwal**. Tentukan ruang,
    sesi, durasi, dan token.
-6. **Pantau dan koreksi** — menu **Monitor peserta**, **Koreksi**, lalu
+6. **Pantau dan koreksi** di menu **Monitor peserta**, **Koreksi**, lalu
    **Hasil ujian**.
 
 ## 3. Menyusun bank soal
@@ -73,36 +73,75 @@ diimpor tanpa diedit.
 3. Buat **Jadwal**: pilih bank soal, sesi, durasi, dan apakah memakai token.
 4. Tambahkan peserta ke jadwal. Peserta bisa dipilih per group atau per
    jurusan.
-5. Bila memakai token, buka menu **Token** untuk melihat atau membuat ulang
-   token jadwal.
+5. Token ujian berlaku untuk **semua jadwal** yang wajib token. Buka menu
+   **Token**, klik **Buat token baru sekarang** sekali, lalu umumkan tokennya di
+   ruang ujian. Token berganti otomatis sesuai **Interval ganti token** di
+   Setting > Keamanan (0 = hanya lewat tombol); halaman Token menampilkan hitung
+   mundurnya. Token sebelumnya masih diterima selama satu interval. Peserta
+   yang sudah mulai tidak perlu token lagi saat melanjutkan ujian.
 
 ## 5. Saat ujian berlangsung
 
-- **Monitor peserta** menampilkan status tiap peserta: belum mulai, sedang
-  mengerjakan, selesai. Data diperbarui otomatis.
-- **Ujian peserta** menampilkan daftar peserta yang sedang aktif.
-- **Login peserta** dipakai untuk mereset sesi peserta yang terkunci.
+- **Monitor peserta** dibuka di **Semua jadwal berlangsung**: semua kelas
+  yang sedang ujian tampil sekaligus. Di atas tabel ada kartu per jadwal
+  (berapa yang mengerjakan, belum mulai, selesai, dan perlu perhatian). Klik
+  kartu untuk melihat peserta jadwal itu saja; tombol ⋯ di kartu berisi Jeda
+  jadwal, Kirim pesan, dan Buka jadwal ini saja. Pilih satu jadwal di kotak
+  Jadwal untuk melihat jadwal lain yang tidak sedang berlangsung.
+- Tabel diperbarui otomatis. Tab di atas tabel berisi jumlah sekaligus saringan: Semua,
+  **Perlu perhatian** (terblokir, terlalu sering keluar layar, atau sisa
+  waktu kurang dari 5 menit), Mengerjakan, Belum mulai, Selesai.
+- Cari peserta lewat nama atau nomor ujian, saring per ruang, atau lewat
+  tombol **Filter** (jurusan, grup).
+- Peserta terblokir punya tombol **Buka blokir**. Aksi lain ada di tombol
+  **⋯** tiap baris: Tambah waktu, Selesaikan, Reset ujian, Reset login.
+- Untuk banyak peserta sekaligus, centang barisnya lalu pakai bilah aksi di
+  atas tabel. Peserta yang statusnya tidak cocok dilewati dan dilaporkan.
+- **Jeda jadwal** menghentikan waktu semua peserta yang sedang mengerjakan.
+- Menu **Lainnya** berisi **Kirim pesan ke peserta** (beserta riwayat pesan)
+  dan **Reset login semua peserta** jadwal itu.
 - Bila peserta terputus, jawaban yang sudah tersimpan tetap ada. Peserta bisa
   masuk kembali dengan nomor ujian dan password yang sama.
 
 ## 6. Setelah ujian
 
-1. **Koreksi** — periksa jawaban esai. Nilai esai disimpan per butir.
-2. **Hasil ujian** — lihat nilai akhir, unduh rekap Excel, atau cetak kartu
-   hasil.
-3. **Summary banksoal** — analisis butir soal: tingkat kesukaran (p), daya
-   beda, dan sebaran distraktor. Klik **Generate** untuk menghitung ulang.
-4. **Ledger peserta** — riwayat lengkap jawaban peserta per butir.
+1. Di menu **Koreksi**, nilai jawaban uraian dan isian manual. Angka merah di menu
+   menunjukkan jawaban yang belum dikoreksi.
+   - Pilih jadwal (jadwal dengan sisa koreksi ada di atas), lalu pilih cara:
+     **Per soal** (satu nomor untuk semua peserta, disarankan supaya
+     penilaian konsisten) atau **Per peserta**.
+   - Soal dan kunci/rubrik tampil sekali di atas. Isi nilai 0 sampai 100,
+     tekan **Enter**; kursor pindah ke jawaban berikutnya. Tombol 0 / 50 / 100
+     langsung menyimpan. Catatan boleh dikosongkan.
+   - Tab **Belum dikoreksi / Sudah** dan bilah progres menunjukkan sisa
+     pekerjaan. Nilai yang sudah disimpan bisa diubah kapan saja; nilai akhir
+     peserta dihitung ulang otomatis.
+   - Guru hanya melihat jadwal yang memakai bank soal miliknya atau mapel
+     yang ia koreksi.
+2. Menu **Hasil ujian** berisi ringkasan jadwal (peserta, rata-rata, tertinggi,
+   terendah) dan daftar semua peserta terdaftar. Tab **Menunggu koreksi**
+   berisi peserta yang sudah mengumpulkan tapi uraiannya belum dinilai;
+   tombol **Koreksi** membuka koreksi peserta itu. **Detail** menampilkan
+   jawaban per soal (saring **Salah saja** atau **Ragu**) dan tombol
+   **Cetak ▾** tanpa/dengan kunci. Rekap diunduh lewat **Unduh Excel**.
+3. Menu **Analisis soal** menampilkan, per bank soal, tingkat kesukaran (p),
+   daya beda, dan sebaran pengecoh. Halaman menyebut kapan terakhir dihitung dan berapa
+   hasil baru sejak itu; klik **Hitung ulang** untuk memperbarui. Tab
+   **Perlu revisi** berisi soal yang terlalu sukar/mudah atau daya bedanya
+   rendah; **Buka soal** langsung ke editornya.
+4. Menu **Ledger nilai** berisi rekap nilai semua jadwal satu kegiatan, dengan total,
+   rata-rata, peringkat, dan rata-rata kelas. "-" berarti belum ikut,
+   "Menunggu" berarti belum dikoreksi. **Unduh ▾** berisi Excel dan Cetak.
 
 ## 7. Perawatan data
 
-- **Backup bank soal** — menu **Banksoal**, tombol **Backup**. Menghasilkan
-  berkas zip berisi manifest dan media. Pulihkan lewat **Restore**.
-- **Backup sistem** — menu **Instansi**, bagian **Backup sistem**. Menyimpan
-  seluruh tabel dan media ke satu berkas zip.
-- **Hapus data transaksi** — menu **Instansi**, bagian **Hapus data**. Data
-  ujian (attempt, jawaban, koreksi, statistik) dihapus, sedangkan data master
-  dan bank soal tetap. Wajib mengetik `HAPUS DATA` untuk melanjutkan.
+- Backup bank soal: menu **Banksoal**, tombol **Backup**. Hasilnya berkas zip
+  berisi manifest dan media. Pulihkan lewat **Restore**.
+- Backup sistem: menu **Instansi**, bagian **Backup sistem**. Seluruh tabel dan
+  media disimpan ke satu berkas zip.
+- Hapus data transaksi: menu **Instansi**, bagian **Hapus data**. Data ujian
+  (attempt, jawaban, koreksi, statistik) dihapus, sedangkan data master dan
+  bank soal tetap. Ketik `HAPUS DATA` untuk melanjutkan.
 
 ## 8. Impor data dari versi lama
 
@@ -122,7 +161,7 @@ dilewati dan dilaporkan pada ringkasan akhir.
 | Gejala | Penyebab umum | Tindakan |
 |---|---|---|
 | Menu tidak muncul | Izin peran kurang | Periksa **Hak akses** |
-| Peserta tidak bisa login | Sesi lama masih aktif | Reset lewat **Login peserta** |
-| Token ditolak | Token sudah diganti | Buka **Token**, lihat token aktif |
+| Peserta tidak bisa login | Sesi lama masih aktif | **Monitor peserta**, tombol ⋯ di baris peserta, **Reset login** |
+| Token ditolak | Token sudah berganti dan lewat masa tenggang, atau dicabut | Buka **Token**, umumkan token yang tampil |
 | Nilai esai kosong | Belum dikoreksi | Buka **Koreksi** |
 | Cetak tanpa kop | Identitas sekolah kosong | Isi di menu **Instansi** |

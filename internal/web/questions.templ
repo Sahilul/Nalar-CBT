@@ -132,7 +132,7 @@ templ questionFillBody(can CanFunc, v QuestionFillView, csrf string) {
 	<div class="space-y-4">
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<div class="flex min-w-0 items-center gap-3">
-				@pageBack(paths.Admin + "/banksoal", "Kembali ke Bank Soal")
+				@pageBack(paths.Admin + "/banksoal", "Kembali ke bank soal")
 				<div class="min-w-0">
 					<h1 class="page-title">Soal: { v.BankName }</h1>
 					if len(v.Slots) > 0 {

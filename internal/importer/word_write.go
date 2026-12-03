@@ -76,7 +76,7 @@ type docMedia struct {
 
 func (w *docWriter) id() int { w.nextID++; return w.nextID }
 
-// ---------- paragraf sederhana ----------
+// Paragraf sederhana.
 
 func esc(s string) string { return html.EscapeString(s) }
 
@@ -107,7 +107,7 @@ func (w *docWriter) numbered(text string) string {
 	return `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr><w:spacing w:after="60"/></w:pPr>` + run(text, false, 0, "") + "</w:p>"
 }
 
-// ---------- halaman petunjuk ----------
+// Halaman petunjuk.
 
 func (w *docWriter) intro() {
 	b := &w.body
@@ -174,7 +174,7 @@ func keyGuide(t question.Type) string {
 	return ""
 }
 
-// ---------- tabel soal ----------
+// Tabel soal.
 
 type tplRow struct {
 	label  string
@@ -373,7 +373,7 @@ func slotRows(s TemplateSlot) []tplRow {
 	return rows
 }
 
-// ---------- HTML editor ke paragraf Word ----------
+// HTML editor ke paragraf Word.
 
 var mediaSrcRe = regexp.MustCompile(`/(?:adm|dapur)/media/([0-9a-fA-F-]{36})/file`)
 
@@ -645,7 +645,7 @@ func mediaRefFromDesc(desc string, data []byte) (string, bool) {
 	return id, hex.EncodeToString(h[:4]) == sum
 }
 
-// ---------- paket .docx ----------
+// Paket .docx.
 
 const docNS = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ` +
 	`xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ` +

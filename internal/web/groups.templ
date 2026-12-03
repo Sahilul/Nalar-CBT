@@ -33,7 +33,7 @@ templ groupListBody(nodes []GroupNode, parents []SelectOption, flash, errMsg, cs
 			<div class="flex items-center gap-3">
 				if can("group.create") {
 					@ImportDialog(TableUpload{Label: "Import Excel", Title: "Import group", URL: paths.Admin + "/group/import", Template: paths.Admin + "/group/template", Accept: ".xlsx"}, csrf)
-					@CreateDialog("Tambah group", paths.Admin + "/group/baru", csrf, GroupFields(parents))
+					@CreateDialog("Tambah group", paths.Admin + "/group/baru", csrf, GroupFields("new", nil, parents))
 				}
 			</div>
 		</div>
@@ -96,9 +96,9 @@ templ groupListBody(nodes []GroupNode, parents []SelectOption, flash, errMsg, cs
 											@templ.Raw(iconSVG("users", ""))
 											Anggota
 										</a>
-										<a href={ templ.SafeURL(paths.Admin + "/group/" + n.ID + "/edit") } class="row-act row-act-edit">
+										<a href={ templ.SafeURL(paths.Admin + "/group/" + n.ID + "/edit") } class="row-act row-act-edit" data-edit-open>
 											@templ.Raw(iconSVG("pen", ""))
-											Edit
+											Ubah
 										</a>
 										if can("group.delete") {
 											<form method="post" action={ templ.SafeURL(paths.Admin + "/group/hapus") } class="contents" data-confirm={ "Hapus group " + n.Name + "? Tindakan ini tidak dapat dibatalkan." }>
@@ -130,25 +130,13 @@ templ GroupFormPage(sess SessionView, groups []NavGroup, can CanFunc, g *GroupFo
 
 templ groupFormBody(g *GroupFormView, parents []SelectOption, errMsg, csrf string) {
 	<div class="mx-auto max-w-lg">
-		<h1 class="page-title mb-4">Edit Group</h1>
+		<h1 class="page-title mb-4">Ubah group</h1>
 		if errMsg != "" {
 			<div class="alert alert-err mb-4">{ errMsg }</div>
 		}
 		<form method="post" action={ groupFormAction(g) } class="card p-6 space-y-4">
 			@csrfField(csrf)
-			<div>
-				<label for="name" class="label">Nama</label>
-				<input id="name" name="name" type="text" value={ groupName(g) } required class="field w-full"/>
-			</div>
-			<div>
-				<label for="parent_id" class="label">Induk</label>
-				<select id="parent_id" name="parent_id" class="field w-full">
-					<option value="">- tanpa induk -</option>
-					for _, o := range parents {
-						<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
-					}
-				</select>
-			</div>
+			@GroupFields("f", g, parents)
 			<div class="flex justify-between">
 				<a href={ templ.SafeURL(paths.Admin + "/group") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>
@@ -158,7 +146,7 @@ templ groupFormBody(g *GroupFormView, parents []SelectOption, errMsg, csrf strin
 }
 
 templ GroupMemberPage(sess SessionView, groups []NavGroup, can CanFunc, groupName, groupID string, members []GroupMemberView, majors []SelectOption, flash, errMsg, csrf string) {
-	@AdminLayout("Anggota Group", sess, groups, can, groupMemberBody(groupName, groupID, members, majors, flash, errMsg, csrf, can))
+	@AdminLayout("Anggota group", sess, groups, can, groupMemberBody(groupName, groupID, members, majors, flash, errMsg, csrf, can))
 }
 
 // GroupMemberView adalah baris anggota group.

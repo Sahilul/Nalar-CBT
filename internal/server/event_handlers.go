@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -52,8 +51,6 @@ func (a *App) registerScheduleRoutes(admin fiber.Router) {
 	g.Post("/hapus-semua", authmw.RequirePerm("jadwal.delete"), a.handleScheduleDeleteAll)
 	g.Post("/transfer", authmw.RequirePerm("jadwal.update"), a.handleScheduleTransfer)
 	g.Post("/:id/duplikat", authmw.RequirePerm("jadwal.create"), a.handleScheduleDuplicate)
-	g.Post("/:id/token", authmw.RequirePerm("token.create"), a.handleScheduleToken)
-	g.Post("/:id/token/revoke", authmw.RequirePerm("token.delete"), a.handleScheduleTokenRevoke)
 	g.Post("/:id/peserta", authmw.RequirePerm("jadwal.update"), a.handleScheduleStudentAdd)
 	g.Post("/:id/peserta/unggah", authmw.RequirePerm("jadwal.update"), a.handleScheduleStudentUpload)
 }
@@ -96,6 +93,8 @@ func (a *App) handleEventList(c *fiber.Ctx) error {
 		BasePath:          paths.Admin + "/event",
 		CreateURL:         paths.Admin + "/event/baru",
 		CreatePerm:        "event.create",
+		CreateForm:        web.EventFields("new", &web.EventFormView{IsActive: true}),
+		CreateTitle:       "Tambah event",
 		Columns:           eventColumns(),
 		Rows:              rows,
 		Actions:           eventActions(),
@@ -130,7 +129,7 @@ func eventColumns() []web.TableColumn {
 func eventActions() []web.TableAction {
 	return []web.TableAction{
 		{Label: "Detail", Href: paths.Admin + "/event/{id}", Perm: "event.view"},
-		{Label: "Ubah", Href: paths.Admin + "/event/{id}/edit", Perm: "event.update"},
+		{Label: "Ubah", Href: paths.Admin + "/event/{id}/edit", Perm: "event.update", Modal: true},
 	}
 }
 
@@ -154,10 +153,13 @@ func (a *App) handleEventCreate(c *fiber.Ctx) error {
 	in := eventInputFrom(c)
 	id, err := a.events.CreateEvent(c.UserContext(), in)
 	if err != nil {
+		if fromModal(c) {
+			return modalFail(c, eventErrMsg(err))
+		}
 		return a.renderEventForm(c, eventViewFrom(in, ""), eventErrMsg(err))
 	}
 	a.audit(c, "event.create", id.String(), map[string]any{"code": in.Code})
-	return c.Redirect(paths.Admin+"/event?ok="+url.QueryEscape("Event ditambahkan"), fiber.StatusSeeOther)
+	return createDone(c, paths.Admin+"/event?ok="+url.QueryEscape("Event ditambahkan"))
 }
 
 func (a *App) handleEventEdit(c *fiber.Ctx) error {
@@ -179,10 +181,13 @@ func (a *App) handleEventUpdate(c *fiber.Ctx) error {
 	}
 	in := eventInputFrom(c)
 	if err := a.events.UpdateEvent(c.UserContext(), id, in); err != nil {
+		if fromModal(c) {
+			return modalFail(c, eventErrMsg(err))
+		}
 		return a.renderEventForm(c, eventViewFrom(in, id.String()), eventErrMsg(err))
 	}
 	a.audit(c, "event.update", id.String(), map[string]any{"code": in.Code})
-	return c.Redirect(paths.Admin+"/event?ok="+url.QueryEscape("Event diperbarui"), fiber.StatusSeeOther)
+	return editDone(c, paths.Admin+"/event", "Event diperbarui")
 }
 
 func (a *App) handleEventDelete(c *fiber.Ctx) error {
@@ -240,6 +245,7 @@ func (a *App) handleEventDetail(c *fiber.Ctx) error {
 	}
 	v.Majors = a.majorFilterOpts(c)
 	v.Groups = a.groupFilterOpts(c)
+	v.Flash = c.Query("ok")
 	return renderHTML(c, web.EventDetailPage(sess, groups, can, v, c.Query("err"), csrf))
 }
 
@@ -492,6 +498,9 @@ func (a *App) renderEventForm(c *fiber.Ctx, e *web.EventFormView, errMsg string)
 	if !ok {
 		return nil
 	}
+	if fromModal(c) {
+		return modalForm(c, web.EventEditDialog(e, csrf))
+	}
 	return renderHTML(c, web.EventFormPage(sess, groups, can, e, errMsg, csrf))
 }
 
@@ -609,7 +618,7 @@ func (a *App) handleScheduleList(c *fiber.Ctx) error {
 	total := len(rows)
 	rows, page, per := pageTableRows(c, rows, 25)
 	cfg := web.TableConfig{
-		Title:             "Jadwal Ujian",
+		Title:             "Jadwal ujian",
 		BasePath:          paths.Admin + "/jadwal",
 		CreateURL:         paths.Admin + "/jadwal/baru",
 		CreatePerm:        "jadwal.create",
@@ -818,47 +827,6 @@ func (a *App) handleScheduleDuplicate(c *fiber.Ctx) error {
 	return c.Redirect(paths.Admin+"/jadwal?ok="+url.QueryEscape("Jadwal diduplikasi"), fiber.StatusSeeOther)
 }
 
-func (a *App) handleScheduleToken(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "jadwal tidak ditemukan")
-	}
-	back := paths.Admin + "/jadwal/" + id.String()
-	if c.Query("back") == "token" {
-		back = paths.Admin + "/token"
-	}
-	ttl := a.settings.GetInt(c.UserContext(), "security.token_ttl")
-	if ttl <= 0 {
-		ttl = 900
-	}
-	var by uuid.UUID
-	if sess, ok := authmw.SessionFrom(c); ok {
-		by, _ = uuid.Parse(sess.UserID)
-	}
-	token, _, err := a.events.GenerateToken(c.UserContext(), id, time.Duration(ttl)*time.Second, by)
-	if err != nil {
-		return c.Redirect(back+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
-	}
-	a.audit(c, "token.create", id.String(), map[string]any{"ttl_sec": ttl})
-	return c.Redirect(back+"?ok="+url.QueryEscape("Token dibuat: "+token), fiber.StatusSeeOther)
-}
-
-func (a *App) handleScheduleTokenRevoke(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "jadwal tidak ditemukan")
-	}
-	back := paths.Admin + "/jadwal/" + id.String()
-	if c.Query("back") == "token" {
-		back = paths.Admin + "/token"
-	}
-	if err := a.events.RevokeToken(c.UserContext(), id); err != nil {
-		return c.Redirect(back+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
-	}
-	a.audit(c, "token.revoke", id.String(), nil)
-	return c.Redirect(back+"?ok="+url.QueryEscape("Token dicabut"), fiber.StatusSeeOther)
-}
-
 func (a *App) handleScheduleStudentAdd(c *fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
@@ -942,10 +910,12 @@ func (a *App) handleScheduleDetail(c *fiber.Ctx) error {
 	v := web.ScheduleDetailView{
 		Schedule:  *scheduleViewFromService(sc),
 		Readiness: web.ReadinessView{OK: ready.OK, Problems: ready.Problems},
-		Token:     sc.Token,
 	}
-	if sc.TokenExpiresAt != nil {
-		v.TokenExpiresAt = sc.TokenExpiresAt.Format("2006-01-02 15:04")
+	if st, err := a.tokens.State(c.UserContext()); err == nil && st.Active != nil {
+		v.Token = st.Active.Value
+		if st.NextAt != nil {
+			v.TokenNext = clockText(*st.NextAt)
+		}
 	}
 	for _, p := range parts {
 		v.Parts = append(v.Parts, web.SchedulePartView{

@@ -1,4 +1,4 @@
-# Nalar CBT — compose produksi (PLAN §3.5, F6S.1).
+# Nalar CBT: compose produksi (PLAN §3.5, F6S.1).
 #
 # Profil:
 #   single  <= 3k peserta   : app, worker, postgres, redis, minio
@@ -52,7 +52,7 @@ x-worker: &worker
       condition: service_healthy
 
 services:
-  # --- aplikasi ---------------------------------------------------------
+  # aplikasi
   app:
     <<: *app
     profiles: ["single"]
@@ -94,7 +94,7 @@ services:
       redis-primary:
         condition: service_healthy
 
-  # --- load balancer ----------------------------------------------------
+  # load balancer
   traefik:
     image: traefik:v3.1
     profiles: ["medium", "large"]
@@ -109,7 +109,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     restart: unless-stopped
 
-  # --- database ---------------------------------------------------------
+  # database
   postgres:
     image: postgres:16-alpine
     profiles: ["single", "medium", "large"]
@@ -169,7 +169,7 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # --- cache ------------------------------------------------------------
+  # cache
   redis:
     image: redis:7-alpine
     profiles: ["single", "medium"]
@@ -228,7 +228,7 @@ services:
         condition: service_started
     restart: unless-stopped
 
-  # --- object storage ---------------------------------------------------
+  # object storage
   minio:
     image: minio/minio:latest
     profiles: ["single", "medium", "large"]
@@ -240,7 +240,7 @@ services:
       - miniodata:/data
     restart: unless-stopped
 
-  # --- observability (F6S.5) -------------------------------------------
+  # observability (F6S.5)
   # Prometheus + Grafana. Aktifkan dengan profil "observability", mis.:
   #   docker compose -f deploy/compose.prod.yml --profile single \
   #     --profile observability up -d

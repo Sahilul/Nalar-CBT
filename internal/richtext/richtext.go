@@ -1,7 +1,7 @@
 // Package richtext menormalkan dan menyaring HTML teks soal.
 //
 // Teks soal disimpan sebagai fragmen HTML (dari editor admin) atau teks polos
-// (dari import). Peserta merendernya dengan innerHTML, sehingga server WAJIB
+// (dari import). Peserta merendernya dengan innerHTML, sehingga server wajib
 // menyaring tag/atribut berbahaya (script, on*, javascript:) sebelum disimpan
 // dan sebelum dikirim.
 package richtext

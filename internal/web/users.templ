@@ -68,7 +68,7 @@ func userTableConfig(rows []UserRow, roles []RoleOption, q, roleFilter string, p
 		},
 		Rows:              out,
 		Selectable:        true,
-		Actions:           []TableAction{{Label: "Edit", Href: paths.Admin + "/pengguna/{id}/edit", Perm: "user.update"}},
+		Actions:           []TableAction{{Label: "Ubah", Href: paths.Admin + "/pengguna/{id}/edit", Perm: "user.update", Modal: true}},
 		BulkActions:       []TableAction{{Label: "Hapus terpilih", Method: "post", Perm: "user.delete", Danger: true}},
 		Query:             q,
 		Page:              page,
@@ -81,65 +81,42 @@ func userTableConfig(rows []UserRow, roles []RoleOption, q, roleFilter string, p
 		SearchPlaceholder: "Cari username / nama",
 		CreateURL:         paths.Admin + "/pengguna/baru",
 		CreatePerm:        "user.create",
-		CreateForm:        UserFields(roles),
+		CreateForm:        UserFields("new", nil, roles),
 		CreateTitle:       "Tambah pengguna",
-		Links:             []TableAction{{Label: "Import Excel", Href: paths.Admin + "/pengguna/import", Perm: "user.create"}},
+		Uploads: []TableUpload{{
+			Label:    "Import Excel",
+			Title:    "Import pengguna",
+			URL:      paths.Admin + "/pengguna/import",
+			Template: paths.Admin + "/pengguna/import/template",
+			Perm:     "user.create",
+			Accept:   ".xlsx",
+			Note:     "Kolom: username, nama, email, role, password. Baris pertama adalah header.",
+		}},
 		Filters:           []TableFilter{{Name: "role", Label: "role", Value: roleFilter, Options: roleOpts}},
 	}
 }
 
 // UserFormPage adalah form tambah/edit pengguna.
-templ UserFormPage(sess SessionView, groups []NavGroup, can CanFunc, isEdit bool, id, username, email, name, roleCode string, isActive bool, roles []RoleOption, errMsg, csrf string) {
-	@AdminLayout("Form Pengguna", sess, groups, can, userFormBody(isEdit, id, username, email, name, roleCode, isActive, roles, errMsg, csrf))
+// u nil berarti pengguna baru.
+templ UserFormPage(sess SessionView, groups []NavGroup, can CanFunc, u *UserFormView, roles []RoleOption, errMsg, csrf string) {
+	@AdminLayout("Form pengguna", sess, groups, can, userFormBody(u, roles, errMsg, csrf))
 }
 
-templ userFormBody(isEdit bool, id, username, email, name, roleCode string, isActive bool, roles []RoleOption, errMsg, csrf string) {
+templ userFormBody(u *UserFormView, roles []RoleOption, errMsg, csrf string) {
 	<div class="mx-auto max-w-2xl">
 		<h1 class="page-title mb-4">
-			if isEdit {
-				Edit Pengguna
+			if userIsEdit(u) {
+				Ubah pengguna
 			} else {
-				Tambah Pengguna
+				Tambah pengguna
 			}
 		</h1>
 		if errMsg != "" {
 			<div class="alert alert-err mb-4">{ errMsg }</div>
 		}
-		<form method="post" action={ templ.SafeURL(userFormAction(isEdit, id)) } class="card space-y-4 p-6">
+		<form method="post" action={ templ.SafeURL(UserFormAction(u)) } class="card space-y-4 p-6">
 			@csrfField(csrf)
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<div>
-					<label class="label" for="username">Username</label>
-					<input id="username" name="username" value={ username } required autocomplete="off" class="field w-full"/>
-				</div>
-				<div>
-					<label class="label" for="name">Nama</label>
-					<input id="name" name="name" value={ name } required class="field w-full"/>
-				</div>
-				<div>
-					<label class="label" for="email">Email</label>
-					<input id="email" name="email" type="email" value={ email } class="field w-full"/>
-				</div>
-				<div>
-					<label class="label" for="role">Role</label>
-					<select id="role" name="role" class="field w-full">
-						for _, r := range roles {
-							<option value={ r.Code } selected?={ roleCode == r.Code }>{ r.Name }</option>
-						}
-					</select>
-				</div>
-			</div>
-			<div>
-				<label class="label" for="password">Password</label>
-				<input id="password" name="password" type="password" autocomplete="new-password" class="field w-full"/>
-				if isEdit {
-					<p class="mt-1.5 text-xs text-slate-500">Kosongkan bila password tidak diubah.</p>
-				}
-			</div>
-			<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-				<input type="checkbox" name="is_active" value="1" checked?={ isActive } class="chk"/>
-				Aktif
-			</label>
+			@UserFields("f", u, roles)
 			<div class="flex justify-between">
 				<a href={ templ.SafeURL(paths.Admin + "/pengguna") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>
@@ -148,16 +125,17 @@ templ userFormBody(isEdit bool, id, username, email, name, roleCode string, isAc
 	</div>
 }
 
-func userFormAction(isEdit bool, id string) string {
-	if isEdit {
-		return paths.Admin + "/pengguna/" + id + "/edit"
+// UserFormAction adalah tujuan form pengguna.
+func UserFormAction(u *UserFormView) string {
+	if userIsEdit(u) {
+		return paths.Admin + "/pengguna/" + u.ID + "/edit"
 	}
 	return paths.Admin + "/pengguna/baru"
 }
 
 // UserImportPage adalah halaman upload Excel pengguna.
 templ UserImportPage(sess SessionView, groups []NavGroup, can CanFunc, errMsg string, report []ImportError, csrf string) {
-	@AdminLayout("Import Pengguna", sess, groups, can, userImportBody(errMsg, report, csrf))
+	@AdminLayout("Import pengguna", sess, groups, can, userImportBody(errMsg, report, csrf))
 }
 
 // ImportError adalah satu baris gagal saat import.
@@ -169,7 +147,7 @@ type ImportError struct {
 templ userImportBody(errMsg string, report []ImportError, csrf string) {
 	<div class="mx-auto max-w-2xl">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-			<h1 class="page-title">Import Pengguna</h1>
+			<h1 class="page-title">Import pengguna</h1>
 			<a href={ templ.SafeURL(paths.Admin + "/pengguna") } class="btn btn-secondary">
 				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
 				Kembali

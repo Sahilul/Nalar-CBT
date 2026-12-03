@@ -14,7 +14,7 @@
     });
   }
 
-  // --- buka / tutup modal ---
+  // Buka/tutup modal.
   var cur = null, opener = null;
   function open(name, btn) {
     var m = $('[data-gm-modal="' + name + '"]');
@@ -56,7 +56,7 @@
     btn.textContent = text;
   }
 
-  // --- modal Tambah: cari peserta, centang, simpan ---
+  // Modal Tambah: cari peserta, centang, simpan.
   var addForm = $("[data-gm-add]");
   var picked = {}; // id -> true, bertahan saat pencarian diganti
   var timer = null, seq = 0, resetting = false;
@@ -152,7 +152,7 @@
     });
   }
 
-  // --- modal Impor: tempel nomor ujian, cek, centang, simpan ---
+  // Modal Impor: tempel nomor ujian, cek, centang, simpan.
   var paste = $("[data-gm-paste]");
   var result = $("[data-gm-result]");
   function countNos() {

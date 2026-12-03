@@ -46,10 +46,29 @@ type Attempt struct {
 
 // ExamService mengelola attempt ujian.
 type ExamService struct {
-	q     *gen.Queries
-	pool  *pgxpool.Pool
-	store *exam.Store
-	pidx  paketIndexCache
+	q      *gen.Queries
+	pool   *pgxpool.Pool
+	store  *exam.Store
+	pidx   paketIndexCache
+	notify func(ctx context.Context, attemptID uuid.UUID)
+}
+
+// SetNotifier memasang fungsi yang dipanggil setiap kali status attempt
+// berubah (mulai, keluar layar, pindah bagian, jeda, selesai, dinilai).
+// Dipakai Monitor untuk pembaruan langsung. Dijalankan di goroutine sendiri
+// supaya permintaan peserta tidak ikut menunggu.
+func (s *ExamService) SetNotifier(fn func(ctx context.Context, attemptID uuid.UUID)) { s.notify = fn }
+
+func (s *ExamService) changed(id uuid.UUID) {
+	if s.notify == nil {
+		return
+	}
+	fn := s.notify
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		fn(ctx, id)
+	}()
 }
 
 // NewExamService membuat ExamService.
@@ -140,6 +159,7 @@ func (s *ExamService) StartAttempt(ctx context.Context, id uuid.UUID, duration, 
 	if err := s.saveState(ctx, id, next); err != nil {
 		return Attempt{}, err
 	}
+	s.changed(id)
 	return s.GetAttempt(ctx, id)
 }
 
@@ -202,6 +222,7 @@ func (s *ExamService) applyEvent(ctx context.Context, id uuid.UUID, ev attempt.E
 	}); err != nil {
 		return Attempt{}, err
 	}
+	s.changed(id)
 	return s.GetAttempt(ctx, id)
 }
 
@@ -504,26 +525,13 @@ var ErrTokenInvalid = errors.New("token tidak valid")
 // ErrTokenExpired dikembalikan bila token kedaluwarsa.
 var ErrTokenExpired = errors.New("token kedaluwarsa")
 
-// ValidateToken memeriksa token jadwal.
-func (s *ExamService) ValidateToken(ctx context.Context, scheduleID uuid.UUID, token string) error {
+// ScheduleUsesToken melaporkan apakah jadwal meminta token ujian global.
+func (s *ExamService) ScheduleUsesToken(ctx context.Context, scheduleID uuid.UUID) (bool, error) {
 	row, err := s.q.GetExamSchedule(ctx, scheduleID)
 	if err != nil {
-		return ErrTokenInvalid
+		return false, ErrTokenInvalid
 	}
-	if !row.UseToken {
-		return nil
-	}
-	// Token wajib tetapi belum dibuat atau sudah dicabut.
-	if row.Token == "" {
-		return ErrTokenInvalid
-	}
-	if !strings.EqualFold(strings.TrimSpace(token), row.Token) {
-		return ErrTokenInvalid
-	}
-	if row.TokenExpiresAt.Valid && time.Now().After(row.TokenExpiresAt.Time) {
-		return ErrTokenExpired
-	}
-	return nil
+	return row.UseToken, nil
 }
 
 // ScheduleConfig adalah konfigurasi jadwal untuk memulai ujian.
@@ -639,17 +647,37 @@ func (s *ExamService) InvalidatePaketByBank(ctx context.Context, bankID uuid.UUI
 // Penyebut adalah seluruh soal paket (lihat ScoreAttempt). Bila ada esai
 // terjawab yang belum dikoreksi, nilai tidak disimpan dan needsManual=true.
 func (s *ExamService) Grade(ctx context.Context, attemptID uuid.UUID) (float64, bool, error) {
-	att, err := s.GetAttempt(ctx, attemptID)
+	res, err := s.Evaluate(ctx, attemptID)
 	if err != nil {
 		return 0, false, err
+	}
+	score, needsManual := res.Score, res.NeedsManual
+	if !needsManual {
+		if err := s.q.SetAttemptScore(ctx, gen.SetAttemptScoreParams{
+			ID:    attemptID,
+			Score: numericFromFloat(score),
+		}); err != nil {
+			return 0, false, err
+		}
+		s.changed(attemptID)
+	}
+	return score, needsManual, nil
+}
+
+// Evaluate menilai attempt tanpa menyimpan: nilai akhir, nilai per part, dan
+// skor tiap soal (dipakai Grade dan detail hasil).
+func (s *ExamService) Evaluate(ctx context.Context, attemptID uuid.UUID) (GradeResult, error) {
+	att, err := s.GetAttempt(ctx, attemptID)
+	if err != nil {
+		return GradeResult{}, err
 	}
 	answers, err := s.ListAnswers(ctx, attemptID)
 	if err != nil {
-		return 0, false, err
+		return GradeResult{}, err
 	}
 	paket, err := s.GetPaket(ctx, att.ScheduleID, DefaultPaketTTL)
 	if err != nil {
-		return 0, false, err
+		return GradeResult{}, err
 	}
 	// Kunci jawaban seluruh soal paket (bukan hanya yang dijawab).
 	ids := make([]uuid.UUID, 0, 64)
@@ -664,7 +692,7 @@ func (s *ExamService) Grade(ctx context.Context, attemptID uuid.UUID) (float64, 
 	if len(ids) > 0 {
 		rows, qerr := s.q.ListQuestionsForGrading(ctx, ids)
 		if qerr != nil {
-			return 0, false, qerr
+			return GradeResult{}, qerr
 		}
 		for _, r := range rows {
 			questions[r.ID] = r
@@ -673,7 +701,7 @@ func (s *ExamService) Grade(ctx context.Context, attemptID uuid.UUID) (float64, 
 	// Nilai koreksi manual (skala 0-100), ambil yang terbaru per soal.
 	reviewRows, err := s.q.ListEssayReviews(ctx, attemptID)
 	if err != nil {
-		return 0, false, err
+		return GradeResult{}, err
 	}
 	reviews := make(map[uuid.UUID]float64, len(reviewRows))
 	for _, r := range reviewRows {
@@ -713,23 +741,13 @@ func (s *ExamService) Grade(ctx context.Context, attemptID uuid.UUID) (float64, 
 	for _, a := range answers {
 		ansMap[a.QuestionID] = a.Answer
 	}
-	res := ScoreAttempt(gparts, ansMap, reviews)
-	score, needsManual := res.Score, res.NeedsManual
-	if !needsManual {
-		if err := s.q.SetAttemptScore(ctx, gen.SetAttemptScoreParams{
-			ID:    attemptID,
-			Score: numericFromFloat(score),
-		}); err != nil {
-			return 0, false, err
-		}
-	}
-	return score, needsManual, nil
+	return ScoreAttempt(gparts, ansMap, reviews), nil
 }
 
 // ErrAttemptNotFound dikembalikan bila attempt tidak ada.
 var ErrAttemptNotFound = errors.New("attempt tidak ditemukan")
 
-// WrapNotFound membungkus error menjadi pesan yang ramah.
+// WrapNotFound membungkus err dengan ErrAttemptNotFound.
 func WrapNotFound(err error) error {
 	if err == nil {
 		return nil

@@ -105,7 +105,7 @@ UPDATE event_sessions SET is_default = false WHERE event_id = $1;
 -- name: ListExamSchedules :many
 SELECT sc.id, sc.event_id, sc.session_id, sc.room_id, sc.name, sc.duration_min,
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
-       sc.token, sc.token_expires_at, sc.target_group_id, sc.is_active,
+       sc.target_group_id, sc.is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
        sc.created_at, sc.updated_at,
        e.name AS event_name,
@@ -124,7 +124,7 @@ ORDER BY e.name, sc.name;
 -- name: GetExamSchedule :one
 SELECT sc.id, sc.event_id, sc.session_id, sc.room_id, sc.name, sc.duration_min,
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
-       sc.token, sc.token_expires_at, sc.target_group_id, sc.is_active,
+       sc.target_group_id, sc.is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
        sc.created_at, sc.updated_at,
        e.name AS event_name,
@@ -154,11 +154,6 @@ SET session_id = $2, room_id = $3, name = $4, duration_min = $5, min_submit_min 
     shuffle_questions = $7, shuffle_options = $8, show_result = $9,
     target_group_id = $10, is_active = $11, transition_sec = $12, allow_void = $13,
     use_token = $14, updated_at = now()
-WHERE id = $1;
-
--- name: SetExamScheduleToken :exec
-UPDATE exam_schedules
-SET token = $2, token_expires_at = $3, updated_at = now()
 WHERE id = $1;
 
 -- name: TransferExamSchedules :execrows
@@ -228,38 +223,19 @@ WHERE r.event_id = $1
   AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR r.id = $2)
 ORDER BY r.name, m.seat_no, s.name;
 
--- name: InsertScheduleToken :exec
-INSERT INTO schedule_tokens (schedule_id, token, created_by, expires_at)
-VALUES ($1, $2, $3, $4);
 
--- name: RevokeScheduleToken :exec
-WITH s AS (
-    UPDATE exam_schedules SET token = '', token_expires_at = NULL, updated_at = now()
-    WHERE id = $1
-)
-UPDATE schedule_tokens SET revoked_at = now()
-WHERE schedule_id = $1 AND revoked_at IS NULL AND expires_at > now();
-
--- name: IncrementScheduleTokenUse :exec
-UPDATE schedule_tokens SET used_count = used_count + 1
-WHERE id = (
-    SELECT t.id FROM schedule_tokens t
-    WHERE t.schedule_id = $1 AND upper(t.token) = upper(sqlc.arg(token)::text)
-    ORDER BY t.created_at DESC LIMIT 1
-);
-
--- name: ListRecentScheduleTokens :many
-SELECT t.id, t.schedule_id, t.token, t.created_at, t.expires_at, t.revoked_at, t.used_count,
-       s.name AS schedule_name, COALESCE(u.name, '') AS created_by_name
-FROM schedule_tokens t
-JOIN exam_schedules s ON s.id = t.schedule_id
-LEFT JOIN users u ON u.id = t.created_by
-ORDER BY t.created_at DESC
-LIMIT $1;
-
--- name: LatestScheduleTokenRevoked :one
-SELECT COALESCE((
-    SELECT t.revoked_at IS NOT NULL FROM schedule_tokens t
-    WHERE t.schedule_id = $1
-    ORDER BY t.created_at DESC LIMIT 1
-), false)::bool AS revoked;
+-- name: ListRunningScheduleIDs :many
+-- Jadwal yang sedang berlangsung: aktif, event mencakup hari ini, jam sesi
+-- sedang berjalan (atau tanpa sesi), ditambah jadwal yang masih punya
+-- peserta mengerjakan.
+SELECT sc.id, sc.name, e.name AS event_name, COALESCE(s.name, '')::text AS session_name
+FROM exam_schedules sc
+JOIN events e ON e.id = sc.event_id
+LEFT JOIN event_sessions s ON s.id = sc.session_id
+WHERE (sc.is_active
+       AND (e.starts_on IS NULL OR e.starts_on <= CURRENT_DATE)
+       AND (e.ends_on IS NULL OR e.ends_on >= CURRENT_DATE)
+       AND (sc.session_id IS NULL OR now() BETWEEN s.starts_at AND s.ends_at))
+   OR EXISTS (SELECT 1 FROM exam_attempts a
+              WHERE a.schedule_id = sc.id AND a.status IN ('in_progress', 'paused', 'transition', 'blocked'))
+ORDER BY sc.name, e.name;

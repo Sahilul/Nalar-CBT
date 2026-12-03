@@ -673,9 +673,9 @@ func supportFormBody(s *SupportFormView, kindOptions []SupportKindOption, errMsg
 
 func supportFormTitle(s *SupportFormView) string {
 	if s.ID == "" {
-		return "Referensi Baru"
+		return "Referensi baru"
 	}
-	return "Ubah Referensi"
+	return "Ubah referensi"
 }
 
 func supportFormAction(s *SupportFormView) string {

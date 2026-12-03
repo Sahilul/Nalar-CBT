@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,22 +24,6 @@ type CorrectableBank struct {
 	Name        string    `json:"name"`
 	SubjectID   uuid.UUID `json:"subject_id"`
 	SubjectName string    `json:"subject_name"`
-}
-
-// EssayAnswer adalah satu jawaban esai yang perlu dikoreksi.
-type EssayAnswer struct {
-	AttemptID    uuid.UUID       `json:"attempt_id"`
-	QuestionID   uuid.UUID       `json:"question_id"`
-	Answer       json.RawMessage `json:"answer"`
-	UpdatedAt    time.Time       `json:"updated_at"`
-	QuestionType int16           `json:"question_type"`
-	Payload      json.RawMessage `json:"payload"`
-	AnswerKey    json.RawMessage `json:"answer_key"`
-	StudentID    uuid.UUID       `json:"student_id"`
-	ExamNo       string          `json:"exam_no"`
-	StudentName  string          `json:"student_name"`
-	ScheduleID   uuid.UUID       `json:"schedule_id"`
-	ScheduleName string          `json:"schedule_name"`
 }
 
 // EssayReviewRow adalah log koreksi satu jawaban.
@@ -92,44 +77,6 @@ func (s *CorrectionService) ListBanks(ctx context.Context, userID uuid.UUID) ([]
 		})
 	}
 	return out, nil
-}
-
-// ListAnswers mengembalikan jawaban esai pada satu jadwal.
-func (s *CorrectionService) ListAnswers(ctx context.Context, scheduleID uuid.UUID, limit, offset int32) ([]EssayAnswer, int64, error) {
-	rows, err := s.q.ListEssayAnswers(ctx, gen.ListEssayAnswersParams{
-		ScheduleID: scheduleID,
-		Column2:    essayTypes,
-		Limit:      limit,
-		Offset:     offset,
-	})
-	if err != nil {
-		return nil, 0, err
-	}
-	total, err := s.q.CountEssayAnswers(ctx, gen.CountEssayAnswersParams{
-		ScheduleID: scheduleID,
-		Column2:    essayTypes,
-	})
-	if err != nil {
-		return nil, 0, err
-	}
-	out := make([]EssayAnswer, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, EssayAnswer{
-			AttemptID:    r.AttemptID,
-			QuestionID:   r.QuestionID,
-			Answer:       json.RawMessage(r.Answer),
-			UpdatedAt:    r.UpdatedAt,
-			QuestionType: r.QuestionType,
-			Payload:      json.RawMessage(r.Payload),
-			AnswerKey:    json.RawMessage(r.AnswerKey),
-			StudentID:    r.StudentID,
-			ExamNo:       r.ExamNo,
-			StudentName:  r.StudentName,
-			ScheduleID:   r.ScheduleID,
-			ScheduleName: r.ScheduleName,
-		})
-	}
-	return out, total, nil
 }
 
 // SaveReview menyimpan nilai manual satu jawaban esai.
@@ -186,4 +133,173 @@ func (s *CorrectionService) ListReviews(ctx context.Context, attemptID uuid.UUID
 		})
 	}
 	return out, nil
+}
+
+// CorrectionSchedule adalah jadwal yang punya jawaban koreksi manual.
+type CorrectionSchedule struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	EventName string    `json:"event_name"`
+	Total     int64     `json:"total"`
+	Done      int64     `json:"done"`
+}
+
+// Schedules mengembalikan jadwal yang perlu/pernah dikoreksi, jadwal dengan
+// sisa koreksi di atas. userID nil = semua jadwal (admin/operator).
+func (s *CorrectionService) Schedules(ctx context.Context, userID *uuid.UUID) ([]CorrectionSchedule, error) {
+	var uid pgtype.UUID
+	if userID != nil {
+		uid = pgtype.UUID{Bytes: *userID, Valid: true}
+	}
+	rows, err := s.q.ListCorrectionSchedules(ctx, gen.ListCorrectionSchedulesParams{Types: essayTypes, UserID: uid})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CorrectionSchedule, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, CorrectionSchedule{ID: r.ID, Name: r.Name, EventName: r.EventName, Total: r.Total, Done: r.Done})
+	}
+	return out, nil
+}
+
+// CanCorrect melaporkan apakah pengguna (guru) boleh mengoreksi jadwal:
+// jadwal memakai bank miliknya atau bank mapel yang ia koreksi.
+func (s *CorrectionService) CanCorrect(ctx context.Context, scheduleID, userID uuid.UUID) (bool, error) {
+	return s.q.CanCorrectSchedule(ctx, gen.CanCorrectScheduleParams{ScheduleID: scheduleID, UserID: userID})
+}
+
+// CorrectionQuestion adalah satu soal koreksi manual di jadwal beserta progresnya.
+type CorrectionQuestion struct {
+	ID           uuid.UUID       `json:"id"`
+	Sequence     int32           `json:"sequence"`
+	BankCode     string          `json:"bank_code"`
+	QuestionType int16           `json:"question_type"`
+	Payload      json.RawMessage `json:"payload"`
+	AnswerKey    json.RawMessage `json:"answer_key"`
+	Total        int             `json:"total"`
+	Done         int             `json:"done"`
+}
+
+// CorrectionStudent adalah satu peserta yang punya jawaban koreksi manual.
+type CorrectionStudent struct {
+	ID     uuid.UUID `json:"id"`
+	ExamNo string    `json:"exam_no"`
+	Name   string    `json:"name"`
+	Total  int       `json:"total"`
+	Done   int       `json:"done"`
+}
+
+// CorrectionItem adalah satu jawaban beserta nilai koreksi terbarunya.
+type CorrectionItem struct {
+	AttemptID    uuid.UUID       `json:"attempt_id"`
+	QuestionID   uuid.UUID       `json:"question_id"`
+	StudentID    uuid.UUID       `json:"student_id"`
+	ExamNo       string          `json:"exam_no"`
+	StudentName  string          `json:"student_name"`
+	QuestionType int16           `json:"question_type"`
+	Answer       json.RawMessage `json:"answer"`
+	Score        *float64        `json:"score"`
+	Note         string          `json:"note"`
+	ReviewerName string          `json:"reviewer_name"`
+	ReviewedAt   *time.Time      `json:"reviewed_at"`
+}
+
+// CorrectionFilter menyaring jawaban koreksi. State: "" semua, "pending"
+// belum dikoreksi, "done" sudah.
+type CorrectionFilter struct {
+	QuestionID *uuid.UUID
+	StudentID  *uuid.UUID
+	State      string
+	Limit      int
+	Offset     int
+}
+
+// CorrectionView adalah isi halaman koreksi satu jadwal: daftar soal dan
+// peserta dengan progresnya, progres total, serta jawaban yang tersaring.
+type CorrectionView struct {
+	Questions []CorrectionQuestion `json:"questions"`
+	Students  []CorrectionStudent  `json:"students"`
+	Total     int                  `json:"total"`
+	Done      int                  `json:"done"`
+	// Pending/DoneCount menghitung jawaban dalam saringan soal/peserta (untuk tab).
+	PendingCount int              `json:"pending_count"`
+	DoneCount    int              `json:"done_count"`
+	Items        []CorrectionItem `json:"items"`
+	ItemTotal    int              `json:"item_total"`
+}
+
+// View menyusun isi halaman koreksi satu jadwal.
+func (s *CorrectionService) View(ctx context.Context, scheduleID uuid.UUID, f CorrectionFilter) (CorrectionView, error) {
+	rows, err := s.q.ListCorrectionItems(ctx, gen.ListCorrectionItemsParams{ScheduleID: scheduleID, Types: essayTypes})
+	if err != nil {
+		return CorrectionView{}, err
+	}
+	v := CorrectionView{Questions: []CorrectionQuestion{}, Students: []CorrectionStudent{}, Items: []CorrectionItem{}}
+	qIdx := map[uuid.UUID]int{}
+	sIdx := map[uuid.UUID]int{}
+	var picked []CorrectionItem
+	for _, r := range rows {
+		qi, ok := qIdx[r.QuestionID]
+		if !ok {
+			qi = len(v.Questions)
+			qIdx[r.QuestionID] = qi
+			v.Questions = append(v.Questions, CorrectionQuestion{
+				ID: r.QuestionID, Sequence: r.Sequence, BankCode: r.BankCode, QuestionType: r.QuestionType,
+				Payload: json.RawMessage(r.Payload), AnswerKey: json.RawMessage(r.AnswerKey),
+			})
+		}
+		si, ok := sIdx[r.StudentID]
+		if !ok {
+			si = len(v.Students)
+			sIdx[r.StudentID] = si
+			v.Students = append(v.Students, CorrectionStudent{ID: r.StudentID, ExamNo: r.ExamNo, Name: r.StudentName})
+		}
+		v.Questions[qi].Total++
+		v.Students[si].Total++
+		v.Total++
+		if r.Reviewed {
+			v.Questions[qi].Done++
+			v.Students[si].Done++
+			v.Done++
+		}
+		if f.QuestionID != nil && *f.QuestionID != r.QuestionID {
+			continue
+		}
+		if f.StudentID != nil && *f.StudentID != r.StudentID {
+			continue
+		}
+		if r.Reviewed {
+			v.DoneCount++
+		} else {
+			v.PendingCount++
+		}
+		if (f.State == "pending" && r.Reviewed) || (f.State == "done" && !r.Reviewed) {
+			continue
+		}
+		it := CorrectionItem{
+			AttemptID: r.AttemptID, QuestionID: r.QuestionID, StudentID: r.StudentID,
+			ExamNo: r.ExamNo, StudentName: r.StudentName, QuestionType: r.QuestionType,
+			Answer: json.RawMessage(r.Answer),
+		}
+		if r.Reviewed {
+			if fv, ferr := r.ReviewScore.Float64Value(); ferr == nil && fv.Valid {
+				sc := fv.Float64
+				it.Score = &sc
+			}
+			it.Note, it.ReviewerName = r.ReviewNote, r.ReviewerName
+			at := r.ReviewedAt
+			it.ReviewedAt = &at
+		}
+		picked = append(picked, it)
+	}
+	sort.SliceStable(v.Students, func(i, j int) bool { return v.Students[i].ExamNo < v.Students[j].ExamNo })
+	v.ItemTotal = len(picked)
+	if f.Offset < len(picked) {
+		end := len(picked)
+		if f.Limit > 0 && f.Offset+f.Limit < end {
+			end = f.Offset + f.Limit
+		}
+		v.Items = picked[f.Offset:end]
+	}
+	return v, nil
 }

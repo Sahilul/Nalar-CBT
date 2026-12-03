@@ -1,12 +1,15 @@
 package server
 
 import (
-	"fmt"
+	"context"
+	"net/url"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 
 	"nalar/internal/http/authmw"
+	"nalar/internal/paths"
 	"nalar/internal/web"
 )
 
@@ -14,58 +17,31 @@ import (
 // dimuat static/pages.js dari API JSON yang sudah ada.
 func (a *App) registerOpsPages(admin fiber.Router) {
 	admin.Get("/token", a.adminPage("token.view", "token", func(c *fiber.Ctx, sess web.SessionView, groups []web.NavGroup, can web.CanFunc) error {
-		list, err := a.events.ListSchedules(c.UserContext(), "")
+		d, err := a.tokenPageData(c.UserContext())
 		if err != nil {
 			return err
-		}
-		now := time.Now()
-		rows := make([]web.TokenRow, 0, len(list))
-		for _, s := range list {
-			r := web.TokenRow{
-				ID: s.ID.String(), Name: s.Name, Event: s.EventName,
-				Session: s.SessionName, Room: s.RoomName, Token: s.Token, Active: s.IsActive,
-			}
-			if s.TokenExpiresAt != nil {
-				r.ExpiresAt = s.TokenExpiresAt.Local().Format("02/01/2006 15:04")
-				r.Expired = s.TokenExpiresAt.Before(now)
-			}
-			rows = append(rows, r)
-		}
-		d := web.TokenPageData{Rows: rows, TTLText: ttlText(a.settings.GetInt(c.UserContext(), "security.token_ttl"))}
-		logs, err := a.events.RecentTokens(c.UserContext(), 20)
-		if err != nil {
-			return err
-		}
-		for _, l := range logs {
-			st := "aktif"
-			switch {
-			case l.RevokedAt != nil:
-				st = "dicabut"
-			case l.ExpiresAt.Before(now):
-				st = "kedaluwarsa"
-			}
-			d.Logs = append(d.Logs, web.TokenLogRow{
-				Schedule: l.ScheduleName, Token: l.Token, CreatedBy: l.CreatedBy,
-				CreatedAt: l.CreatedAt.Local().Format("02/01/2006 15:04"),
-				ExpiresAt: l.ExpiresAt.Local().Format("02/01/2006 15:04"),
-				Status:    st, UsedCount: l.UsedCount,
-			})
 		}
 		return renderHTML(c, web.TokenPage(sess, groups, can, d, c.Query("ok"), c.Query("err"), a.csrfOf(c)))
 	}))
+	admin.Get("/token/aktif.json", authmw.RequirePerm("token.view"), a.handleTokenState)
+	admin.Post("/token/baru", authmw.RequirePerm("token.create"), a.handleTokenCreate)
+	admin.Post("/token/cabut", authmw.RequirePerm("token.delete"), a.handleTokenRevoke)
+
+	// Halaman Ujian peserta dan Login peserta digabung ke Monitor (2026-12-03).
+	for _, old := range []string{"/ujian-peserta", "/login-peserta"} {
+		admin.Get(old, func(c *fiber.Ctx) error { return c.Redirect(paths.Admin+"/monitor", fiber.StatusMovedPermanently) })
+	}
 
 	pages := []struct {
 		path, perm, kind, title, sub string
 		schedules, events            bool
 		perms                        []string
 	}{
-		{"/monitor", "monitor.view", "monitor", "Monitor Ujian", "Pantau peserta secara langsung. Data diperbarui otomatis.", true, false, []string{"monitor.reset", "monitor.finish", "jadwal.pause"}},
-		{"/ujian-peserta", "monitor.view", "ujian-peserta", "Ujian Peserta", "Daftar pengerjaan peserta per jadwal. Reset mengembalikan peserta ke belum mulai.", true, false, []string{"monitor.reset", "monitor.finish", "jadwal.pause"}},
-		{"/login-peserta", "monitor.reset", "login-peserta", "Login Peserta", "", true, false, []string{"monitor.reset"}},
-		{"/koreksi", "koreksi.view", "koreksi", "Koreksi Uraian", "Beri nilai jawaban uraian dan isian yang dinilai manual.", true, false, []string{"koreksi.save"}},
-		{"/hasil", "hasil.view", "hasil", "Hasil Ujian", "", true, false, []string{"hasil.detail"}},
-		{"/summary", "summary.view", "summary", "Summary Bank Soal", "Analisis butir: tingkat kesukaran, daya beda, dan pengecoh.", false, false, []string{"summary.generate"}},
-		{"/ledger", "ledger.view", "ledger", "Ledger Nilai", "Rekap nilai peserta untuk semua jadwal dalam satu kegiatan.", false, true, nil},
+		{"/monitor", "monitor.view", "monitor", "Monitor ujian", "", true, false, []string{"monitor.reset", "monitor.finish", "jadwal.pause"}},
+		{"/koreksi", "koreksi.view", "koreksi", "Koreksi uraian", "Beri nilai jawaban uraian dan isian yang dinilai manual.", true, false, []string{"koreksi.save"}},
+		{"/hasil", "hasil.view", "hasil", "Hasil ujian", "", true, false, []string{"hasil.detail"}},
+		{"/summary", "summary.view", "summary", "Analisis soal", "Tingkat kesukaran, daya beda, dan pengecoh tiap butir dari hasil ujian.", false, false, []string{"summary.generate"}},
+		{"/ledger", "ledger.view", "ledger", "Ledger nilai", "Rekap nilai peserta untuk semua jadwal dalam satu kegiatan.", false, true, nil},
 		{"/setting", "setting.view", "setting", "Setting", "", false, false, []string{"setting.update", "setting.shortcut", "setting.device", "setting.backup"}},
 	}
 	for _, p := range pages {
@@ -84,18 +60,21 @@ func (a *App) registerOpsPages(admin fiber.Router) {
 				for _, s := range list {
 					label := s.Name
 					if s.EventName != "" {
-						label += " - " + s.EventName
+						label += " · " + s.EventName
 					}
 					if s.SessionName != "" {
-						label += " (" + s.SessionName + ")"
+						label += " · " + s.SessionName
 					}
 					op.Schedules = append(op.Schedules, web.SelectOption{Value: s.ID.String(), Label: label})
 				}
 			}
-			if p.kind == "monitor" || p.kind == "ujian-peserta" || p.kind == "hasil" || p.kind == "ledger" {
+			if p.kind == "monitor" || p.kind == "hasil" || p.kind == "ledger" {
 				op.Majors = a.majorFilterOpts(c)
 				op.Groups = a.groupFilterOpts(c)
-				op.Rooms = a.roomFilterOpts(c, "")
+				// Ruang di Monitor disaring dari kolom ruang peserta (pages.js).
+				if p.kind != "monitor" {
+					op.Rooms = a.roomFilterOpts(c, "")
+				}
 			}
 			if p.events {
 				list, err := a.events.ListEvents(ctx, "")
@@ -118,18 +97,90 @@ func (a *App) csrfOf(c *fiber.Ctx) string {
 	return ""
 }
 
-// ttlText memformat masa berlaku token (detik) agar mudah dibaca.
-func ttlText(sec int) string {
-	if sec <= 0 {
-		sec = 900
+// clockText memformat jam token untuk halaman Token (08.15).
+func clockText(t time.Time) string { return t.Local().Format("15.04") }
+
+func (a *App) tokenPageData(ctx context.Context) (web.TokenPageData, error) {
+	st, err := a.tokens.State(ctx)
+	if err != nil {
+		return web.TokenPageData{}, err
 	}
-	d := time.Duration(sec) * time.Second
-	switch {
-	case d%time.Hour == 0:
-		return fmt.Sprintf("%d jam", int(d.Hours()))
-	case d%time.Minute == 0:
-		return fmt.Sprintf("%d menit", int(d.Minutes()))
-	default:
-		return fmt.Sprintf("%d detik", sec)
+	d := web.TokenPageData{IntervalMin: st.IntervalMin}
+	if st.Active != nil {
+		d.Active = st.Active.Value
+		if st.NextAt != nil {
+			d.NextAtISO = st.NextAt.UTC().Format(time.RFC3339)
+			d.NextAtText = clockText(*st.NextAt)
+		}
 	}
+	if st.Previous != nil && st.GraceUntil != nil {
+		d.Previous, d.GraceText = st.Previous.Value, clockText(*st.GraceUntil)
+	}
+	logs, _, err := a.tokens.History(ctx, 200, 0)
+	if err != nil {
+		return d, err
+	}
+	for _, l := range logs {
+		row := web.TokenLogRow{Token: l.Value, Kind: l.Kind, CreatedBy: l.CreatedByName, Status: l.Status, UsedCount: l.UsedCount,
+			StartsAt: l.StartsAt.Local().Format("02/01/2006 15.04"), EndsAt: "-"}
+		if row.CreatedBy == "" {
+			row.CreatedBy = "Sistem"
+			if l.Kind == "auto" {
+				row.CreatedBy = "Otomatis"
+			}
+		}
+		switch {
+		case l.Status == "aktif" && st.NextAt != nil:
+			row.EndsAt = st.NextAt.Local().Format("02/01/2006 15.04")
+		case l.RevokedAt != nil:
+			row.EndsAt = l.RevokedAt.Local().Format("02/01/2006 15.04")
+		case l.ReplacedAt != nil:
+			row.EndsAt = l.ReplacedAt.Local().Format("02/01/2006 15.04")
+		case l.EndsAt != nil:
+			row.EndsAt = l.EndsAt.Local().Format("02/01/2006 15.04")
+		}
+		d.Logs = append(d.Logs, row)
+	}
+	return d, nil
+}
+
+// handleTokenState: token aktif untuk hitung mundur di halaman Token.
+func (a *App) handleTokenState(c *fiber.Ctx) error {
+	d, err := a.tokenPageData(c.UserContext())
+	if err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{
+		"active":      d.Active,
+		"interval":    d.IntervalMin,
+		"next_at":     d.NextAtISO,
+		"next_text":   d.NextAtText,
+		"previous":    d.Previous,
+		"grace_text":  d.GraceText,
+		"server_time": time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (a *App) handleTokenCreate(c *fiber.Ctx) error {
+	by, _ := uuid.Parse(currentUserID(c))
+	t, err := a.tokens.Create(c.UserContext(), by)
+	if err != nil {
+		a.log.Error("buat token", "err", err)
+		return c.Redirect(paths.Admin+"/token?err="+url.QueryEscape("Gagal membuat token. Coba lagi."), fiber.StatusSeeOther)
+	}
+	a.audit(c, "token.create", "", map[string]any{"token": t.Value})
+	msg := "Token baru: " + t.Value + "."
+	if st, err := a.tokens.State(c.UserContext()); err == nil && st.Previous != nil {
+		msg += " Token sebelumnya masih diterima sampai pukul " + clockText(*st.GraceUntil) + "."
+	}
+	return c.Redirect(paths.Admin+"/token?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+}
+
+func (a *App) handleTokenRevoke(c *fiber.Ctx) error {
+	if err := a.tokens.Revoke(c.UserContext()); err != nil {
+		a.log.Error("cabut token", "err", err)
+		return c.Redirect(paths.Admin+"/token?err="+url.QueryEscape("Gagal mencabut token. Coba lagi."), fiber.StatusSeeOther)
+	}
+	a.audit(c, "token.revoke", "", nil)
+	return c.Redirect(paths.Admin+"/token?ok="+url.QueryEscape("Token dicabut. Buat token baru supaya jadwal yang wajib token bisa dimulai lagi."), fiber.StatusSeeOther)
 }

@@ -48,7 +48,7 @@ func (a *App) dashboardGuide(ctx context.Context, can web.CanFunc) []web.DashGui
 		},
 		{
 			Title: "Susun event dan jadwal",
-			Desc:  "Tentukan ruang, sesi, jadwal, dan token ujian.",
+			Desc:  "Tentukan ruang, sesi, dan jadwal. Token ujian dibuat sekali di halaman Token untuk semua jadwal.",
 			Href:  paths.Admin + "/jadwal",
 			Done:  events > 0 && schedules > 0,
 		}, {

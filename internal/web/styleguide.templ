@@ -25,6 +25,8 @@ templ styleguideBody(csrf string, page, per int) {
 		@sgForms()
 		@sgStatus()
 		@sgTable()
+		@sgMonitorParts()
+		@sgEvalParts()
 		@sgPager(page, per)
 		@sgModal(csrf)
 		@sgReplace()
@@ -36,7 +38,7 @@ var sgArabOpts = []string{"المَكْتَبَةُ", "المَدْرَسَةُ"
 var sgSections = [][2]string{
 	{"warna", "Warna"}, {"teks", "Teks"}, {"tombol", "Tombol"}, {"tautan", "Tautan"},
 	{"ikon", "Ikon"}, {"form", "Form"}, {"status", "Badge & alert"}, {"tabel", "Tabel"},
-	{"paginasi", "Paginasi"}, {"modal", "Modal"}, {"ganti", "Pola lama"},
+	{"pantau", "Tab berangka & aksi massal"}, {"ringkasan", "Ringkasan & progres"}, {"paginasi", "Paginasi"}, {"modal", "Modal"}, {"ganti", "Pola lama"},
 }
 
 // sgSection membungkus satu bagian acuan: judul, aturan singkat, contoh.
@@ -120,6 +122,9 @@ templ sgType() {
 			}
 			@sgTypeRow("label", "Label isian form") {
 				<p class="label mb-0!">Nomor ujian</p>
+			}
+			@sgTypeRow("token-big", "Token ujian di halaman Token (besar, berjarak, mudah disalin ke papan)") {
+				<p class="token-big">K7RX2M</p>
 			}
 			@sgTypeRow("text-sm text-slate-600", "Isi dan deskripsi") {
 				<p class="text-sm text-slate-600">Peserta bisa login setelah jadwal dibuka.</p>

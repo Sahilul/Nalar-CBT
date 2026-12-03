@@ -78,10 +78,10 @@ func (a *App) handlePhotoUploadForm(c *fiber.Ctx) error {
 func (a *App) handlePhotoUpload(c *fiber.Ctx) error {
 	fh, err := c.FormFile("file")
 	if err != nil {
-		return c.Redirect(paths.Admin+"/peserta/foto-upload?err="+url.QueryEscape("File zip wajib dipilih"), fiber.StatusSeeOther)
+		return photoFail(c, "File zip wajib dipilih")
 	}
 	if fh.Size > maxPhotoZipBytes {
-		return c.Redirect(paths.Admin+"/peserta/foto-upload?err="+url.QueryEscape("Ukuran zip melebihi 100 MB"), fiber.StatusSeeOther)
+		return photoFail(c, "Ukuran zip melebihi 100 MB")
 	}
 	f, err := fh.Open()
 	if err != nil {
@@ -94,7 +94,7 @@ func (a *App) handlePhotoUpload(c *fiber.Ctx) error {
 	}
 	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
-		return c.Redirect(paths.Admin+"/peserta/foto-upload?err="+url.QueryEscape("File bukan zip yang valid"), fiber.StatusSeeOther)
+		return photoFail(c, "File bukan zip yang valid")
 	}
 
 	okCount, skipCount := 0, 0
@@ -147,10 +147,21 @@ func (a *App) handlePhotoUpload(c *fiber.Ctx) error {
 	a.audit(c, "student.photo_upload", "", map[string]any{"ok": okCount, "skip": skipCount, "err": len(errs)})
 
 	msg := fmt.Sprintf("Upload selesai: %d foto tersimpan, %d dilewati, %d gagal", okCount, skipCount, len(errs))
+	if fromModal(c) {
+		return c.JSON(fiber.Map{"ok": true, "summary": msg, "detail": strings.Join(errs, "\n")})
+	}
 	if len(errs) > 0 {
 		msg += ". " + strings.Join(errs[:min(len(errs), 5)], "; ")
 	}
 	return c.Redirect(paths.Admin+"/peserta/foto-upload?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+}
+
+// photoFail melaporkan galat unggah foto: JSON untuk dialog, redirect untuk halaman cadangan.
+func photoFail(c *fiber.Ctx, msg string) error {
+	if fromModal(c) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"ok": false, "error": msg})
+	}
+	return c.Redirect(paths.Admin+"/peserta/foto-upload?err="+url.QueryEscape(msg), fiber.StatusSeeOther)
 }
 
 func min(a, b int) int {

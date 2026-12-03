@@ -2,18 +2,22 @@ package server
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
 	"nalar/internal/domain/attempt"
 	"nalar/internal/http/authmw"
+	"nalar/internal/paths"
+	"nalar/internal/service"
 	"nalar/internal/web"
 )
 
 // registerCorrectionRoutes mendaftarkan rute koreksi esai.
 func (a *App) registerCorrectionRoutes(admin fiber.Router) {
 	admin.Get("/koreksi/banks", a.requirePerm("koreksi.view"), a.handleCorrectionBanks)
+	admin.Get("/koreksi/schedules", a.requirePerm("koreksi.view"), a.handleCorrectionSchedules)
 	admin.Get("/koreksi/answers", a.requirePerm("koreksi.view"), a.handleCorrectionAnswers)
 	admin.Post("/koreksi/save", a.requirePerm("koreksi.save"), a.handleCorrectionSave)
 	admin.Get("/koreksi/reviews", a.requirePerm("koreksi.view"), a.handleCorrectionReviews)
@@ -36,27 +40,90 @@ func (a *App) handleCorrectionBanks(c *fiber.Ctx) error {
 	return apiOK(c, fiber.Map{"banks": banks})
 }
 
-// handleCorrectionAnswers menampilkan jawaban esai pada satu jadwal.
+// correctorScope mengembalikan id pengguna bila ia guru (aksesnya dibatasi
+// ke jadwal mapel yang ia koreksi), atau nil untuk admin/operator.
+func correctorScope(c *fiber.Ctx) (*uuid.UUID, bool) {
+	sess, ok := authmw.SessionFrom(c)
+	if !ok {
+		return nil, false
+	}
+	if sess.RoleCode != "guru" {
+		return nil, true
+	}
+	uid, err := uuid.Parse(sess.UserID)
+	if err != nil {
+		return nil, false
+	}
+	return &uid, true
+}
+
+// canCorrect memeriksa akses guru ke satu jadwal; admin/operator selalu boleh.
+func (a *App) canCorrect(c *fiber.Ctx, scheduleID uuid.UUID) bool {
+	uid, ok := correctorScope(c)
+	if !ok {
+		return false
+	}
+	if uid == nil {
+		return true
+	}
+	yes, err := a.corrections.CanCorrect(c.UserContext(), scheduleID, *uid)
+	return err == nil && yes
+}
+
+// handleCorrectionSchedules mengembalikan jadwal yang punya jawaban koreksi
+// manual beserta progresnya.
+func (a *App) handleCorrectionSchedules(c *fiber.Ctx) error {
+	uid, ok := correctorScope(c)
+	if !ok {
+		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid")
+	}
+	rows, err := a.corrections.Schedules(c.UserContext(), uid)
+	if err != nil {
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jadwal")
+	}
+	return apiOK(c, fiber.Map{"schedules": rows})
+}
+
+func optUUID(c *fiber.Ctx, key string) *uuid.UUID {
+	if v := c.Query(key); v != "" {
+		if id, err := uuid.Parse(v); err == nil {
+			return &id
+		}
+	}
+	return nil
+}
+
+// handleCorrectionAnswers mengembalikan isi halaman koreksi satu jadwal:
+// soal dan peserta beserta progres, lalu jawaban yang tersaring per soal,
+// per peserta, dan keadaan (state=pending|done).
 func (a *App) handleCorrectionAnswers(c *fiber.Ctx) error {
 	sid, err := uuid.Parse(c.Query("schedule_id"))
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Jadwal tidak valid")
+	}
+	if !a.canCorrect(c, sid) {
+		return apiErr(c, fiber.StatusForbidden, "FORBIDDEN", "Jadwal ini bukan mapel yang Anda koreksi")
 	}
 	page, _ := strconv.Atoi(c.Query("page", "1"))
 	if page < 1 {
 		page = 1
 	}
 	perPage := web.ParsePerPage(c.Query("per"), 25)
-	rows, total, err := a.corrections.ListAnswers(c.UserContext(), sid, int32(perPage), pageOffset(page, perPage)) //nolint:gosec // perPage dibatasi ParsePerPage
+	state := c.Query("state")
+	if state != "pending" && state != "done" {
+		state = ""
+	}
+	v, err := a.corrections.View(c.UserContext(), sid, service.CorrectionFilter{
+		QuestionID: optUUID(c, "question_id"),
+		StudentID:  optUUID(c, "student_id"),
+		State:      state,
+		Limit:      perPage,
+		Offset:     (page - 1) * perPage,
+	})
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jawaban")
 	}
-	return apiOK(c, fiber.Map{
-		"answers":  rows,
-		"total":    total,
-		"page":     page,
-		"per_page": perPage,
-	})
+	return apiOK(c, fiber.Map{"view": v, "page": page, "per_page": perPage})
 }
 
 // handleCorrectionSave menyimpan nilai manual satu jawaban esai.
@@ -78,8 +145,15 @@ func (a *App) handleCorrectionSave(c *fiber.Ctx) error {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Soal tidak valid")
 	}
 	score, err := strconv.ParseFloat(c.FormValue("score"), 64)
-	if err != nil || score < 0 {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Nilai tidak valid")
+	if err != nil || score < 0 || score > 100 {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Nilai harus 0 sampai 100")
+	}
+	att, err := a.exams.GetAttempt(c.UserContext(), attemptID)
+	if err != nil {
+		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Attempt tidak ditemukan")
+	}
+	if !a.canCorrect(c, att.ScheduleID) {
+		return apiErr(c, fiber.StatusForbidden, "FORBIDDEN", "Jadwal ini bukan mapel yang Anda koreksi")
 	}
 	note := c.FormValue("note")
 	agreed := c.FormValue("agreed") != "false"
@@ -88,12 +162,12 @@ func (a *App) handleCorrectionSave(c *fiber.Ctx) error {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyimpan nilai")
 	}
 	// Hitung ulang nilai akhir bila ujian sudah dikumpulkan.
-	if att, aerr := a.exams.GetAttempt(c.UserContext(), attemptID); aerr == nil &&
-		(att.Status == attempt.StatusSubmitted || att.Status == attempt.StatusGraded) {
+	if att.Status == attempt.StatusSubmitted || att.Status == attempt.StatusGraded {
 		if _, _, gerr := a.exams.Grade(c.UserContext(), attemptID); gerr != nil {
 			a.log.Warn("regrade gagal", "attempt_id", attemptID, "err", gerr)
 		}
 	}
+	a.forgetPendingCorrections(c)
 	a.audit(c, "koreksi.save", attemptID.String(), map[string]any{
 		"question_id": questionID.String(),
 		"score":       score,
@@ -112,4 +186,70 @@ func (a *App) handleCorrectionReviews(c *fiber.Ctx) error {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat log koreksi")
 	}
 	return apiOK(c, fiber.Map{"reviews": rows})
+}
+
+// menuGroups menyusun menu admin beserta lencana: jumlah jawaban yang belum
+// dikoreksi tampil di menu Koreksi dan grup Evaluasi.
+func (a *App) menuGroups(c *fiber.Ctx, active string) []web.NavGroup {
+	groups := web.MenuGroups(active)
+	if !authmw.Can(c, "koreksi.view") {
+		return groups
+	}
+	n := a.pendingCorrections(c)
+	if n == 0 {
+		return groups
+	}
+	for gi := range groups {
+		for ii := range groups[gi].Items {
+			if groups[gi].Items[ii].Href == paths.Admin+"/koreksi" {
+				groups[gi].Items[ii].Badge = n
+				groups[gi].Badge += n
+			}
+		}
+	}
+	return groups
+}
+
+func pendingKey(uid *uuid.UUID) string {
+	if uid == nil {
+		return "koreksi:pending:all"
+	}
+	return "koreksi:pending:" + uid.String()
+}
+
+// pendingCorrections menghitung jawaban yang belum dikoreksi (sesuai cakupan
+// guru), disimpan di Redis 60 detik supaya tidak dihitung tiap muat halaman.
+func (a *App) pendingCorrections(c *fiber.Ctx) int {
+	uid, ok := correctorScope(c)
+	if !ok {
+		return 0
+	}
+	ctx := c.UserContext()
+	key := pendingKey(uid)
+	if a.rdb != nil {
+		if v, err := a.rdb.Get(ctx, key).Int(); err == nil {
+			return v
+		}
+	}
+	rows, err := a.corrections.Schedules(ctx, uid)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, r := range rows {
+		n += int(r.Total - r.Done)
+	}
+	if a.rdb != nil {
+		_ = a.rdb.Set(ctx, key, n, time.Minute).Err()
+	}
+	return n
+}
+
+// forgetPendingCorrections membuang cache lencana setelah koreksi disimpan.
+func (a *App) forgetPendingCorrections(c *fiber.Ctx) {
+	if a.rdb == nil {
+		return
+	}
+	uid, _ := correctorScope(c)
+	_ = a.rdb.Del(c.UserContext(), pendingKey(nil), pendingKey(uid)).Err()
 }

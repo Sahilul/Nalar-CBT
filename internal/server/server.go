@@ -10,6 +10,7 @@ import (
 	"nalar/internal/paths"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -50,6 +51,7 @@ type App struct {
 	supports  *service.SupportService
 	media     *service.MediaService
 	events    *service.EventService
+	tokens    *service.TokenService
 	exams     *service.ExamService
 	examStore *exam.Store
 	loginGate *exam.LoginGate
@@ -153,6 +155,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	app.pesertaLimiter = auth.NewLoginLimiter(rdb, 10, 5*time.Minute)
 	app.exams = service.NewExamService(pool, app.examStore)
 	app.monitors = service.NewMonitorService(gen.New(pool))
+	// Setiap perubahan status peserta langsung dikirim ke Monitor.
+	app.exams.SetNotifier(app.publishAttemptRow)
 	app.devices = service.NewDeviceService(gen.New(pool))
 	app.corrections = service.NewCorrectionService(gen.New(pool))
 	app.results = service.NewResultService(gen.New(readPool(pool, replica)))
@@ -162,6 +166,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	app.sysbackups = service.NewSystemBackupService(pool, store)
 	app.purges = service.NewPurgeService(pool)
 	app.settings = service.NewSettingService(gen.New(pool))
+	app.tokens = service.NewTokenService(pool, func(ctx context.Context) int {
+		v, err := app.settings.Get(ctx, "security.token_interval_min")
+		if err != nil || strings.TrimSpace(v) == "" {
+			return 15
+		}
+		n, _ := strconv.Atoi(strings.TrimSpace(v))
+		return n
+	})
 	app.hub = monitor.NewHub()
 	app.hub.SetPublisher(redisPublisher{rdb: rdb})
 	app.startMonitorFanout(ctx)

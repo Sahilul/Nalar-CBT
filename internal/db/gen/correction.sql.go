@@ -13,25 +13,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const countEssayAnswers = `-- name: CountEssayAnswers :one
-SELECT count(DISTINCT (aa.attempt_id, aa.question_id))::bigint
-FROM attempt_answers aa
-JOIN questions q ON q.id = aa.question_id
-JOIN exam_attempts ea ON ea.id = aa.attempt_id
-WHERE ea.schedule_id = $1
-  AND q.question_type = ANY($2::smallint[])
+const canCorrectSchedule = `-- name: CanCorrectSchedule :one
+SELECT EXISTS (
+    SELECT 1 FROM exam_schedule_parts p
+    JOIN question_banks qb ON qb.id = p.bank_id
+    WHERE p.schedule_id = $1::uuid
+      AND (qb.author_id = $2::uuid
+           OR qb.subject_id IN (SELECT c.subject_id FROM subject_correctors c WHERE c.user_id = $2::uuid)))
 `
 
-type CountEssayAnswersParams struct {
+type CanCorrectScheduleParams struct {
 	ScheduleID uuid.UUID `json:"schedule_id"`
-	Column2    []int16   `json:"column_2"`
+	UserID     uuid.UUID `json:"user_id"`
 }
 
-func (q *Queries) CountEssayAnswers(ctx context.Context, arg CountEssayAnswersParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countEssayAnswers, arg.ScheduleID, arg.Column2)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
+func (q *Queries) CanCorrectSchedule(ctx context.Context, arg CanCorrectScheduleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, canCorrectSchedule, arg.ScheduleID, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listCorrectableBanks = `-- name: ListCorrectableBanks :many
@@ -77,64 +77,84 @@ func (q *Queries) ListCorrectableBanks(ctx context.Context, userID uuid.UUID) ([
 	return items, nil
 }
 
-const listEssayAnswers = `-- name: ListEssayAnswers :many
-SELECT aa.attempt_id, aa.question_id, aa.answer, aa.updated_at,
-       q.question_type, q.payload, q.answer_key, q.absolute_eval,
-       ea.student_id, st.exam_no, st.name AS student_name,
-       ea.schedule_id, sc.name AS schedule_name
-FROM (
+const listCorrectionItems = `-- name: ListCorrectionItems :many
+WITH ans AS (
     SELECT DISTINCT ON (a.attempt_id, a.question_id) a.attempt_id, a.question_id, a.answer, a.updated_at
     FROM attempt_answers a
     JOIN exam_attempts x ON x.id = a.attempt_id
-    WHERE x.schedule_id = $1
+    WHERE x.schedule_id = $4::uuid AND x.status IN ('submitted', 'graded')
     ORDER BY a.attempt_id, a.question_id, a.version DESC, a.created_at DESC
-) aa
-JOIN questions q ON q.id = aa.question_id
-JOIN exam_attempts ea ON ea.id = aa.attempt_id
+)
+SELECT ans.attempt_id, ans.question_id, ans.answer, ans.updated_at,
+       q.question_type, q.payload, q.answer_key, q.sequence, qb.code AS bank_code,
+       ea.student_id, st.exam_no, st.name AS student_name,
+       rv.score AS review_score, COALESCE(rv.note, '')::text AS review_note,
+       COALESCE(rv.reviewer_name, '')::text AS reviewer_name,
+       (rv.updated_at IS NOT NULL)::boolean AS reviewed,
+       COALESCE(rv.updated_at, ans.updated_at)::timestamptz AS reviewed_at
+FROM ans
+JOIN questions q ON q.id = ans.question_id
+JOIN question_banks qb ON qb.id = q.bank_id
+JOIN exam_attempts ea ON ea.id = ans.attempt_id
 JOIN students st ON st.id = ea.student_id
-JOIN exam_schedules sc ON sc.id = ea.schedule_id
-WHERE q.question_type = ANY($2::smallint[])
-ORDER BY st.exam_no, aa.question_id
-LIMIT $3 OFFSET $4
+LEFT JOIN LATERAL (
+    SELECT er.score, er.note, u.name AS reviewer_name, er.updated_at
+    FROM essay_reviews er
+    LEFT JOIN users u ON u.id = er.reviewer_id
+    WHERE er.attempt_id = ans.attempt_id AND er.question_id = ans.question_id
+    ORDER BY er.updated_at DESC
+    LIMIT 1
+) rv ON true
+WHERE q.question_type = ANY($1::smallint[])
+  AND ($2::uuid IS NULL OR ans.question_id = $2::uuid)
+  AND ($3::uuid IS NULL OR ea.student_id = $3::uuid)
+ORDER BY qb.code, q.sequence, st.exam_no
 `
 
-type ListEssayAnswersParams struct {
-	ScheduleID uuid.UUID `json:"schedule_id"`
-	Column2    []int16   `json:"column_2"`
-	Limit      int32     `json:"limit"`
-	Offset     int32     `json:"offset"`
+type ListCorrectionItemsParams struct {
+	Types      []int16     `json:"types"`
+	QuestionID pgtype.UUID `json:"question_id"`
+	StudentID  pgtype.UUID `json:"student_id"`
+	ScheduleID uuid.UUID   `json:"schedule_id"`
 }
 
-type ListEssayAnswersRow struct {
-	AttemptID    uuid.UUID `json:"attempt_id"`
-	QuestionID   uuid.UUID `json:"question_id"`
-	Answer       []byte    `json:"answer"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	QuestionType int16     `json:"question_type"`
-	Payload      []byte    `json:"payload"`
-	AnswerKey    []byte    `json:"answer_key"`
-	AbsoluteEval bool      `json:"absolute_eval"`
-	StudentID    uuid.UUID `json:"student_id"`
-	ExamNo       string    `json:"exam_no"`
-	StudentName  string    `json:"student_name"`
-	ScheduleID   uuid.UUID `json:"schedule_id"`
-	ScheduleName string    `json:"schedule_name"`
+type ListCorrectionItemsRow struct {
+	AttemptID    uuid.UUID      `json:"attempt_id"`
+	QuestionID   uuid.UUID      `json:"question_id"`
+	Answer       []byte         `json:"answer"`
+	UpdatedAt    time.Time      `json:"updated_at"`
+	QuestionType int16          `json:"question_type"`
+	Payload      []byte         `json:"payload"`
+	AnswerKey    []byte         `json:"answer_key"`
+	Sequence     int32          `json:"sequence"`
+	BankCode     string         `json:"bank_code"`
+	StudentID    uuid.UUID      `json:"student_id"`
+	ExamNo       string         `json:"exam_no"`
+	StudentName  string         `json:"student_name"`
+	ReviewScore  pgtype.Numeric `json:"review_score"`
+	ReviewNote   string         `json:"review_note"`
+	ReviewerName string         `json:"reviewer_name"`
+	Reviewed     bool           `json:"reviewed"`
+	ReviewedAt   time.Time      `json:"reviewed_at"`
 }
 
-func (q *Queries) ListEssayAnswers(ctx context.Context, arg ListEssayAnswersParams) ([]ListEssayAnswersRow, error) {
-	rows, err := q.db.Query(ctx, listEssayAnswers,
+// Jawaban koreksi manual satu jadwal (jawaban terbaru per attempt+soal)
+// beserta nilai koreksi terbaru. Saring per soal, per peserta, dan keadaan
+// (keadaan sudah/belum dan halaman disusun di service).
+func (q *Queries) ListCorrectionItems(ctx context.Context, arg ListCorrectionItemsParams) ([]ListCorrectionItemsRow, error) {
+	rows, err := q.db.Query(ctx, listCorrectionItems,
+		arg.Types,
+		arg.QuestionID,
+		arg.StudentID,
 		arg.ScheduleID,
-		arg.Column2,
-		arg.Limit,
-		arg.Offset,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListEssayAnswersRow{}
+	items := []ListCorrectionItemsRow{}
 	for rows.Next() {
-		var i ListEssayAnswersRow
+		var i ListCorrectionItemsRow
 		if err := rows.Scan(
 			&i.AttemptID,
 			&i.QuestionID,
@@ -143,12 +163,87 @@ func (q *Queries) ListEssayAnswers(ctx context.Context, arg ListEssayAnswersPara
 			&i.QuestionType,
 			&i.Payload,
 			&i.AnswerKey,
-			&i.AbsoluteEval,
+			&i.Sequence,
+			&i.BankCode,
 			&i.StudentID,
 			&i.ExamNo,
 			&i.StudentName,
-			&i.ScheduleID,
-			&i.ScheduleName,
+			&i.ReviewScore,
+			&i.ReviewNote,
+			&i.ReviewerName,
+			&i.Reviewed,
+			&i.ReviewedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCorrectionSchedules = `-- name: ListCorrectionSchedules :many
+WITH ans AS (
+    SELECT DISTINCT aa.attempt_id, aa.question_id, ea.schedule_id
+    FROM attempt_answers aa
+    JOIN questions q ON q.id = aa.question_id
+    JOIN exam_attempts ea ON ea.id = aa.attempt_id
+    WHERE q.question_type = ANY($2::smallint[])
+      AND ea.status IN ('submitted', 'graded')
+)
+SELECT sc.id, sc.name, e.name AS event_name,
+       count(*)::bigint AS total,
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM essay_reviews er
+                                      WHERE er.attempt_id = ans.attempt_id AND er.question_id = ans.question_id))::bigint AS done
+FROM ans
+JOIN exam_schedules sc ON sc.id = ans.schedule_id
+JOIN events e ON e.id = sc.event_id
+WHERE $1::uuid IS NULL OR EXISTS (
+    SELECT 1 FROM exam_schedule_parts p
+    JOIN question_banks qb ON qb.id = p.bank_id
+    WHERE p.schedule_id = sc.id
+      AND (qb.author_id = $1::uuid
+           OR qb.subject_id IN (SELECT c.subject_id FROM subject_correctors c WHERE c.user_id = $1::uuid)))
+GROUP BY sc.id, sc.name, e.name
+ORDER BY count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM essay_reviews er
+                                            WHERE er.attempt_id = ans.attempt_id AND er.question_id = ans.question_id)) = 0,
+         sc.name
+`
+
+type ListCorrectionSchedulesParams struct {
+	UserID pgtype.UUID `json:"user_id"`
+	Types  []int16     `json:"types"`
+}
+
+type ListCorrectionSchedulesRow struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	EventName string    `json:"event_name"`
+	Total     int64     `json:"total"`
+	Done      int64     `json:"done"`
+}
+
+// Jadwal yang punya jawaban koreksi manual dari peserta yang sudah
+// mengumpulkan, dengan jumlah total dan yang sudah dikoreksi. user_id NULL =
+// semua jadwal; terisi = hanya jadwal yang memakai bank milik pengguna atau
+// bank mapel yang ia koreksi.
+func (q *Queries) ListCorrectionSchedules(ctx context.Context, arg ListCorrectionSchedulesParams) ([]ListCorrectionSchedulesRow, error) {
+	rows, err := q.db.Query(ctx, listCorrectionSchedules, arg.UserID, arg.Types)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCorrectionSchedulesRow{}
+	for rows.Next() {
+		var i ListCorrectionSchedulesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.EventName,
+			&i.Total,
+			&i.Done,
 		); err != nil {
 			return nil, err
 		}

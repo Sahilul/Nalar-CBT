@@ -28,9 +28,9 @@ templ studentFormBody(s *StudentFormView, majors []SelectOption, religions []Sel
 	<div class="mx-auto max-w-2xl">
 		<h1 class="page-title mb-4">
 			if s != nil && s.ID != "" {
-				Edit Peserta
+				Edit peserta
 			} else {
-				Peserta Baru
+				Peserta baru
 			}
 		</h1>
 		if errMsg != "" {
@@ -43,44 +43,7 @@ templ studentFormBody(s *StudentFormView, majors []SelectOption, religions []Sel
 		}
 		<form method="post" action={ studentFormAction(s) } class="card p-6 space-y-4">
 			@csrfField(csrf)
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<div>
-					<label for="exam_no" class="label">No Ujian</label>
-					<input id="exam_no" name="exam_no" type="text" value={ studentExamNo(s) } required class="field w-full"/>
-				</div>
-				<div>
-					<label for="name" class="label">Nama</label>
-					<input id="name" name="name" type="text" value={ studentName(s) } required class="field w-full"/>
-				</div>
-				<div>
-					<label for="major_id" class="label">Jurusan</label>
-					<select id="major_id" name="major_id" class="field w-full">
-						<option value="">- pilih -</option>
-						for _, o := range majors {
-							<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
-						}
-					</select>
-				</div>
-				<div>
-					<label for="religion_id" class="label">Agama</label>
-					<select id="religion_id" name="religion_id" class="field w-full">
-						<option value="">- pilih -</option>
-						for _, o := range religions {
-							<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
-						}
-					</select>
-				</div>
-			</div>
-			if s == nil || s.ID == "" {
-				<div>
-					<label for="password" class="label">Password</label>
-					<input id="password" name="password" type="text" placeholder="kosongkan untuk dibuat otomatis" class="field w-full"/>
-				</div>
-			}
-			<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-				<input type="checkbox" name="is_active" value="1" checked?={ studentActive(s) } class="chk"/>
-				Aktif
-			</label>
+			@StudentFields("f", s, majors, religions)
 			<div class="flex justify-between">
 				<a href={ templ.SafeURL(paths.Admin + "/peserta") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>

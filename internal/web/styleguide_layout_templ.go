@@ -445,7 +445,7 @@ func sgModal(csrf string) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = sgSection("modal", "Modal", "Utamakan modal daripada halaman terpisah: form tambah/ubah yang pendek, import, konfirmasi, pilih data, dan detail ringkas dibuka sebagai modal di halaman asalnya. Halaman terpisah hanya untuk isi besar (editor soal, form panjang, cetak, laporan). Form tambah memakai CreateDialog; import memakai ImportDialog. Popup lain (mis. daftar nomor soal) memakai .modal[data-modal] ber-id dan tombol data-modal-open=\"id\"; tutup dengan data-modal-close. Fokus pindah ke isian pertama saat dibuka; Esc, klik latar, Batal, dan tombol X menutup. Galat dari server tampil di dalam modal. Coba simpan untuk melihat contoh galat.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var19), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = sgSection("modal", "Modal", "Utamakan modal daripada halaman terpisah: form tambah/ubah yang pendek, import, konfirmasi, pilih data, dan detail ringkas dibuka sebagai modal di halaman asalnya. Halaman terpisah hanya untuk isi besar (editor soal, form panjang, cetak, laporan). Form tambah memakai CreateDialog; import dan unggah berkas memakai ImportDialog (Dialog: true bila tanpa template). Form ubah memakai EditDialog: tautan Ubah diberi data-edit-open (TableAction.Modal), lalu isi form diambil dari halaman edit dengan header X-Nalar-Modal dan disimpan lewat alur yang sama; tanpa JS tautan itu tetap membuka halaman edit. Popup lain (mis. daftar nomor soal) memakai .modal[data-modal] ber-id dan tombol data-modal-open=\"id\"; tutup dengan data-modal-close. Fokus pindah ke isian pertama saat dibuka; Esc, klik latar, Batal, dan tombol X menutup. Galat dari server tampil di dalam modal. Coba simpan untuk melihat contoh galat.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var19), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -581,7 +581,244 @@ var sgOld = [][3]string{
 	{"grid sm:grid-cols-2 tanpa kolom dasar", "grid grid-cols-1 sm:grid-cols-2", "Media, Jadwal, Event (melebar di layar 375px)"},
 	{"pager tanpa pilihan baris", "pagerSized + ParsePerPage", "Pengguna, Peserta, Jurusan, Mapel, Audit, Media"},
 	{"tautan teks Kembali di header", "btn btn-secondary + ikon chevron", "Event, Jadwal, Banksoal"},
+	{"halaman edit terpisah untuk form pendek", "modal Ubah (EditDialog, data-edit-open)", "Jurusan, Mapel, Peserta, Pengguna, Group, Event, Profil"},
+	{"halaman unggah terpisah", "ImportDialog", "Upload foto peserta, Import pengguna"},
 	{"em dash di teks UI", "titik, koma, atau titik tengah (·)", "judul tab, catatan password peserta"},
+	{"kartu angka ringkasan + dropdown Status terpisah", "tabs-count (angka sekaligus saringan)", "Monitor peserta"},
+	{"aksi baris berderet sampai tabel bergeser", "satu row-act utama + menu ⋯ (menu-float)", "Monitor peserta"},
+	{"form besar yang jarang dipakai di tengah halaman", "modal dari menu Lainnya", "Monitor peserta (Kirim pesan)"},
+	{"deretan kartu angka terpisah", "card stat-strip", "Hasil ujian, Analisis soal"},
+	{"tombol Unduh Excel dan Cetak berderet", "satu tombol Unduh ▾ (details.menu)", "Ledger nilai, detail Hasil (Cetak ▾)"},
+	{"daftar koreksi campur tanpa tanda sudah/belum", "per soal / per peserta + tab Belum/Sudah + meter", "Koreksi"},
+}
+
+// sgMonitorParts: komponen tabel pantau (Monitor peserta) yang bisa dipakai
+// tabel lain: tab berangka, bilah aksi massal, menu aksi baris, chip.
+func sgMonitorParts() templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		templ_7745c5c3_Var24 := templ.GetChildren(ctx)
+		if templ_7745c5c3_Var24 == nil {
+			templ_7745c5c3_Var24 = templ.NopComponent
+		}
+		ctx = templ.ClearChildren(ctx)
+		templ_7745c5c3_Var25 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+			templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+			if !templ_7745c5c3_IsBuffer {
+				defer func() {
+					templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err == nil {
+						templ_7745c5c3_Err = templ_7745c5c3_BufErr
+					}
+				}()
+			}
+			ctx = templ.InitializeContext(ctx)
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "<div class=\"sched-cards mb-5\"><div class=\"sched-card is-on\"><span class=\"sched-card-main\"><span class=\"sched-card-title\">Matematika</span> <span class=\"sched-card-sub\">PAS · Sesi 1</span> <span class=\"sched-card-stats\"><strong>28</strong>/32 mengerjakan · 3 belum · 1 selesai</span> <span class=\"sched-card-flags\"><span class=\"badge badge-err\">1 perlu perhatian</span></span></span> <span class=\"row-act\" aria-hidden=\"true\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("more", "")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</span></div><div class=\"sched-card\"><span class=\"sched-card-main\"><span class=\"sched-card-title\">Bahasa Inggris</span> <span class=\"sched-card-sub\">PAS · Sesi 1</span> <span class=\"sched-card-stats\"><strong>30</strong>/30 mengerjakan · 0 belum · 0 selesai</span> <span class=\"sched-card-flags\"><span class=\"badge badge-warn\">Dijeda</span></span></span> <span class=\"row-act\" aria-hidden=\"true\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("more", "")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "</span></div></div><div class=\"overflow-hidden rounded-2xl border border-slate-100\"><div class=\"tabs-count\" role=\"tablist\" aria-label=\"Contoh tab berangka\"><button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"true\">Semua <span class=\"tab-count\">30</span></button> <button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"false\" data-alert>Perlu perhatian <span class=\"tab-count\">2</span></button> <button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"false\">Mengerjakan <span class=\"tab-count\">20</span></button> <button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"false\">Selesai <span class=\"tab-count\">8</span></button></div><div class=\"flex flex-wrap gap-2 border-b border-slate-100 px-5 py-2.5\"><span class=\"chip\">Jurusan: IPA <button type=\"button\" class=\"-mr-1 grid size-6 place-items-center rounded-full hover:bg-slate-100\" aria-label=\"Hapus filter Jurusan\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("x", "")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "</button></span></div><div class=\"bulk-bar\"><span class=\"bulk-count\">2 dipilih</span><div class=\"flex flex-wrap items-center gap-2\"><button type=\"button\" class=\"btn btn-secondary btn-sm\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("clock", "size-4")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "Tambah waktu</button> <span class=\"btn btn-secondary btn-sm btn-icon\" aria-hidden=\"true\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("more", "size-5")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "</span> <button type=\"button\" class=\"link\">Batal pilih</button></div></div><div class=\"flex flex-wrap items-start justify-between gap-4 p-5\"><div class=\"row-acts\"><span class=\"row-act row-act-primary\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("lock", "")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 41, "Buka blokir</span> <span class=\"row-act\" aria-label=\"Aksi lain\" title=\"Aksi lain\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("more", "")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "</span></div><div class=\"menu-panel static w-60\" role=\"menu\" aria-label=\"Contoh menu aksi baris\"><span class=\"menu-item\" role=\"menuitem\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("clock", "")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "Tambah waktu</span> <span class=\"menu-item text-red-700\" role=\"menuitem\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("rotate", "")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "Reset ujian</span></div></div></div><div class=\"mt-5 overflow-x-auto\"><table class=\"w-full min-w-[36rem] text-left text-sm\"><thead class=\"text-xs uppercase text-slate-500\"><tr><th class=\"py-2 pr-4\">Kelas</th><th class=\"py-2 pr-4\">Dipakai untuk</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("tabs-count + tab-c + tab-count", "Angka ringkasan yang sekaligus menyaring tabel. Tab terpilih aria-selected=\"true\"; data-alert membuat tab merah, hanya saat angkanya > 0").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("bulk-bar + bulk-count", "Muncul di atas tabel selama ada baris dipilih (checkbox name=\"ids\"). Isi: jumlah dipilih, 1-2 aksi utama, menu ⋯ untuk aksi berbahaya, tautan Batal pilih. Aksi berbahaya selalu dikonfirmasi dengan menyebut jumlah baris").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("row-act + ikon more", "Tombol ⋯ di kolom aksi: satu aksi utama sesuai keadaan baris, sisanya di menu. Wajib aria-label").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("menu-panel menu-float", "Menu ⋯ dari dalam tabel: satu panel di luar tabel, posisinya fixed dihitung skrip supaya tidak terpotong overflow-x-auto. Item berbahaya menu-item text-red-700").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("sched-cards + sched-card", "Ringkasan per kelompok (Monitor: per jadwal berlangsung). Tombol sched-card-main menyaring tabel (aria-pressed, kelas is-on saat terpilih); menu ⋯ sched-card-menu berisi aksi kelompok itu").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("chip", "Pilihan cepat (isi contoh pesan) dan filter aktif yang bisa dihapus (chip + tombol x berlabel)").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "</tbody></table></div>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			return nil
+		})
+		templ_7745c5c3_Err = sgSection("pantau", "Tab berangka & aksi massal", "Dipakai tabel yang dipantau atau diolah banyak baris sekaligus (Monitor peserta). Angka ringkasan sekaligus menjadi saringan; aksi yang jarang dipakai masuk menu ⋯; pilihan banyak baris memunculkan bilah aksi.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var25), templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+// sgEvalParts: komponen halaman Evaluasi (Koreksi, Hasil, Analisis soal).
+func sgEvalParts() templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		templ_7745c5c3_Var26 := templ.GetChildren(ctx)
+		if templ_7745c5c3_Var26 == nil {
+			templ_7745c5c3_Var26 = templ.NopComponent
+		}
+		ctx = templ.ClearChildren(ctx)
+		templ_7745c5c3_Var27 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+			templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+			if !templ_7745c5c3_IsBuffer {
+				defer func() {
+					templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err == nil {
+						templ_7745c5c3_Err = templ_7745c5c3_BufErr
+					}
+				}()
+			}
+			ctx = templ.InitializeContext(ctx)
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "<div class=\"card stat-strip\"><div class=\"stat\"><span class=\"stat-label\">Peserta</span><span class=\"stat-value\">32</span></div><div class=\"stat\"><span class=\"stat-label\">Rata-rata</span><span class=\"stat-value\">74,5</span></div><div class=\"stat\"><span class=\"stat-label\">Reliabilitas</span><span class=\"stat-value\">0,78</span><span class=\"stat-note\">baik</span></div><div class=\"stat\"><span class=\"stat-label\">Menunggu koreksi</span><span class=\"stat-value text-amber-700\">4</span><a class=\"link text-xs\" href=\"#ringkasan\">Koreksi sekarang</a></div></div><div class=\"mt-5 grid gap-5 md:grid-cols-2\"><div class=\"space-y-3\"><div class=\"btn-group\" role=\"group\" aria-label=\"Contoh cara koreksi\"><button type=\"button\" class=\"btn btn-secondary\" aria-pressed=\"true\">Per soal</button> <button type=\"button\" class=\"btn btn-secondary\" aria-pressed=\"false\">Per peserta</button></div><div class=\"flex flex-wrap gap-1.5\"><button type=\"button\" class=\"chip\" aria-pressed=\"true\">No 3 <span class=\"tab-count\">5</span></button> <button type=\"button\" class=\"chip\">No 4 <span class=\"tab-count\">2</span></button> <button type=\"button\" class=\"chip chip-done\">No 7</button></div><div><div class=\"mb-1.5 flex justify-between text-sm text-slate-600\"><span><strong class=\"text-slate-900\">28</strong> dari 40 jawaban dikoreksi</span><span class=\"font-semibold\">70%</span></div><div class=\"meter\" role=\"progressbar\" aria-label=\"Contoh progres\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"70\"><span style=\"width:70%\"></span></div></div><p class=\"flex items-center gap-2 text-sm font-bold text-slate-700\">Koreksi <span class=\"nav-badge\">12</span></p></div><div class=\"space-y-3\"><div class=\"dist\" aria-label=\"Contoh sebaran pengecoh\"><span>A</span><span class=\"dist-bar\"><span style=\"width:20%\"></span></span><span>6</span> <span class=\"dist-key\" title=\"Kunci\">B</span><span class=\"dist-bar\"><span style=\"width:55%\"></span></span><span>17</span> <span>C</span><span class=\"dist-bar\"><span style=\"width:15%\"></span></span><span>5</span> <span>D</span><span class=\"dist-bar\"><span style=\"width:10%\"></span></span><span>3</span></div><form class=\"kform rounded-xl border border-slate-200 p-3\" onsubmit=\"return false\"><input type=\"number\" min=\"0\" max=\"100\" class=\"field field-sm kscore\" value=\"80\" aria-label=\"Contoh nilai\"> <span class=\"text-sm text-slate-500\">/ 100</span> <span class=\"inline-flex gap-1\"><button type=\"button\" class=\"chip\">0</button><button type=\"button\" class=\"chip\">50</button><button type=\"button\" class=\"chip\">100</button></span> <button type=\"submit\" class=\"btn btn-primary btn-sm\">Simpan</button></form></div></div><div class=\"mt-5 overflow-x-auto\"><table class=\"w-full min-w-[36rem] text-left text-sm\"><thead class=\"text-xs uppercase text-slate-500\"><tr><th class=\"py-2 pr-4\">Kelas</th><th class=\"py-2 pr-4\">Dipakai untuk</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("card stat-strip + stat (stat-label, stat-value, stat-note)", "Angka ringkasan satu halaman (Hasil ujian, Analisis soal). stat-note menjelaskan arti angka, mis. reliabilitas baik/cukup/rendah").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("btn-group + aria-pressed", "Pilihan cara tampil dua-tiga opsi (Per soal / Per peserta, Semua / Salah saja / Ragu)").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("chip + aria-pressed, chip-done", "Pilihan nomor soal dengan sisa pekerjaan (tab-count di dalamnya); chip-done bila sudah tuntas").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("meter (is-full)", "Bilah progres; role=progressbar dengan aria-valuenow. is-full menjadi hijau saat 100%").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("nav-badge", "Jumlah pekerjaan yang menunggu di menu (mis. sisa koreksi). Hanya tampil bila > 0").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("dist + dist-bar, dist-key", "Sebaran jawaban per pilihan (Analisis soal); pilihan kunci dist-key berwarna hijau").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("kform + kscore", "Isian nilai koreksi 0-100: tombol cepat chip, Enter menyimpan lalu pindah ke jawaban berikutnya").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "</tbody></table></div>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			return nil
+		})
+		templ_7745c5c3_Err = sgSection("ringkasan", "Ringkasan angka, progres, dan pilihan", "Angka ringkasan satu halaman memakai stat-strip (satu kartu, angka dipisah garis), bukan kartu terpisah. Pilihan cara tampil memakai btn-group dengan aria-pressed. Lencana jumlah di menu hanya untuk pekerjaan yang menunggu.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var27), templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
 }
 
 var _ = templruntime.GeneratedTemplate

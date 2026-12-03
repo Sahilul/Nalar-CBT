@@ -1,5 +1,5 @@
-// Package cache menyediakan cache dua lapis: L1 in-memory (ristretto) dan
-// L2 Redis, dengan pola cache-aside.
+// Package cache menyediakan cache dua lapis: L1 in-memory (map + mutex, lihat
+// memory.go) dan L2 Redis, dengan pola cache-aside.
 package cache
 
 import (

@@ -66,8 +66,8 @@ WHERE bank_id = $1
 ORDER BY sequence, id;
 
 -- name: ListStudentSchedulesToday :many
-SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min, sc.token,
-       sc.token_expires_at, sc.is_active, sc.show_result, sc.use_token,
+SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min,
+       sc.is_active, sc.show_result, sc.use_token,
        s.starts_at AS session_starts_at, s.ends_at AS session_ends_at,
        e.name AS event_name, e.starts_on, e.ends_on,
        COALESCE(s.name, '') AS session_name,
@@ -163,10 +163,58 @@ UPDATE exam_attempts
 SET deadline_at = deadline_at + $2::interval, updated_at = now(), version = version + 1
 WHERE id = $1 AND deadline_at IS NOT NULL;
 
--- name: ListScheduleStudentsWithoutAttempt :many
-SELECT s.id, s.exam_no, s.name
-FROM exam_schedule_students ss
-JOIN students s ON s.id = ss.student_id
-LEFT JOIN exam_attempts a ON a.schedule_id = ss.schedule_id AND a.student_id = s.id
-WHERE ss.schedule_id = $1 AND a.id IS NULL
+-- name: ListMonitorRows :many
+-- Semua peserta jadwal (dipilih langsung, anggota group target, atau sudah
+-- punya attempt) beserta attempt-nya bila ada dan ruangnya: ruang attempt,
+-- lalu ruang peserta di event jadwal, lalu ruang jadwal.
+WITH sch AS (
+    SELECT id, event_id, room_id, target_group_id FROM exam_schedules WHERE id = sqlc.arg(schedule_id)::uuid
+), members AS (
+    SELECT ss.student_id FROM exam_schedule_students ss WHERE ss.schedule_id = sqlc.arg(schedule_id)::uuid
+    UNION
+    SELECT gm.student_id FROM group_members gm JOIN sch ON gm.group_id = sch.target_group_id
+    UNION
+    SELECT ea.student_id FROM exam_attempts ea WHERE ea.schedule_id = sqlc.arg(schedule_id)::uuid
+)
+SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
+       a.id AS attempt_id,
+       COALESCE(a.status, 'not_started')::text AS status,
+       COALESCE(a.current_part, 0)::int AS current_part,
+       COALESCE(a.blur_count, 0)::int AS blur_count,
+       COALESCE(a.blocked, false)::boolean AS blocked,
+       a.score, a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
+       COALESCE(r.name, '')::text AS room_name
+FROM members m
+JOIN students s ON s.id = m.student_id
+CROSS JOIN sch
+LEFT JOIN exam_attempts a ON a.schedule_id = sch.id AND a.student_id = s.id
+LEFT JOIN event_rooms r ON r.id = COALESCE(
+    a.room_id,
+    (SELECT rm.room_id FROM event_room_members rm
+     JOIN event_rooms er ON er.id = rm.room_id
+     WHERE rm.student_id = s.id AND er.event_id = sch.event_id
+     ORDER BY er.name LIMIT 1),
+    sch.room_id)
 ORDER BY s.exam_no;
+
+-- name: CountScheduleParts :one
+SELECT count(*)::int FROM exam_schedule_parts WHERE schedule_id = $1;
+
+-- name: GetMonitorRowByAttempt :one
+-- Satu baris Monitor untuk attempt yang baru berubah (dikirim lewat WebSocket).
+SELECT a.schedule_id, s.id AS student_id, s.exam_no, s.name AS student_name,
+       a.id AS attempt_id, a.status, a.current_part, a.blur_count, a.blocked, a.score,
+       a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
+       COALESCE(r.name, '')::text AS room_name,
+       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = a.schedule_id)::int AS part_total
+FROM exam_attempts a
+JOIN students s ON s.id = a.student_id
+JOIN exam_schedules sc ON sc.id = a.schedule_id
+LEFT JOIN event_rooms r ON r.id = COALESCE(
+    a.room_id,
+    (SELECT rm.room_id FROM event_room_members rm
+     JOIN event_rooms er ON er.id = rm.room_id
+     WHERE rm.student_id = s.id AND er.event_id = sc.event_id
+     ORDER BY er.name LIMIT 1),
+    sc.room_id)
+WHERE a.id = $1;

@@ -21,9 +21,9 @@ templ majorFormBody(m *MajorFormView, errMsg, flash, csrf string) {
 	<div class="mx-auto max-w-lg">
 		<h1 class="page-title mb-4">
 			if m != nil && m.ID != "" {
-				Edit Jurusan
+				Edit jurusan
 			} else {
-				Jurusan Baru
+				Jurusan baru
 			}
 		</h1>
 		if flash != "" {
@@ -34,14 +34,7 @@ templ majorFormBody(m *MajorFormView, errMsg, flash, csrf string) {
 		}
 		<form method="post" action={ majorFormAction(m) } class="card p-6 space-y-4">
 			@csrfField(csrf)
-			<div>
-				<label for="code" class="label">Kode</label>
-				<input id="code" name="code" type="text" value={ majorCode(m) } required class="field w-full"/>
-			</div>
-			<div>
-				<label for="name" class="label">Nama</label>
-				<input id="name" name="name" type="text" value={ majorName(m) } required class="field w-full"/>
-			</div>
+			@MajorFields("f", m)
 			<div class="flex justify-between">
 				<a href={ templ.SafeURL(paths.Admin + "/jurusan") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>
@@ -96,9 +89,9 @@ templ subjectFormBody(s *SubjectFormView, religions []CheckOption, majors []Chec
 	<div class="mx-auto max-w-3xl">
 		<h1 class="page-title mb-4">
 			if s != nil && s.ID != "" {
-				Edit Mapel
+				Edit mapel
 			} else {
-				Mapel Baru
+				Mapel baru
 			}
 		</h1>
 		if errMsg != "" {
@@ -106,49 +99,7 @@ templ subjectFormBody(s *SubjectFormView, religions []CheckOption, majors []Chec
 		}
 		<form method="post" action={ subjectFormAction(s) } class="card p-6 space-y-5">
 			@csrfField(csrf)
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<div>
-					<label for="code" class="label">Kode</label>
-					<input id="code" name="code" type="text" value={ subjectCode(s) } required class="field w-full"/>
-				</div>
-				<div>
-					<label for="name" class="label">Nama</label>
-					<input id="name" name="name" type="text" value={ subjectName(s) } required class="field w-full"/>
-				</div>
-			</div>
-			<div role="group" aria-label="Agama">
-				<span class="label">Agama</span>
-				<div class="flex flex-wrap gap-x-5 gap-y-3">
-					for _, o := range religions {
-						<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-							<input type="checkbox" name="religion_ids" value={ o.Value } checked?={ o.Checked } class="chk"/>
-							{ o.Label }
-						</label>
-					}
-				</div>
-			</div>
-			<div role="group" aria-label="Jurusan">
-				<span class="label">Jurusan</span>
-				<div class="flex flex-wrap gap-x-5 gap-y-3">
-					for _, o := range majors {
-						<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-							<input type="checkbox" name="major_ids" value={ o.Value } checked?={ o.Checked } class="chk"/>
-							{ o.Label }
-						</label>
-					}
-				</div>
-			</div>
-			<div role="group" aria-label="Korektor (Guru)">
-				<span class="label">Korektor (Guru)</span>
-				<div class="flex flex-wrap gap-x-5 gap-y-3">
-					for _, o := range gurus {
-						<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-							<input type="checkbox" name="corrector_ids" value={ o.Value } checked?={ o.Checked } class="chk"/>
-							{ o.Label }
-						</label>
-					}
-				</div>
-			</div>
+			@SubjectFields("f", s, religions, majors, gurus)
 			<div class="flex justify-between">
 				<a href={ templ.SafeURL(paths.Admin + "/matpel") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>

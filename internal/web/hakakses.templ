@@ -21,13 +21,13 @@ type RoleCol struct {
 
 // HakAksesPage menampilkan matriks role × izin.
 templ HakAksesPage(sess SessionView, groups []NavGroup, can CanFunc, roles []RoleCol, rows []PermRowView, flash, csrf string) {
-	@AdminLayout("Hak Akses", sess, groups, can, hakAksesBody(roles, rows, flash, csrf))
+	@AdminLayout("Hak akses", sess, groups, can, hakAksesBody(roles, rows, flash, csrf))
 }
 
 templ hakAksesBody(roles []RoleCol, rows []PermRowView, flash, csrf string) {
 	<div>
 		<div class="mb-5">
-			<h1 class="page-title">Hak Akses</h1>
+			<h1 class="page-title">Hak akses</h1>
 			<p class="mt-1 text-sm text-slate-600">Centang izin untuk tiap role, lalu simpan. Perubahan berlaku pada request berikutnya.</p>
 		</div>
 		if flash != "" {

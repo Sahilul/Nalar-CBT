@@ -28,6 +28,8 @@ type TableAction struct {
 	Method string // "" = GET (link), "post" = form
 	Perm   string
 	Danger bool
+	// Modal membuka tautan sebagai modal Ubah (ui.js data-edit-open).
+	Modal bool
 }
 
 // TableConfig mengatur tabel generik.
@@ -100,6 +102,10 @@ type TableUpload struct {
 	// Staged memakai alur cek berkas → import background → progres SSE
 	// (endpoint URL+"/cek", "/mulai", "/progres"; lihat import.js).
 	Staged bool
+	// Dialog memakai modal ImportDialog walau tanpa template (mis. zip foto).
+	Dialog bool
+	// Submit adalah label tombol kirim; kosong berarti "Import".
+	Submit string
 }
 
 templ DataTable(cfg TableConfig, can CanFunc) {
@@ -115,7 +121,7 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 				}
 				for _, u := range cfg.Uploads {
 					if u.Perm == "" || can(u.Perm) {
-						if u.Template != "" {
+						if u.Template != "" || u.Dialog {
 							@ImportDialog(u, cfg.CSRF)
 						} else {
 							@UploadButton(u.Label, u.URL, u.Accept, u.Redirect, cfg.CSRF)
@@ -247,7 +253,7 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 																</button>
 															}
 														} else {
-															<a href={ templ.SafeURL(rowURL(act.Href, row.ID)) } class={ rowActClass(act, i) }>
+															<a href={ templ.SafeURL(rowURL(act.Href, row.ID)) } class={ rowActClass(act, i) } data-edit-open?={ act.Modal }>
 																@templ.Raw(rowActIcon(act))
 																{ act.Label }
 															</a>
@@ -391,28 +397,32 @@ templ ImportDialog(u TableUpload, csrf string) {
 				</div>
 				<form class="imp-body" data-import-form action={ templ.SafeURL(u.URL) } data-csrf={ csrf } data-upload-redirect={ u.Redirect } data-staged?={ u.Staged }>
 					<div data-imp-pick>
-						<ol class="imp-steps">
-							<li class="imp-step">
-								<span class="imp-num" aria-hidden="true">1</span>
-								<div class="min-w-0 flex-1">
-									<p class="imp-step-t">Unduh template</p>
-									<p class="imp-step-d">Isi sesuai kolom template, simpan sebagai .xlsx.</p>
-								</div>
-								<a href={ templ.SafeURL(u.Template) } class="btn btn-secondary btn-sm shrink-0">
-									@templ.Raw(iconSVG("download", "size-4"))
-									Template
-								</a>
-							</li>
-							<li class="imp-step">
-								<span class="imp-num" aria-hidden="true">2</span>
-								<div class="min-w-0 flex-1">
-									<p class="imp-step-t">Unggah berkas</p>
-									if u.Note != "" {
-										<p class="imp-step-d">{ u.Note }</p>
-									}
-								</div>
-							</li>
-						</ol>
+						if u.Template != "" {
+							<ol class="imp-steps">
+								<li class="imp-step">
+									<span class="imp-num" aria-hidden="true">1</span>
+									<div class="min-w-0 flex-1">
+										<p class="imp-step-t">Unduh template</p>
+										<p class="imp-step-d">Isi sesuai kolom template, simpan sebagai .xlsx.</p>
+									</div>
+									<a href={ templ.SafeURL(u.Template) } class="btn btn-secondary btn-sm shrink-0">
+										@templ.Raw(iconSVG("download", "size-4"))
+										Template
+									</a>
+								</li>
+								<li class="imp-step">
+									<span class="imp-num" aria-hidden="true">2</span>
+									<div class="min-w-0 flex-1">
+										<p class="imp-step-t">Unggah berkas</p>
+										if u.Note != "" {
+											<p class="imp-step-d">{ u.Note }</p>
+										}
+									</div>
+								</li>
+							</ol>
+						} else if u.Note != "" {
+							<p class="mb-4 text-sm text-slate-600">{ u.Note }</p>
+						}
 						<label class="imp-drop" data-import-drop>
 							@templ.Raw(iconSVG("upload", "imp-drop-ic"))
 							<span class="imp-drop-name" data-import-name>Pilih berkas { u.Accept }</span>
@@ -424,6 +434,8 @@ templ ImportDialog(u TableUpload, csrf string) {
 							<button type="submit" class="btn btn-primary" data-import-submit disabled>
 								if u.Staged {
 									Periksa berkas
+								} else if u.Submit != "" {
+									{ u.Submit }
 								} else {
 									Import
 								}

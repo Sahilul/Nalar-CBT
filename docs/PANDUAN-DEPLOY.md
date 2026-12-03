@@ -198,10 +198,10 @@ sebelum dipakai di produksi.
 
 Berkas terkait:
 
-- `deploy/prometheus/prometheus.yml` - target scrape `app:9989` dan `app-lb:9989`.
-- `deploy/prometheus/alerts.yml` - 7 aturan alert.
-- `deploy/grafana/provisioning/` - datasource dan provider dashboard otomatis.
-- `deploy/grafana/dashboards/nalar.json` - dashboard "Nalar CBT - Ringkasan".
+- `deploy/prometheus/prometheus.yml`: target scrape `app:9989` dan `app-lb:9989`.
+- `deploy/prometheus/alerts.yml`: 7 aturan alert.
+- `deploy/grafana/provisioning/`: datasource dan provider dashboard otomatis.
+- `deploy/grafana/dashboards/nalar.json`: dashboard "Nalar CBT - Ringkasan".
 
 ### 13.2 Aturan alert
 

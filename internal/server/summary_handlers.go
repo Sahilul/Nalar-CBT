@@ -1,6 +1,8 @@
 package server
 
 import (
+	"time"
+
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
@@ -70,9 +72,21 @@ func (a *App) handleSummaryBank(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Bank soal tidak valid")
 	}
-	stat, err := a.statistics.Bank(c.UserContext(), bid)
+	ctx := c.UserContext()
+	scheds, err := a.statistics.Schedules(ctx, bid)
 	if err != nil {
-		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Statistik belum dibuat")
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jadwal")
 	}
-	return apiOK(c, fiber.Map{"statistic": stat})
+	out := fiber.Map{"schedules": scheds, "statistic": nil}
+	stat, err := a.statistics.Bank(ctx, bid)
+	since := time.Time{}
+	if err == nil {
+		out["statistic"] = stat
+		since = stat.Generated
+	}
+	// Hasil baru sejak dihitung (atau semua hasil bila belum pernah dihitung).
+	if n, nerr := a.statistics.ResultsSince(ctx, bid, since); nerr == nil {
+		out["new_results"] = n
+	}
+	return apiOK(c, out)
 }

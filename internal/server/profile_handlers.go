@@ -51,6 +51,9 @@ func (a *App) handleProfileSave(c *fiber.Ctx) error {
 		NewPassword:     c.FormValue("new_password"),
 	}
 	if err := a.users.UpdateProfile(c.UserContext(), id, in); err != nil {
+		if fromModal(c) {
+			return modalFail(c, profileErrMsg(err))
+		}
 		u, gerr := a.users.Get(c.UserContext(), id)
 		if gerr != nil {
 			return gerr
@@ -58,6 +61,11 @@ func (a *App) handleProfileSave(c *fiber.Ctx) error {
 		return a.renderProfile(c, sess, u, profileErrMsg(err), "")
 	}
 	a.audit(c, "user.profile", sess.UserID, nil)
+	if fromModal(c) {
+		// Profil dibuka dari header di halaman mana pun; nama di header ikut
+		// berubah, jadi ui.js menampilkan pesan lalu memuat ulang halaman itu.
+		return c.JSON(fiber.Map{"notice": "Profil diperbarui"})
+	}
 	return c.Redirect(paths.Admin+"/profil?ok="+url.QueryEscape("Profil diperbarui"), fiber.StatusSeeOther)
 }
 
@@ -70,13 +78,17 @@ func (a *App) renderProfile(c *fiber.Ctx, sess auth.Session, u service.UserView,
 		CSRF:     sess.CSRFToken,
 	}
 	can := func(p string) bool { return authmw.Can(c, p) }
-	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.ProfilePage(view, web.MenuGroups("profil"), can, web.ProfileView{
+	pv := web.ProfileView{
 		Username: u.Username,
 		Name:     u.Name,
 		Email:    u.Email,
 		RoleName: u.RoleName,
-	}, errMsg, flash, sess.CSRFToken))
+	}
+	if fromModal(c) {
+		return modalForm(c, web.ProfileEditDialog(pv, sess.CSRFToken))
+	}
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.ProfilePage(view, a.menuGroups(c, "profil"), can, pv, errMsg, flash, sess.CSRFToken))
 }
 
 func profileErrMsg(err error) string {

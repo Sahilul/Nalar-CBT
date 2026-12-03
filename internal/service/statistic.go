@@ -6,8 +6,10 @@ import (
 	"errors"
 	"math"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"nalar/internal/db/gen"
 	"nalar/internal/domain/question"
@@ -18,15 +20,17 @@ var ErrBankNotFound = errors.New("bank soal tidak ditemukan")
 
 // ItemStatistic adalah statistik satu butir soal.
 type ItemStatistic struct {
-	QuestionID     uuid.UUID      `json:"question_id"`
-	Sequence       int32          `json:"sequence"`
-	QuestionType   int16          `json:"question_type"`
-	SampleSize     int32          `json:"sample_size"`
-	CorrectCount   int32          `json:"correct_count"`
-	PValue         float64        `json:"p_value"`
-	Discrimination float64        `json:"discrimination"`
-	Distractors    map[string]int `json:"distractors"`
-	GeneratedAt    string         `json:"generated_at"`
+	QuestionID     uuid.UUID       `json:"question_id"`
+	Sequence       int32           `json:"sequence"`
+	QuestionType   int16           `json:"question_type"`
+	SampleSize     int32           `json:"sample_size"`
+	CorrectCount   int32           `json:"correct_count"`
+	PValue         float64         `json:"p_value"`
+	Discrimination float64         `json:"discrimination"`
+	Distractors    map[string]int  `json:"distractors"`
+	GeneratedAt    string          `json:"generated_at"`
+	Payload        json.RawMessage `json:"payload"`
+	AnswerKey      json.RawMessage `json:"answer_key"`
 }
 
 // BankStatistic adalah ringkasan statistik satu bank soal.
@@ -39,16 +43,20 @@ type BankStatistic struct {
 	MaxScore    float64   `json:"max_score"`
 	Reliability float64   `json:"reliability"`
 	GeneratedAt string    `json:"generated_at"`
+	// Generated adalah GeneratedAt sebagai waktu (untuk hitung hasil baru).
+	Generated time.Time `json:"-"`
 }
 
 // BankSummaryRow adalah baris daftar bank untuk halaman summary.
 type BankSummaryRow struct {
-	ID            uuid.UUID `json:"id"`
-	Code          string    `json:"code"`
-	Name          string    `json:"name"`
-	SubjectName   string    `json:"subject_name"`
-	AuthorName    string    `json:"author_name"`
-	QuestionCount int64     `json:"question_count"`
+	ID            uuid.UUID  `json:"id"`
+	Code          string     `json:"code"`
+	Name          string     `json:"name"`
+	SubjectName   string     `json:"subject_name"`
+	AuthorName    string     `json:"author_name"`
+	QuestionCount int64      `json:"question_count"`
+	ResultCount   int64      `json:"result_count"`
+	GeneratedAt   *time.Time `json:"generated_at"`
 }
 
 // StatisticService menghitung statistik butir dan bank.
@@ -64,9 +72,9 @@ func NewStatisticService(q *gen.Queries) *StatisticService {
 // ListBanks mengembalikan bank soal untuk halaman summary.
 // authorID nil berarti semua bank (khusus admin).
 func (s *StatisticService) ListBanks(ctx context.Context, authorID *uuid.UUID) ([]BankSummaryRow, error) {
-	var arg uuid.UUID
+	var arg pgtype.UUID
 	if authorID != nil {
-		arg = *authorID
+		arg = pgtype.UUID{Bytes: *authorID, Valid: true}
 	}
 	rows, err := s.q.ListBanksForSummary(ctx, arg)
 	if err != nil {
@@ -81,6 +89,8 @@ func (s *StatisticService) ListBanks(ctx context.Context, authorID *uuid.UUID) (
 			SubjectName:   r.SubjectName,
 			AuthorName:    r.AuthorName,
 			QuestionCount: r.QuestionCount,
+			ResultCount:   r.ResultCount,
+			GeneratedAt:   timePtr(r.GeneratedAt),
 		})
 	}
 	return out, nil
@@ -255,6 +265,8 @@ func (s *StatisticService) Items(ctx context.Context, bankID uuid.UUID) ([]ItemS
 			Discrimination: d,
 			Distractors:    dist,
 			GeneratedAt:    r.GeneratedAt.Format("2006-01-02 15:04"),
+			Payload:        json.RawMessage(r.Payload),
+			AnswerKey:      json.RawMessage(r.AnswerKey),
 		})
 	}
 	return out, nil
@@ -270,6 +282,7 @@ func (s *StatisticService) Bank(ctx context.Context, bankID uuid.UUID) (BankStat
 		BankID:      row.BankID,
 		SampleSize:  row.SampleSize,
 		GeneratedAt: row.GeneratedAt.Format("2006-01-02 15:04"),
+		Generated:   row.GeneratedAt,
 	}
 	if f, ferr := row.Mean.Float64Value(); ferr == nil && f.Valid {
 		out.Mean = f.Float64
@@ -323,4 +336,34 @@ func isAnswerCorrect(q gen.ListBankQuestionsForStatsRow, raw []byte) bool {
 	}
 	res := question.Scorer{Point: 1}.Score(parsed, ans)
 	return !res.Manual && !res.Blank && res.Correct == res.Total && res.Total > 0
+}
+
+// BankSchedule adalah jadwal sumber data analisis satu bank.
+type BankSchedule struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	EventName string    `json:"event_name"`
+	Graded    int64     `json:"graded"`
+}
+
+// Schedules mengembalikan jadwal yang memakai bank dan sudah punya hasil.
+func (s *StatisticService) Schedules(ctx context.Context, bankID uuid.UUID) ([]BankSchedule, error) {
+	rows, err := s.q.ListBankSchedules(ctx, bankID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BankSchedule, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, BankSchedule{ID: r.ID, Name: r.Name, EventName: r.EventName, Graded: r.Graded})
+	}
+	return out, nil
+}
+
+// ResultsSince menghitung hasil ujian (attempt dinilai) yang memakai bank
+// sesudah waktu tertentu; dipakai untuk "ada N hasil baru sejak dihitung".
+func (s *StatisticService) ResultsSince(ctx context.Context, bankID uuid.UUID, since time.Time) (int64, error) {
+	return s.q.CountBankResultsSince(ctx, gen.CountBankResultsSinceParams{
+		BankID: bankID,
+		Since:  since,
+	})
 }

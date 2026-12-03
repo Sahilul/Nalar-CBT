@@ -91,8 +91,12 @@ func (a *App) handleGroupEdit(c *fiber.Ctx) error {
 			Selected: r.ID.String() == cur.ParentID,
 		})
 	}
+	fv := &web.GroupFormView{ID: cur.ID.String(), Name: cur.Name, ParentID: cur.ParentID}
+	if fromModal(c) {
+		return modalForm(c, web.GroupEditDialog(fv, parents, csrf))
+	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.GroupFormPage(view, groups, can, &web.GroupFormView{ID: cur.ID.String(), Name: cur.Name, ParentID: cur.ParentID}, parents, "", csrf))
+	return renderHTML(c, web.GroupFormPage(view, groups, can, fv, parents, "", csrf))
 }
 
 func (a *App) handleGroupUpdate(c *fiber.Ctx) error {
@@ -101,10 +105,13 @@ func (a *App) handleGroupUpdate(c *fiber.Ctx) error {
 		return fiber.ErrBadRequest
 	}
 	if err := a.master.UpdateGroup(c.UserContext(), id, c.FormValue("parent_id"), c.FormValue("name")); err != nil {
+		if fromModal(c) {
+			return modalFail(c, masterErrMsg(err))
+		}
 		return c.Redirect(paths.Admin+"/group?err="+url.QueryEscape(masterErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "group.update", id.String(), nil)
-	return c.Redirect(paths.Admin+"/group?ok="+url.QueryEscape("Group diperbarui"), fiber.StatusSeeOther)
+	return editDone(c, paths.Admin+"/group", "Group diperbarui")
 }
 
 func (a *App) handleGroupDelete(c *fiber.Ctx) error {

@@ -186,7 +186,7 @@ func questionFillBody(can CanFunc, v QuestionFillView, csrf string) templ.Compon
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = pageBack(paths.Admin+"/banksoal", "Kembali ke Bank Soal").Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = pageBack(paths.Admin+"/banksoal", "Kembali ke bank soal").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

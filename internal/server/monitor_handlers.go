@@ -15,6 +15,7 @@ import (
 	"nalar/internal/domain/attempt"
 	"nalar/internal/http/authmw"
 	"nalar/internal/monitor"
+	"nalar/internal/service"
 )
 
 // registerMonitorRoutes mendaftarkan rute monitor realtime.
@@ -26,22 +27,14 @@ func (a *App) registerMonitorRoutes(admin fiber.Router) {
 	admin.Post("/monitor/extend", a.requirePerm("monitor.reset"), a.handleMonitorExtend)
 	admin.Post("/monitor/reset-login", a.requirePerm("monitor.reset"), a.handleMonitorResetLogin)
 	admin.Post("/monitor/broadcast", a.requirePerm("monitor.view"), a.handleMonitorBroadcast)
-	admin.Get("/monitor/not-started", a.requirePerm("monitor.view"), a.handleMonitorNotStarted)
-	admin.Post("/monitor/reset-login-all", a.requirePerm("monitor.reset"), a.handleMonitorResetLoginAll)
+	admin.Get("/monitor/messages", a.requirePerm("monitor.view"), a.handleMonitorMessages)
+	admin.Post("/monitor/bulk/extend", a.requirePerm("monitor.reset"), a.handleMonitorBulk("extend"))
+	admin.Post("/monitor/bulk/reset-login", a.requirePerm("monitor.reset"), a.handleMonitorBulk("reset-login"))
+	admin.Post("/monitor/bulk/reset", a.requirePerm("monitor.reset"), a.handleMonitorBulk("reset"))
+	admin.Post("/monitor/bulk/finish", a.requirePerm("monitor.finish"), a.handleMonitorBulk("finish"))
 	admin.Post("/monitor/force-finish", a.requirePerm("monitor.finish"), a.handleMonitorForceFinish)
 	admin.Post("/monitor/pause", a.requirePerm("jadwal.pause"), a.handleMonitorPause(true))
 	admin.Post("/monitor/resume", a.requirePerm("jadwal.pause"), a.handleMonitorPause(false))
-}
-
-// handleMonitorResetLoginAll menghapus sesi login seluruh peserta.
-func (a *App) handleMonitorResetLoginAll(c *fiber.Ctx) error {
-	n, err := a.examStore.DeleteAllStudentSessions(c.UserContext())
-	if err != nil {
-		a.log.Error("reset login semua gagal", "err", err)
-		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal reset login")
-	}
-	a.audit(c, "monitor.reset_login_all", "", map[string]any{"sessions": n})
-	return apiOK(c, fiber.Map{"sessions": n})
 }
 
 // handleMonitorForceFinish menyelesaikan paksa attempt peserta lalu menilai.
@@ -50,29 +43,41 @@ func (a *App) handleMonitorForceFinish(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Attempt tidak valid")
 	}
-	ctx := c.UserContext()
-	cur, err := a.exams.GetAttempt(ctx, attemptID)
-	if err != nil {
-		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Attempt tidak ditemukan")
-	}
-	// Attempt yang dijeda dilanjutkan dulu agar bisa diselesaikan.
-	if cur.Status == attempt.StatusPaused {
-		if _, err := a.exams.ApplyEvent(ctx, attemptID, attempt.EventResume, 0); err != nil {
-			return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Ujian tidak dapat diselesaikan")
-		}
-	}
-	if _, err := a.exams.ApplyEvent(ctx, attemptID, attempt.EventForceFinish, 0); err != nil {
-		if errors.Is(err, attempt.ErrInvalidTransition) {
+	if err := a.finishAttempt(c.UserContext(), attemptID); err != nil {
+		switch {
+		case errors.Is(err, errAttemptNotFound):
+			return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Attempt tidak ditemukan")
+		case errors.Is(err, attempt.ErrInvalidTransition):
 			return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Ujian peserta belum dimulai atau sudah selesai")
 		}
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyelesaikan ujian")
 	}
-	if _, _, err := a.exams.Grade(ctx, attemptID); err != nil {
-		a.log.Error("hitung nilai force finish gagal", "err", err, "attempt", attemptID)
-	}
 	a.audit(c, "monitor.force_finish", attemptID.String(), nil)
 	a.broadcastMonitor(c, attemptID, "force_finish")
 	return apiOK(c, nil)
+}
+
+var errAttemptNotFound = errors.New("attempt tidak ditemukan")
+
+// finishAttempt menyelesaikan paksa satu attempt lalu menghitung nilainya.
+func (a *App) finishAttempt(ctx context.Context, attemptID uuid.UUID) error {
+	cur, err := a.exams.GetAttempt(ctx, attemptID)
+	if err != nil {
+		return errAttemptNotFound
+	}
+	// Attempt yang dijeda dilanjutkan dulu agar bisa diselesaikan.
+	if cur.Status == attempt.StatusPaused {
+		if _, err := a.exams.ApplyEvent(ctx, attemptID, attempt.EventResume, 0); err != nil {
+			return attempt.ErrInvalidTransition
+		}
+	}
+	if _, err := a.exams.ApplyEvent(ctx, attemptID, attempt.EventForceFinish, 0); err != nil {
+		return err
+	}
+	if _, _, err := a.exams.Grade(ctx, attemptID); err != nil {
+		a.log.Error("hitung nilai force finish gagal", "err", err, "attempt", attemptID)
+	}
+	return nil
 }
 
 // handleMonitorPause menjeda (pause=true) atau melanjutkan seluruh attempt aktif satu jadwal.
@@ -92,16 +97,16 @@ func (a *App) handleMonitorPause(pause bool) fiber.Handler {
 			from, ev, action = string(attempt.StatusPaused), attempt.EventResume, "resume"
 		}
 		if pause {
-			_ = a.rdb.Set(ctx, pausedKey(sid.String()), "1", 12*time.Hour).Err()
+			_ = a.rdb.Set(ctx, pausedKey(sid.String()), time.Now().Format(time.RFC3339), 12*time.Hour).Err()
 		} else {
 			_ = a.rdb.Del(ctx, pausedKey(sid.String())).Err()
 		}
 		n := 0
 		for _, r := range snap.Rows {
-			if r.Status != from {
+			if r.Status != from || r.AttemptID == nil {
 				continue
 			}
-			if _, err := a.exams.ApplyEvent(ctx, r.AttemptID, ev, 0); err != nil {
+			if _, err := a.exams.ApplyEvent(ctx, *r.AttemptID, ev, 0); err != nil {
 				a.log.Warn("pause/resume attempt gagal", "err", err, "attempt", r.AttemptID)
 				continue
 			}
@@ -121,6 +126,19 @@ func (a *App) schedulePaused(c *fiber.Ctx, scheduleID string) bool {
 	return err == nil && n > 0
 }
 
+// schedulePausedAt mengembalikan saat jadwal dijeda, atau nil bila tidak dijeda.
+// Kunci lama berisi "1" (tanpa waktu) dianggap dijeda dengan waktu tidak diketahui.
+func (a *App) schedulePausedAt(c *fiber.Ctx, scheduleID string) (bool, *time.Time) {
+	v, err := a.rdb.Get(c.UserContext(), pausedKey(scheduleID)).Result()
+	if err != nil {
+		return false, nil
+	}
+	if t, perr := time.Parse(time.RFC3339, v); perr == nil {
+		return true, &t
+	}
+	return true, nil
+}
+
 // requirePerm adalah middleware yang memastikan sesi punya izin tertentu.
 func (a *App) requirePerm(code string) fiber.Handler {
 	return func(c *fiber.Ctx) error {
@@ -137,6 +155,9 @@ func (a *App) requirePerm(code string) fiber.Handler {
 // handleMonitorWS menangani koneksi WebSocket monitor.
 func (a *App) handleMonitorWS(c *websocket.Conn) {
 	scheduleID := c.Query("schedule_id")
+	if scheduleID == "all" {
+		scheduleID = "" // klien tanpa jadwal menerima pesan semua jadwal
+	}
 	clientID := fmt.Sprintf("%s-%d", c.RemoteAddr().String(), time.Now().UnixNano())
 	client := a.hub.Register(clientID, scheduleID)
 	defer a.hub.Unregister(clientID)
@@ -176,18 +197,54 @@ func (a *App) handleMonitorWS(c *websocket.Conn) {
 	}
 }
 
-// handleMonitorSnapshot mengembalikan snapshot monitor satu jadwal.
-func (a *App) handleMonitorSnapshot(c *fiber.Ctx) error {
-	sid, err := uuid.Parse(c.Query("schedule_id"))
-	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Jadwal tidak valid")
+// monitorScope menentukan jadwal yang dipantau dari query schedule_id:
+// "all" = semua jadwal berlangsung, selain itu satu jadwal.
+func (a *App) monitorScope(c *fiber.Ctx, raw string) ([]service.MonitorSchedule, error) {
+	if raw == "all" {
+		return a.monitors.RunningSchedules(c.UserContext())
 	}
-	snap, err := a.monitors.Snapshot(c.UserContext(), sid)
+	sid, err := uuid.Parse(raw)
+	if err != nil {
+		return nil, errBadSchedule
+	}
+	return []service.MonitorSchedule{{ID: sid}}, nil
+}
+
+var errBadSchedule = errors.New("jadwal tidak valid")
+
+func scheduleIDs(list []service.MonitorSchedule) []uuid.UUID {
+	out := make([]uuid.UUID, len(list))
+	for i, s := range list {
+		out[i] = s.ID
+	}
+	return out
+}
+
+// handleMonitorSnapshot mengembalikan snapshot monitor satu jadwal, atau
+// gabungan semua jadwal berlangsung bila schedule_id=all.
+func (a *App) handleMonitorSnapshot(c *fiber.Ctx) error {
+	ctx := c.UserContext()
+	scope, err := a.monitorScope(c, c.Query("schedule_id"))
+	if err != nil {
+		if errors.Is(err, errBadSchedule) {
+			return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Jadwal tidak valid")
+		}
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jadwal berlangsung")
+	}
+	snap, err := a.monitors.SnapshotMany(ctx, scheduleIDs(scope))
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat monitor")
 	}
+	if len(scope) == 1 {
+		snap.ScheduleID = scope[0].ID
+		if len(snap.Rows) == 0 {
+			snap.PartTotal, _ = a.monitorPartTotal(c, scope[0].ID)
+		} else {
+			snap.PartTotal = snap.Rows[0].PartTotal
+		}
+	}
 	if f := studentFilterFromQuery(c); !f.IsEmpty() {
-		set, ferr := a.students.IDSet(c.UserContext(), f)
+		set, ferr := a.students.IDSet(ctx, f)
 		if ferr != nil {
 			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat filter")
 		}
@@ -203,7 +260,31 @@ func (a *App) handleMonitorSnapshot(c *fiber.Ctx) error {
 		}
 		snap.Rows = kept
 	}
-	return apiOK(c, fiber.Map{"snapshot": snap, "paused": a.schedulePaused(c, sid.String())})
+	type schedInfo struct {
+		service.MonitorSchedule
+		Paused   bool       `json:"paused"`
+		PausedAt *time.Time `json:"paused_at"`
+	}
+	scheds := make([]schedInfo, 0, len(scope))
+	for _, sc := range scope {
+		p, at := a.schedulePausedAt(c, sc.ID.String())
+		scheds = append(scheds, schedInfo{MonitorSchedule: sc, Paused: p, PausedAt: at})
+	}
+	out := fiber.Map{
+		"snapshot":   snap,
+		"schedules":  scheds,
+		"blur_limit": a.settings.GetInt(ctx, "security.max_blur"),
+	}
+	if len(scheds) == 1 && c.Query("schedule_id") != "all" {
+		out["paused"], out["paused_at"] = scheds[0].Paused, scheds[0].PausedAt
+	}
+	return apiOK(c, out)
+}
+
+// monitorPartTotal menghitung jumlah bagian satu jadwal (untuk jadwal tanpa peserta).
+func (a *App) monitorPartTotal(c *fiber.Ctx, sid uuid.UUID) (int, error) {
+	snap, err := a.monitors.Snapshot(c.UserContext(), sid)
+	return snap.PartTotal, err
 }
 
 // handleMonitorReset mengembalikan attempt peserta ke keadaan belum mulai.
@@ -212,17 +293,25 @@ func (a *App) handleMonitorReset(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Attempt tidak valid")
 	}
-	if err := a.monitors.ResetAttempt(c.UserContext(), attemptID); err != nil {
+	if err := a.resetAttempt(c.UserContext(), attemptID); err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal reset ujian")
-	}
-	// Jawaban & kunci di cache Redis harus ikut hilang, kalau tidak jawaban
-	// attempt lama muncul lagi dan ujian ulang tidak bisa menyimpan jawaban.
-	if err := a.exams.ClearAnswerCache(c.UserContext(), attemptID); err != nil {
-		a.log.Warn("hapus cache jawaban gagal", "attempt", attemptID, "err", err)
 	}
 	a.audit(c, "monitor.reset", attemptID.String(), nil)
 	a.broadcastMonitor(c, attemptID, "reset")
 	return apiOK(c, fiber.Map{"ok": true})
+}
+
+// resetAttempt mengembalikan attempt ke belum mulai dan membersihkan cache jawabannya.
+func (a *App) resetAttempt(ctx context.Context, attemptID uuid.UUID) error {
+	if err := a.monitors.ResetAttempt(ctx, attemptID); err != nil {
+		return err
+	}
+	// Jawaban & kunci di cache Redis harus ikut hilang, kalau tidak jawaban
+	// attempt lama muncul lagi dan ujian ulang tidak bisa menyimpan jawaban.
+	if err := a.exams.ClearAnswerCache(ctx, attemptID); err != nil {
+		a.log.Warn("hapus cache jawaban gagal", "attempt", attemptID, "err", err)
+	}
+	return nil
 }
 
 // handleMonitorUnblock membuka blokir attempt peserta.
@@ -257,21 +346,20 @@ func (a *App) handleMonitorExtend(c *fiber.Ctx) error {
 	return apiOK(c, fiber.Map{"ok": true})
 }
 
-// broadcastMonitor menyebarkan perubahan attempt ke klien monitor.
-func (a *App) broadcastMonitor(c *fiber.Ctx, attemptID uuid.UUID, action string) {
-	att, err := a.exams.GetAttempt(c.UserContext(), attemptID)
+// broadcastMonitor menyebarkan baris peserta terbaru ke klien monitor.
+func (a *App) broadcastMonitor(c *fiber.Ctx, attemptID uuid.UUID, _ string) {
+	a.publishAttemptRow(c.UserContext(), attemptID)
+}
+
+// publishAttemptRow mengirim baris Monitor terbaru satu attempt ke semua
+// klien (pesan "row"); klien menambal barisnya tanpa memuat ulang semua.
+func (a *App) publishAttemptRow(ctx context.Context, attemptID uuid.UUID) {
+	row, err := a.monitors.Row(ctx, attemptID)
 	if err != nil {
+		a.log.Warn("baris monitor gagal dibaca", "attempt", attemptID, "err", err)
 		return
 	}
-	a.hub.Publish(c.UserContext(), monitor.Message{
-		Type:       "attempt",
-		ScheduleID: att.ScheduleID.String(),
-		Data: fiber.Map{
-			"action":     action,
-			"attempt_id": attemptID.String(),
-		},
-		At: time.Now(),
-	})
+	a.hub.Publish(ctx, monitor.Message{Type: "row", ScheduleID: row.ScheduleID.String(), Data: row, At: time.Now()})
 }
 
 // handleMonitorResetLogin menghapus sesi login peserta agar bisa login ulang.
@@ -289,60 +377,182 @@ func (a *App) handleMonitorResetLogin(c *fiber.Ctx) error {
 	return apiOK(c, fiber.Map{"sessions": n})
 }
 
-// handleMonitorBroadcast mengirim pesan pengawas ke peserta pada satu jadwal.
+// handleMonitorBroadcast mengirim pesan pengawas ke peserta satu jadwal, atau
+// ke semua jadwal berlangsung bila schedule_id=all.
 func (a *App) handleMonitorBroadcast(c *fiber.Ctx) error {
-	scheduleID := c.FormValue("schedule_id")
-	if _, err := uuid.Parse(scheduleID); err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Jadwal tidak valid")
+	scope, err := a.monitorScope(c, c.FormValue("schedule_id"))
+	if err != nil {
+		if errors.Is(err, errBadSchedule) {
+			return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Jadwal tidak valid")
+		}
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jadwal berlangsung")
+	}
+	if len(scope) == 0 {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Tidak ada jadwal yang sedang berlangsung")
 	}
 	text := strings.TrimSpace(c.FormValue("message"))
 	if text == "" {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Pesan wajib diisi")
 	}
-	if len(text) > 500 {
+	if len([]rune(text)) > 500 {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Pesan maksimal 500 karakter")
 	}
+	ctx := c.UserContext()
+	sess, _ := authmw.SessionFrom(c)
+	by, _ := uuid.Parse(sess.UserID)
 	now := time.Now()
-	// Simpan pesan terakhir agar peserta (yang polling /status) ikut menerima.
-	if b, err := json.Marshal(fiber.Map{"message": text, "at": now}); err == nil {
-		if err := a.rdb.Set(c.UserContext(), broadcastKey(scheduleID), b, 6*time.Hour).Err(); err != nil {
-			a.log.Warn("simpan broadcast gagal", "err", err)
+	for _, sc := range scope {
+		sid := sc.ID.String()
+		// Simpan pesan terakhir agar peserta (yang polling /status) ikut menerima.
+		if b, err := json.Marshal(fiber.Map{"message": text, "at": now}); err == nil {
+			if err := a.rdb.Set(ctx, broadcastKey(sid), b, 6*time.Hour).Err(); err != nil {
+				a.log.Warn("simpan broadcast gagal", "err", err)
+			}
 		}
+		if err := a.monitors.SaveMessage(ctx, sc.ID, by, text); err != nil {
+			a.log.Warn("simpan riwayat pesan gagal", "err", err)
+		}
+		a.hub.Publish(ctx, monitor.Message{
+			Type:       "broadcast",
+			ScheduleID: sid,
+			Data:       fiber.Map{"message": text, "at": now},
+			At:         now,
+		})
+		a.audit(c, "monitor.broadcast", sid, map[string]any{"message": text})
 	}
-	a.hub.Publish(c.UserContext(), monitor.Message{
-		Type:       "broadcast",
-		ScheduleID: scheduleID,
-		Data:       fiber.Map{"message": text, "at": time.Now()},
-		At:         time.Now(),
-	})
-	a.audit(c, "monitor.broadcast", scheduleID, map[string]any{"message": text})
-	return apiOK(c, fiber.Map{"sent": a.hub.Count()})
+	return apiOK(c, fiber.Map{"schedules": len(scope)})
 }
 
 func broadcastKey(scheduleID string) string { return "exam:broadcast:" + scheduleID }
 
-// handleMonitorNotStarted mengembalikan peserta yang belum mengerjakan.
-func (a *App) handleMonitorNotStarted(c *fiber.Ctx) error {
-	sid, err := uuid.Parse(c.Query("schedule_id"))
+// handleMonitorMessages mengembalikan riwayat pesan pengawas satu jadwal.
+func (a *App) handleMonitorMessages(c *fiber.Ctx) error {
+	scope, err := a.monitorScope(c, c.Query("schedule_id"))
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Jadwal tidak valid")
 	}
-	rows, err := a.monitors.ListNotStarted(c.UserContext(), sid)
+	rows, err := a.monitors.MessagesMany(c.UserContext(), scheduleIDs(scope))
 	if err != nil {
-		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat daftar")
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat riwayat pesan")
 	}
-	if f := studentFilterFromQuery(c); !f.IsEmpty() {
-		set, ferr := a.students.IDSet(c.UserContext(), f)
-		if ferr != nil {
-			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat filter")
+	return apiOK(c, fiber.Map{"messages": rows})
+}
+
+// bulkRequest adalah isi permintaan aksi massal monitor.
+type bulkRequest struct {
+	ScheduleID string       `json:"schedule_id"`
+	StudentIDs []string     `json:"student_ids"`
+	Targets    []bulkTarget `json:"targets"`
+	Minutes    int          `json:"minutes"`
+}
+
+// bulkTarget adalah satu peserta pada satu jadwal (Monitor semua jadwal).
+type bulkTarget struct {
+	ScheduleID string `json:"schedule_id"`
+	StudentID  string `json:"student_id"`
+}
+
+// monitorRunning melaporkan status attempt yang masih berjalan (bisa ditambah
+// waktu atau diselesaikan).
+func monitorRunning(status string) bool {
+	switch status {
+	case "in_progress", "paused", "transition", "blocked":
+		return true
+	}
+	return false
+}
+
+// handleMonitorBulk menerapkan satu aksi ke banyak peserta jadwal sekaligus.
+// Peserta yang statusnya tidak cocok dengan aksi dilewati dan dihitung.
+func (a *App) handleMonitorBulk(action string) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		var req bulkRequest
+		if err := c.BodyParser(&req); err != nil {
+			return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Permintaan tidak valid")
 		}
-		kept := rows[:0]
-		for _, r := range rows {
-			if set[r.StudentID] {
-				kept = append(kept, r)
+		targets := req.Targets
+		for _, id := range req.StudentIDs {
+			targets = append(targets, bulkTarget{ScheduleID: req.ScheduleID, StudentID: id})
+		}
+		if len(targets) == 0 {
+			return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Belum ada peserta yang dipilih")
+		}
+		if len(targets) > 2000 {
+			return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Terlalu banyak peserta sekaligus")
+		}
+		if action == "extend" && (req.Minutes <= 0 || req.Minutes > 240) {
+			return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Menit perpanjangan harus 1-240")
+		}
+		ctx := c.UserContext()
+		// Snapshot dibaca sekali per jadwal; peserta dicocokkan per jadwal.
+		rowsBy := map[uuid.UUID]map[string]service.MonitorRow{}
+		touched := map[uuid.UUID]bool{}
+		done, skipped, failed := 0, 0, 0
+		for _, t := range targets {
+			sid, err := uuid.Parse(t.ScheduleID)
+			if err != nil {
+				skipped++
+				continue
+			}
+			byStudent, ok := rowsBy[sid]
+			if !ok {
+				snap, err := a.monitors.Snapshot(ctx, sid)
+				if err != nil {
+					return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat peserta")
+				}
+				byStudent = make(map[string]service.MonitorRow, len(snap.Rows))
+				for _, r := range snap.Rows {
+					byStudent[r.StudentID.String()] = r
+				}
+				rowsBy[sid] = byStudent
+			}
+			r, ok := byStudent[t.StudentID]
+			if !ok {
+				skipped++
+				continue
+			}
+			var err2 error
+			switch action {
+			case "extend":
+				if r.AttemptID == nil || !monitorRunning(r.Status) {
+					skipped++
+					continue
+				}
+				err2 = a.monitors.ExtendDeadline(ctx, *r.AttemptID, time.Duration(req.Minutes)*time.Minute)
+			case "finish":
+				if r.AttemptID == nil || !monitorRunning(r.Status) {
+					skipped++
+					continue
+				}
+				err2 = a.finishAttempt(ctx, *r.AttemptID)
+			case "reset":
+				if r.AttemptID == nil || r.Status == "not_started" {
+					skipped++
+					continue
+				}
+				err2 = a.resetAttempt(ctx, *r.AttemptID)
+			case "reset-login":
+				_, err2 = a.examStore.DeleteStudentSessions(ctx, t.StudentID)
+			}
+			if err2 != nil {
+				a.log.Warn("aksi massal monitor gagal", "action", action, "student", t.StudentID, "err", err2)
+				failed++
+				continue
+			}
+			touched[sid] = true
+			done++
+		}
+		ids := make([]string, 0, len(touched))
+		for sid := range touched {
+			ids = append(ids, sid.String())
+		}
+		a.audit(c, "monitor.bulk_"+strings.ReplaceAll(action, "-", "_"), strings.Join(ids, ","),
+			map[string]any{"done": done, "skipped": skipped, "failed": failed, "minutes": req.Minutes})
+		if action != "reset-login" {
+			for sid := range touched {
+				a.hub.Publish(ctx, monitor.Message{Type: "refresh", ScheduleID: sid.String(), At: time.Now()})
 			}
 		}
-		rows = kept
+		return apiOK(c, fiber.Map{"done": done, "skipped": skipped, "failed": failed})
 	}
-	return apiOK(c, fiber.Map{"students": rows, "total": len(rows)})
 }

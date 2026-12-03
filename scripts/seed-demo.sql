@@ -87,10 +87,8 @@ WITH spec(key, name, sess, dur, minsub, use_tok, show_res) AS (VALUES
   ('pkn', 'PKn',               'Sesi lewat', 60,  0, false, false)
 ), ins AS (
   INSERT INTO exam_schedules (event_id, session_id, name, duration_min, min_submit_min,
-                              use_token, token, token_expires_at, show_result, is_active)
-  SELECT e.id, s.id, sp.name, sp.dur, sp.minsub, sp.use_tok,
-         CASE WHEN sp.use_tok THEN 'DEMO01' ELSE '' END,
-         now() + interval '12 hours', sp.show_res, true
+                              use_token, show_result, is_active)
+  SELECT e.id, s.id, sp.name, sp.dur, sp.minsub, sp.use_tok, sp.show_res, true
   FROM spec sp
   JOIN events e ON e.code = 'DEMO-PAS'
   JOIN event_sessions s ON s.event_id = e.id AND s.name = sp.sess
@@ -127,9 +125,14 @@ FROM (VALUES ('sej', 'graded',    interval '0',          85.5::numeric),
 JOIN demo_sched s ON s.key = a.sk
 CROSS JOIN students st WHERE st.exam_no = 'DEMO001';
 
+-- Token ujian global DEMO01 (docs/spec/token-global.md): token aktif lama
+-- diganti; berganti otomatis sesuai setting interval.
+UPDATE exam_tokens SET replaced_at = now() WHERE replaced_at IS NULL AND revoked_at IS NULL;
+INSERT INTO exam_tokens (token, kind, starts_at) VALUES ('DEMO01', 'manual', now());
+
 COMMIT;
 
-SELECT sc.name, COALESCE(NULLIF(sc.token, ''), '-') AS token, sess.name AS sesi,
+SELECT sc.name, CASE WHEN sc.use_token THEN 'wajib (DEMO01)' ELSE '-' END AS token, sess.name AS sesi,
        (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part,
        COALESCE((SELECT a.status FROM exam_attempts a WHERE a.schedule_id = sc.id LIMIT 1), 'belum') AS status
 FROM exam_schedules sc

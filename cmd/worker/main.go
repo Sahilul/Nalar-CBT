@@ -9,12 +9,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
 	"nalar/internal/config"
 	"nalar/internal/db"
+	"nalar/internal/db/gen"
 	"nalar/internal/exam"
 	"nalar/internal/logx"
+	"nalar/internal/monitor"
 	"nalar/internal/service"
 	"nalar/internal/worker"
 )
@@ -59,6 +62,17 @@ func run() error {
 
 	store := exam.NewStore(rdb)
 	exams := service.NewExamService(pool, store)
+	// Auto-submit oleh worker ikut dikirim ke Monitor lewat Redis.
+	monitors := service.NewMonitorService(gen.New(pool))
+	exams.SetNotifier(func(ctx context.Context, attemptID uuid.UUID) {
+		row, err := monitors.Row(ctx, attemptID)
+		if err != nil {
+			return
+		}
+		_ = monitor.PublishRemote(ctx, redisPub{rdb}, monitor.Message{
+			Type: "row", ScheduleID: row.ScheduleID.String(), Data: row, Origin: "worker",
+		})
+	})
 
 	host, _ := os.Hostname()
 	consumer := fmt.Sprintf("%s-%d", host, os.Getpid())
@@ -74,4 +88,11 @@ func run() error {
 	<-ctx.Done()
 	log.Info("nalar worker berhenti")
 	return nil
+}
+
+// redisPub membungkus klien Redis agar cocok dengan monitor.Publisher.
+type redisPub struct{ rdb *redis.Client }
+
+func (p redisPub) Publish(ctx context.Context, channel string, message any) error {
+	return p.rdb.Publish(ctx, channel, message).Err()
 }

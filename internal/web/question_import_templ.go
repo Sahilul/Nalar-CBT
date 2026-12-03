@@ -84,7 +84,7 @@ func questionImportModal(bankID, csrf string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "Templat Word</a></li><li class=\"imp-step\"><span class=\"imp-num\" aria-hidden=\"true\">2</span><div class=\"min-w-0 flex-1\"><p class=\"imp-step-t\">Unggah berkas yang sudah diisi</p><p class=\"imp-step-d\">Belum ada soal yang disimpan sebelum Anda memeriksanya di halaman validasi.</p></div></li></ol><label class=\"imp-drop\" data-import-drop data-qi-drop>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "Templat Word</a></li><li class=\"imp-step\"><span class=\"imp-num\" aria-hidden=\"true\">2</span><div class=\"min-w-0 flex-1\"><p class=\"imp-step-t\">Unggah berkas yang sudah diisi</p><p class=\"imp-step-d\">Soal belum disimpan sampai Anda memeriksanya di halaman validasi.</p></div></li></ol><label class=\"imp-drop\" data-import-drop data-qi-drop>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

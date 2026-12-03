@@ -70,7 +70,7 @@ func BankListPage(sess SessionView, groups []NavGroup, can CanFunc, cfg TableCon
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = AdminLayout("Bank Soal", sess, groups, can, DataTable(cfg, can)).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = AdminLayout("Bank soal", sess, groups, can, DataTable(cfg, can)).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -251,7 +251,7 @@ func bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []BankL
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "\" required class=\"field w-full\"></label> <label class=\"block\"><span class=\"label\">Mata Pelajaran</span> <select name=\"subject_id\" required class=\"field w-full\"><option value=\"\">Pilih mata pelajaran</option> ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "\" required class=\"field w-full\"></label> <label class=\"block\"><span class=\"label\">Mata pelajaran</span> <select name=\"subject_id\" required class=\"field w-full\"><option value=\"\">Pilih mata pelajaran</option> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -323,7 +323,7 @@ func bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []BankL
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</textarea></label><div><h2 class=\"mb-3 text-lg font-extrabold text-slate-900\">Komposisi Soal per Tipe</h2><p class=\"mb-3 text-sm text-slate-600\">Wajib diisi minimal satu tipe. Nomor soal dan templat Word disusun dari komposisi ini. Jumlah pilihan PG dan PGX hanya bawaan; tiap soal tetap bisa ditambah atau dikurangi opsinya.</p><div class=\"-mx-6 overflow-x-auto border-y border-slate-100\"><table class=\"min-w-full divide-y divide-slate-100 text-left\"><thead><tr><th>Tipe soal</th><th class=\"w-32\">Maks. soal</th><th class=\"w-32\">Bobot %</th><th class=\"w-36\">Jumlah pilihan</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</textarea></label><div><h2 class=\"mb-3 text-lg font-extrabold text-slate-900\">Komposisi soal per tipe</h2><p class=\"mb-3 text-sm text-slate-600\">Wajib diisi minimal satu tipe. Nomor soal dan templat Word disusun dari komposisi ini. Jumlah pilihan PG dan PGX hanya bawaan; tiap soal tetap bisa ditambah atau dikurangi opsinya.</p><div class=\"-mx-6 overflow-x-auto border-y border-slate-100\"><table class=\"min-w-full divide-y divide-slate-100 text-left\"><thead><tr><th>Tipe soal</th><th class=\"w-32\">Maks. soal</th><th class=\"w-32\">Bobot %</th><th class=\"w-36\">Jumlah pilihan</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -611,9 +611,9 @@ func bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []BankL
 
 func bankFormTitle(b *BankFormView) string {
 	if b.ID == "" {
-		return "Bank Soal Baru"
+		return "Bank soal baru"
 	}
-	return "Ubah Bank Soal"
+	return "Ubah bank soal"
 }
 
 func bankFormAction(b *BankFormView) string {

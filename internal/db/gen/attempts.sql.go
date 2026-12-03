@@ -45,6 +45,17 @@ func (q *Queries) CountAttemptsByStatus(ctx context.Context, scheduleID uuid.UUI
 	return items, nil
 }
 
+const countScheduleParts = `-- name: CountScheduleParts :one
+SELECT count(*)::int FROM exam_schedule_parts WHERE schedule_id = $1
+`
+
+func (q *Queries) CountScheduleParts(ctx context.Context, scheduleID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countScheduleParts, scheduleID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createAttempt = `-- name: CreateAttempt :one
 INSERT INTO exam_attempts (schedule_id, student_id, room_id, session_id, status, seed)
 VALUES ($1, $2, $3, $4, 'not_started', $5)
@@ -185,6 +196,69 @@ func (q *Queries) GetAttemptByScheduleStudent(ctx context.Context, arg GetAttemp
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getMonitorRowByAttempt = `-- name: GetMonitorRowByAttempt :one
+SELECT a.schedule_id, s.id AS student_id, s.exam_no, s.name AS student_name,
+       a.id AS attempt_id, a.status, a.current_part, a.blur_count, a.blocked, a.score,
+       a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
+       COALESCE(r.name, '')::text AS room_name,
+       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = a.schedule_id)::int AS part_total
+FROM exam_attempts a
+JOIN students s ON s.id = a.student_id
+JOIN exam_schedules sc ON sc.id = a.schedule_id
+LEFT JOIN event_rooms r ON r.id = COALESCE(
+    a.room_id,
+    (SELECT rm.room_id FROM event_room_members rm
+     JOIN event_rooms er ON er.id = rm.room_id
+     WHERE rm.student_id = s.id AND er.event_id = sc.event_id
+     ORDER BY er.name LIMIT 1),
+    sc.room_id)
+WHERE a.id = $1
+`
+
+type GetMonitorRowByAttemptRow struct {
+	ScheduleID  uuid.UUID          `json:"schedule_id"`
+	StudentID   uuid.UUID          `json:"student_id"`
+	ExamNo      string             `json:"exam_no"`
+	StudentName string             `json:"student_name"`
+	AttemptID   uuid.UUID          `json:"attempt_id"`
+	Status      string             `json:"status"`
+	CurrentPart int32              `json:"current_part"`
+	BlurCount   int32              `json:"blur_count"`
+	Blocked     bool               `json:"blocked"`
+	Score       pgtype.Numeric     `json:"score"`
+	StartedAt   pgtype.Timestamptz `json:"started_at"`
+	DeadlineAt  pgtype.Timestamptz `json:"deadline_at"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
+	UpdatedAt   time.Time          `json:"updated_at"`
+	RoomName    string             `json:"room_name"`
+	PartTotal   int32              `json:"part_total"`
+}
+
+// Satu baris Monitor untuk attempt yang baru berubah (dikirim lewat WebSocket).
+func (q *Queries) GetMonitorRowByAttempt(ctx context.Context, id uuid.UUID) (GetMonitorRowByAttemptRow, error) {
+	row := q.db.QueryRow(ctx, getMonitorRowByAttempt, id)
+	var i GetMonitorRowByAttemptRow
+	err := row.Scan(
+		&i.ScheduleID,
+		&i.StudentID,
+		&i.ExamNo,
+		&i.StudentName,
+		&i.AttemptID,
+		&i.Status,
+		&i.CurrentPart,
+		&i.BlurCount,
+		&i.Blocked,
+		&i.Score,
+		&i.StartedAt,
+		&i.DeadlineAt,
+		&i.SubmittedAt,
+		&i.UpdatedAt,
+		&i.RoomName,
+		&i.PartTotal,
 	)
 	return i, err
 }
@@ -400,6 +474,93 @@ func (q *Queries) ListExpiredAttempts(ctx context.Context, limit int32) ([]ListE
 	return items, nil
 }
 
+const listMonitorRows = `-- name: ListMonitorRows :many
+WITH sch AS (
+    SELECT id, event_id, room_id, target_group_id FROM exam_schedules WHERE id = $1::uuid
+), members AS (
+    SELECT ss.student_id FROM exam_schedule_students ss WHERE ss.schedule_id = $1::uuid
+    UNION
+    SELECT gm.student_id FROM group_members gm JOIN sch ON gm.group_id = sch.target_group_id
+    UNION
+    SELECT ea.student_id FROM exam_attempts ea WHERE ea.schedule_id = $1::uuid
+)
+SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
+       a.id AS attempt_id,
+       COALESCE(a.status, 'not_started')::text AS status,
+       COALESCE(a.current_part, 0)::int AS current_part,
+       COALESCE(a.blur_count, 0)::int AS blur_count,
+       COALESCE(a.blocked, false)::boolean AS blocked,
+       a.score, a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
+       COALESCE(r.name, '')::text AS room_name
+FROM members m
+JOIN students s ON s.id = m.student_id
+CROSS JOIN sch
+LEFT JOIN exam_attempts a ON a.schedule_id = sch.id AND a.student_id = s.id
+LEFT JOIN event_rooms r ON r.id = COALESCE(
+    a.room_id,
+    (SELECT rm.room_id FROM event_room_members rm
+     JOIN event_rooms er ON er.id = rm.room_id
+     WHERE rm.student_id = s.id AND er.event_id = sch.event_id
+     ORDER BY er.name LIMIT 1),
+    sch.room_id)
+ORDER BY s.exam_no
+`
+
+type ListMonitorRowsRow struct {
+	StudentID   uuid.UUID          `json:"student_id"`
+	ExamNo      string             `json:"exam_no"`
+	StudentName string             `json:"student_name"`
+	AttemptID   pgtype.UUID        `json:"attempt_id"`
+	Status      string             `json:"status"`
+	CurrentPart int32              `json:"current_part"`
+	BlurCount   int32              `json:"blur_count"`
+	Blocked     bool               `json:"blocked"`
+	Score       pgtype.Numeric     `json:"score"`
+	StartedAt   pgtype.Timestamptz `json:"started_at"`
+	DeadlineAt  pgtype.Timestamptz `json:"deadline_at"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	RoomName    string             `json:"room_name"`
+}
+
+// Semua peserta jadwal (dipilih langsung, anggota group target, atau sudah
+// punya attempt) beserta attempt-nya bila ada dan ruangnya: ruang attempt,
+// lalu ruang peserta di event jadwal, lalu ruang jadwal.
+func (q *Queries) ListMonitorRows(ctx context.Context, scheduleID uuid.UUID) ([]ListMonitorRowsRow, error) {
+	rows, err := q.db.Query(ctx, listMonitorRows, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMonitorRowsRow{}
+	for rows.Next() {
+		var i ListMonitorRowsRow
+		if err := rows.Scan(
+			&i.StudentID,
+			&i.ExamNo,
+			&i.StudentName,
+			&i.AttemptID,
+			&i.Status,
+			&i.CurrentPart,
+			&i.BlurCount,
+			&i.Blocked,
+			&i.Score,
+			&i.StartedAt,
+			&i.DeadlineAt,
+			&i.SubmittedAt,
+			&i.UpdatedAt,
+			&i.RoomName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listQuestionsForGrading = `-- name: ListQuestionsForGrading :many
 SELECT id, question_type, answer_key, absolute_eval, case_sensitive
 FROM questions
@@ -505,41 +666,6 @@ func (q *Queries) ListScheduleIDsByBank(ctx context.Context, bankID uuid.UUID) (
 	return items, nil
 }
 
-const listScheduleStudentsWithoutAttempt = `-- name: ListScheduleStudentsWithoutAttempt :many
-SELECT s.id, s.exam_no, s.name
-FROM exam_schedule_students ss
-JOIN students s ON s.id = ss.student_id
-LEFT JOIN exam_attempts a ON a.schedule_id = ss.schedule_id AND a.student_id = s.id
-WHERE ss.schedule_id = $1 AND a.id IS NULL
-ORDER BY s.exam_no
-`
-
-type ListScheduleStudentsWithoutAttemptRow struct {
-	ID     uuid.UUID `json:"id"`
-	ExamNo string    `json:"exam_no"`
-	Name   string    `json:"name"`
-}
-
-func (q *Queries) ListScheduleStudentsWithoutAttempt(ctx context.Context, scheduleID uuid.UUID) ([]ListScheduleStudentsWithoutAttemptRow, error) {
-	rows, err := q.db.Query(ctx, listScheduleStudentsWithoutAttempt, scheduleID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListScheduleStudentsWithoutAttemptRow{}
-	for rows.Next() {
-		var i ListScheduleStudentsWithoutAttemptRow
-		if err := rows.Scan(&i.ID, &i.ExamNo, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listStudentResults = `-- name: ListStudentResults :many
 SELECT a.id AS attempt_id, sc.id AS schedule_id, sc.name AS schedule_name,
        e.name AS event_name, sc.show_result, sc.duration_min,
@@ -599,8 +725,8 @@ func (q *Queries) ListStudentResults(ctx context.Context, studentID uuid.UUID) (
 }
 
 const listStudentSchedulesToday = `-- name: ListStudentSchedulesToday :many
-SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min, sc.token,
-       sc.token_expires_at, sc.is_active, sc.show_result, sc.use_token,
+SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min,
+       sc.is_active, sc.show_result, sc.use_token,
        s.starts_at AS session_starts_at, s.ends_at AS session_ends_at,
        e.name AS event_name, e.starts_on, e.ends_on,
        COALESCE(s.name, '') AS session_name,
@@ -622,8 +748,6 @@ type ListStudentSchedulesTodayRow struct {
 	Name            string             `json:"name"`
 	DurationMin     int32              `json:"duration_min"`
 	MinSubmitMin    int32              `json:"min_submit_min"`
-	Token           string             `json:"token"`
-	TokenExpiresAt  pgtype.Timestamptz `json:"token_expires_at"`
 	IsActive        bool               `json:"is_active"`
 	ShowResult      bool               `json:"show_result"`
 	UseToken        bool               `json:"use_token"`
@@ -651,8 +775,6 @@ func (q *Queries) ListStudentSchedulesToday(ctx context.Context, studentID uuid.
 			&i.Name,
 			&i.DurationMin,
 			&i.MinSubmitMin,
-			&i.Token,
-			&i.TokenExpiresAt,
 			&i.IsActive,
 			&i.ShowResult,
 			&i.UseToken,

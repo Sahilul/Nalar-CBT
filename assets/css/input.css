@@ -408,6 +408,440 @@
     }
   }
 
+  /* Menu melayang: menu-panel yang dibuka dari tombol di dalam tabel
+     (row-act ⋯). Posisinya fixed dan dihitung pages.js supaya tidak
+     terpotong pembungkus overflow-x-auto tabel. */
+  .menu-panel.menu-float {
+    position: fixed;
+    right: auto;
+    z-index: 40;
+  }
+
+  /* Tab berangka: angka ringkasan yang sekaligus menyaring tabel. Tab
+     terpilih bergaris bawah brand; tab "perhatian" berwarna hanya bila
+     angkanya > 0 (data-alert). Bisa digeser menyamping di layar sempit. */
+  .tabs-count {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    padding: 0 0.75rem;
+    border-bottom: 1px solid var(--color-slate-100);
+    scrollbar-width: none;
+  }
+  .tabs-count::-webkit-scrollbar {
+    display: none;
+  }
+  .tab-c {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 3rem;
+    padding: 0 0.75rem;
+    border-bottom: 2px solid transparent;
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--color-slate-500);
+    white-space: nowrap;
+  }
+  .tab-c:hover {
+    color: var(--color-slate-900);
+  }
+  .tab-c[aria-selected="true"] {
+    color: var(--color-brand-700);
+    border-bottom-color: var(--color-brand-600);
+  }
+  .tab-c:focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: -2px;
+  }
+  .tab-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.5rem;
+    height: 1.375rem;
+    padding: 0 0.4375rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 800;
+    background: var(--color-slate-100);
+    color: var(--color-slate-700);
+  }
+  .tab-c[aria-selected="true"] .tab-count {
+    background: var(--color-brand-100);
+    color: var(--color-brand-800, var(--color-brand-900));
+  }
+  .tab-c[data-alert] .tab-count {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+  .tab-c[data-alert] {
+    color: #b91c1c;
+  }
+
+  /* Bilah aksi massal: muncul di atas tabel selama ada baris dipilih. */
+  .bulk-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.625rem 1.25rem;
+    background: var(--color-brand-50);
+    border-bottom: 1px solid var(--color-brand-100);
+  }
+  .bulk-count {
+    font-size: 0.875rem;
+    font-weight: 800;
+    color: var(--color-brand-900);
+  }
+
+  /* Chip: pilihan cepat (isi contoh) dan label filter aktif yang bisa
+     dihapus (chip + tombol x). */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 2rem;
+    padding: 0 0.75rem;
+    border-radius: 9999px;
+    border: 1px solid var(--color-slate-200);
+    background: #fff;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-slate-700);
+  }
+  button.chip:hover {
+    background: var(--color-slate-50);
+    color: var(--color-slate-900);
+  }
+  .chip svg {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+
+  /* Kepala dan baris alat Monitor: di HP tombol berbagi lebar rata. */
+  .mon-head-acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .mon-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--color-slate-100);
+  }
+  .mon-search {
+    flex: 1 1 14rem;
+  }
+  @media (min-width: 640px) {
+    .mon-tools {
+      padding-inline: 1.25rem;
+    }
+  }
+  @media (max-width: 639px) {
+    .mon-head-acts {
+      width: 100%;
+    }
+    .mon-head-acts .mon-live {
+      flex-basis: 100%;
+      padding: 0;
+    }
+    .mon-head-acts > .btn,
+    .mon-head-acts > .menu,
+    .mon-tools > .dd,
+    .mon-tools > select,
+    .mon-tools > .menu {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+    }
+    .mon-head-acts > .menu > summary,
+    .mon-tools > .menu > summary {
+      width: 100%;
+    }
+    .mon-search {
+      flex-basis: 100%;
+    }
+    .mon-head-acts .menu-panel,
+    .mon-tools .menu-panel {
+      left: auto;
+      right: 0;
+    }
+  }
+
+  /* Kartu ringkasan per jadwal (Monitor, semua jadwal berlangsung). Klik
+     kartu menyaring tabel ke jadwal itu; menu ⋯ berisi aksi jadwal. */
+  .sched-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 0.75rem;
+  }
+  .sched-card {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    background: #fff;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 14px;
+  }
+  .sched-card.is-on {
+    border-color: var(--color-brand-500);
+    box-shadow: 0 0 0 1px var(--color-brand-500);
+    background: var(--color-brand-50);
+  }
+  .sched-card-main {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: 0.75rem 0.25rem 0.75rem 1rem;
+    text-align: left;
+    border-radius: 14px;
+  }
+  .sched-card-main:focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+  .sched-card-title {
+    font-size: 0.9375rem;
+    font-weight: 800;
+    color: var(--color-slate-900);
+  }
+  .sched-card-sub {
+    overflow: hidden;
+    font-size: 0.75rem;
+    color: var(--color-slate-500);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .sched-card-stats {
+    margin-top: 0.25rem;
+    font-size: 0.8125rem;
+    color: var(--color-slate-600);
+  }
+  .sched-card-stats strong {
+    color: var(--color-slate-900);
+  }
+  .sched-card-flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin-top: 0.375rem;
+  }
+  .sched-card > .sched-card-menu {
+    display: inline-block;
+    flex: none;
+    width: auto;
+    margin: 0.5rem 0.5rem 0 0;
+  }
+  .sched-card > .sched-card-menu > summary {
+    width: auto;
+  }
+  .sched-card > .sched-card-menu > .menu-panel {
+    left: auto;
+    right: 0;
+  }
+
+  /* Tombol pilihan dalam btn-group (mis. Per soal / Per peserta): yang
+     aktif aria-pressed="true". */
+  .btn-group > .btn[aria-pressed="true"] {
+    position: relative;
+    z-index: 1;
+    background: var(--color-brand-50);
+    border-color: var(--color-brand-500);
+    color: var(--color-brand-700);
+  }
+  /* Chip pilihan (nomor soal): terpilih aria-pressed="true"; chip-done =
+     semua jawaban nomor itu sudah dikoreksi. */
+  .chip[aria-pressed="true"] {
+    background: var(--color-brand-50);
+    border-color: var(--color-brand-500);
+    color: var(--color-brand-700);
+  }
+  .chip.chip-done {
+    color: #15803d;
+  }
+
+  /* Bilah progres. */
+  .meter {
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: var(--color-slate-100);
+  }
+  .meter > span {
+    display: block;
+    height: 100%;
+    width: 0;
+    border-radius: inherit;
+    background: var(--color-brand-600);
+    transition: width 200ms ease;
+  }
+  .meter.is-full > span {
+    background: #16a34a;
+  }
+
+  /* Koreksi: kepala soal (teks + kunci), satu jawaban per blok, isian nilai. */
+  .kq {
+    display: grid;
+    gap: 0.75rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--color-slate-100);
+  }
+  @media (min-width: 768px) {
+    .kq {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+  }
+  .kq-text {
+    font-size: 0.9375rem;
+    color: var(--color-slate-800);
+  }
+  .kq-key {
+    padding: 0.75rem;
+    border-radius: 10px;
+    background: #f0fdf4;
+    font-size: 0.875rem;
+    color: #166534;
+    white-space: pre-wrap;
+  }
+  .kitem {
+    padding: 1rem 1.25rem;
+  }
+  .kitem.is-done {
+    background: #fcfffd;
+  }
+  .kitem-ans {
+    margin-top: 0.5rem;
+    padding: 0.75rem;
+    border-radius: 10px;
+    background: var(--color-slate-50);
+    font-size: 0.9375rem;
+    color: var(--color-slate-900);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .kform {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+  .kform .kscore {
+    width: 5.5rem;
+  }
+
+  /* Strip ringkasan angka: beberapa angka dalam satu kartu, dipisah garis.
+     stat-note untuk keterangan arti angka. */
+  .stat-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  }
+  .stat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: 0.875rem 1rem;
+    border-left: 1px solid var(--color-slate-100);
+    border-top: 1px solid var(--color-slate-100);
+    margin: -1px 0 0 -1px;
+  }
+  .stat-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--color-slate-500);
+  }
+  .stat-value {
+    font-size: 1.375rem;
+    font-weight: 800;
+    color: var(--color-slate-900);
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-note {
+    font-size: 0.75rem;
+    color: var(--color-slate-500);
+  }
+
+  /* Batang pengecoh (Analisis soal): satu baris per pilihan, panjang batang
+     = proporsi peserta yang memilih; pilihan kunci berwarna hijau. */
+  .dist {
+    display: grid;
+    grid-template-columns: auto minmax(4rem, 7rem) auto;
+    align-items: center;
+    gap: 0.125rem 0.5rem;
+    font-size: 0.75rem;
+    color: var(--color-slate-600);
+  }
+  .dist-bar {
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: var(--color-slate-100);
+    overflow: hidden;
+  }
+  .dist-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--color-slate-400);
+  }
+  .dist-key {
+    font-weight: 800;
+    color: #15803d;
+  }
+  .dist-key + .dist-bar > span {
+    background: #16a34a;
+  }
+
+  /* Lencana jumlah di menu (mis. sisa koreksi). */
+  .nav-badge {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    padding: 0 0.375rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 800;
+    line-height: 1;
+    background: #dc2626;
+    color: #fff;
+  }
+
+  /* Status koneksi monitor langsung. */
+  .mon-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4375rem;
+    padding: 0 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    color: var(--color-slate-500);
+  }
+  .mon-live-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background: var(--color-slate-300);
+  }
+  .mon-live[data-state="on"] {
+    color: #15803d;
+  }
+  .mon-live[data-state="on"] .mon-live-dot {
+    background: #22c55e;
+  }
+  .mon-live[data-state="retry"] {
+    color: #b45309;
+  }
+  .mon-live[data-state="retry"] .mon-live-dot {
+    background: #f59e0b;
+  }
+
   /* Teks Arab (soal PAI, bahasa Arab): kanan-ke-kiri, naskh, baris lebih
      renggang agar harakat tidak bertabrakan. dir="rtl" atau lang="ar" di
      konten soal mendapat gaya yang sama. */
@@ -592,6 +1026,250 @@
    Hak Akses tidak mewarnai baris. */
 .adm-main table tbody tr:has(input[name="ids"]:checked) {
   background: #eff6ff;
+}
+
+/* Tabel monitor. Di bawah 640px setiap baris menjadi kartu: nama dan
+   status di atas, ringkasan (nomor · ruang · bagian · sisa) di bawah,
+   aksi di kanan. Di luar layer supaya menimpa padding .adm-main table. */
+.adm-main .mon-table th {
+  white-space: nowrap;
+}
+.adm-main .mon-table thead th,
+.adm-main .mon-table tbody td {
+  padding-inline: 0.625rem;
+  vertical-align: middle;
+}
+.adm-main .mon-table thead th:first-child,
+.adm-main .mon-table tbody td:first-child {
+  padding-left: 1.25rem;
+}
+.adm-main .mon-table thead th:last-child,
+.adm-main .mon-table tbody td:last-child {
+  padding-right: 1.25rem;
+}
+/* Kolom Jadwal hanya di mode semua jadwal. */
+.adm-main .mon-table.mon-one .mon-c-sched {
+  display: none;
+}
+.adm-main .mon-table td.mon-c-sched {
+  font-weight: 600;
+  color: var(--color-slate-700);
+}
+/* Kolom Ruang disembunyikan bila tidak ada peserta yang punya ruang. */
+.adm-main .mon-table.mon-noroom .mon-c-room {
+  display: none;
+}
+.adm-main .mon-check {
+  width: 2.75rem;
+}
+.adm-main .mon-sub {
+  display: block;
+  margin-top: 0.125rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--color-slate-500);
+}
+.adm-main .mon-table td.mon-c-meta {
+  display: none;
+}
+.adm-main .mon-warn {
+  font-weight: 800;
+  color: #b45309;
+}
+.adm-main .mon-late {
+  font-weight: 800;
+  color: #b91c1c;
+}
+.adm-main .mon-table tr.mon-attn > td:first-child {
+  box-shadow: inset 3px 0 0 #ef4444;
+}
+.adm-main .mon-table tr.mon-flash > td {
+  animation: mon-flash 1.6s ease-out 1;
+}
+/* Layar menengah (640-1023px): Ruang dan Bagian pindah ke baris kecil di
+   bawah nama supaya tabel tidak perlu digeser. */
+.adm-main .mon-sub-md {
+  display: none;
+}
+.adm-main .mon-sub .nw {
+  white-space: nowrap;
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .adm-main .mon-sub-md {
+    display: inline;
+  }
+  .adm-main .mon-table td.mon-c-who {
+    min-width: 9rem;
+  }
+  .adm-main .mon-table .mon-c-room,
+  .adm-main .mon-table .mon-c-sched,
+  .adm-main .mon-table .mon-c-part,
+  .adm-main .mon-table th.mon-c-part {
+    display: none;
+  }
+}
+/* Tabel hasil: di bawah 1024px Jurusan, Ruang, Keluar layar, dan jam
+   selesai pindah ke baris bawah nama. */
+.adm-main .res-table th,
+.adm-main .res-table td {
+  white-space: nowrap;
+}
+.adm-main .res-table td.res-c-who {
+  white-space: normal;
+}
+.adm-main .res-sub-md {
+  display: none;
+}
+.adm-main .res-table.res-noroom .res-c-room {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .adm-main .res-table .res-c-major,
+  .adm-main .res-table .res-c-room,
+  .adm-main .res-table .res-c-blur,
+  .adm-main .res-table .res-c-time {
+    display: none;
+  }
+  .adm-main .res-sub-md {
+    display: inline;
+  }
+}
+@media (max-width: 639px) {
+  .adm-main .res-table thead th,
+  .adm-main .res-table tbody td {
+    padding-inline: 0.5rem;
+  }
+  .adm-main .res-table thead th:first-child,
+  .adm-main .res-table tbody td:first-child {
+    padding-left: 1rem;
+  }
+}
+/* Tabel analisis soal: teks soal dipotong satu-dua baris; pengecoh disembunyikan di HP. */
+.adm-main .ana-table th,
+.adm-main .ana-table td:last-child {
+  white-space: nowrap;
+}
+.adm-main .ana-table td.ana-c-text {
+  min-width: 12rem;
+  max-width: 28rem;
+}
+.adm-main .ana-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (max-width: 767px) {
+  .adm-main .ana-table .ana-c-dist {
+    display: none;
+  }
+}
+/* Ledger: baris rata-rata kelas di bawah, judul kolom urut bisa diklik. */
+.adm-main .led-table th,
+.adm-main .led-table td {
+  white-space: nowrap;
+}
+.adm-main .led-table tfoot td {
+  padding: 0.75rem 1.25rem;
+  background: #f8fafc;
+  border-top: 1px solid var(--color-slate-200);
+}
+.adm-main .led-table [data-sort][aria-pressed="true"] {
+  color: var(--color-brand-700);
+}
+@media (max-width: 767px) {
+  .adm-main .led-table .led-c-major {
+    display: none;
+  }
+}
+@keyframes mon-flash {
+  from {
+    background: #fef9c3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .adm-main .mon-table tr.mon-flash > td {
+    animation: none;
+  }
+}
+@media (max-width: 639px) {
+  .adm-main .mon-table thead {
+    display: none;
+  }
+  .adm-main .mon-table,
+  .adm-main .mon-table tbody {
+    display: block;
+    min-width: 0;
+  }
+  .adm-main .mon-table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "chk who stat"
+      "chk meta act";
+    column-gap: 0.75rem;
+    row-gap: 0.25rem;
+    padding: 0.75rem 1rem;
+  }
+  .adm-main .mon-table tbody td,
+  .adm-main .mon-table tbody td:first-child,
+  .adm-main .mon-table tbody td:last-child {
+    padding: 0;
+    border: 0;
+  }
+  /* Baris dengan tombol utama (Buka blokir): aksi pindah ke baris sendiri
+     supaya ringkasan tidak terjepit. */
+  .adm-main .mon-table tbody tr:has(.row-act-primary) {
+    grid-template-areas:
+      "chk who stat"
+      "chk meta meta"
+      "chk act act";
+  }
+  .adm-main .mon-table tbody tr.mon-attn {
+    box-shadow: inset 3px 0 0 #ef4444;
+  }
+  .adm-main .mon-table tr.mon-attn > td:first-child {
+    box-shadow: none;
+  }
+  .adm-main .mon-table td.mon-c-chk {
+    grid-area: chk;
+    padding-top: 0.125rem;
+  }
+  .adm-main .mon-table td.mon-c-who {
+    grid-area: who;
+  }
+  .adm-main .mon-table td.mon-c-stat {
+    grid-area: stat;
+    justify-self: end;
+  }
+  .adm-main .mon-table td.mon-c-act {
+    grid-area: act;
+    justify-self: end;
+    align-self: end;
+  }
+  .adm-main .mon-table td.mon-c-room,
+  .adm-main .mon-table td.mon-c-sched,
+  .adm-main .mon-table td.mon-c-part,
+  .adm-main .mon-table td.mon-c-blur,
+  .adm-main .mon-table td.mon-c-left {
+    display: none;
+  }
+  .adm-main .mon-table td.mon-c-who .mon-sub {
+    display: none;
+  }
+  .adm-main .mon-table tbody td.mon-c-meta {
+    display: block;
+    grid-area: meta;
+    align-self: center;
+    font-size: 0.8125rem;
+    color: var(--color-slate-500);
+  }
+  .adm-main .mon-table tbody td.mon-c-empty {
+    grid-column: 1 / -1;
+  }
+  .adm-main .mon-table tbody tr:has(td.mon-c-empty) {
+    display: block;
+  }
 }
 
 /* Editor rich text (internal/web/editor.templ + static/editor.js) */
@@ -1778,3 +2456,14 @@ a.imp-no:hover { filter: brightness(0.96); }
   box-shadow: 0 0 0 2px #fff;
 }
 .qslot-incomplete::after { position: absolute; top: -3px; right: -3px; }
+
+/* Token ujian di halaman Token: besar dan berjarak supaya mudah disalin ke
+   papan tulis dan dibaca dari belakang ruang. */
+.token-big {
+  font-family: var(--font-mono);
+  font-size: clamp(2.25rem, 7vw, 3.5rem);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.2em;
+  color: var(--color-slate-900);
+}

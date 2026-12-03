@@ -49,6 +49,7 @@ type EventDetailView struct {
 	Sessions []SessionFormView
 	Majors   []SelectOption
 	Groups   []SelectOption
+	Flash    string
 }
 
 templ EventListPage(sess SessionView, groups []NavGroup, can CanFunc, cfg TableConfig) {
@@ -87,32 +88,7 @@ templ eventFormBody(e *EventFormView, errMsg string, csrf string) {
 		}
 		<form method="post" action={ templ.SafeURL(eventFormAction(e)) } class="card p-6 space-y-4">
 			@csrfField(csrf)
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<label class="block">
-					<span class="label">Kode</span>
-					<input name="code" value={ e.Code } required class="field w-full"/>
-				</label>
-				<label class="block">
-					<span class="label">Nama</span>
-					<input name="name" value={ e.Name } required class="field w-full"/>
-				</label>
-				<label class="block">
-					<span class="label">Tanggal mulai</span>
-					<input type="date" name="starts_on" value={ e.StartsOn } class="field w-full"/>
-				</label>
-				<label class="block">
-					<span class="label">Tanggal selesai</span>
-					<input type="date" name="ends_on" value={ e.EndsOn } class="field w-full"/>
-				</label>
-			</div>
-			<label class="block">
-				<span class="label">Keterangan</span>
-				<textarea name="description" rows="3" class="field w-full">{ e.Description }</textarea>
-			</label>
-			<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-				<input type="checkbox" name="is_active" value="1" checked?={ e.IsActive } class="chk"/>
-				<span>Aktif</span>
-			</label>
+			@EventFields("f", e)
 			<div class="flex justify-between">
 				<a href={ templ.SafeURL(paths.Admin + "/event") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>
@@ -122,7 +98,7 @@ templ eventFormBody(e *EventFormView, errMsg string, csrf string) {
 }
 
 templ EventDetailPage(sess SessionView, groups []NavGroup, can CanFunc, v EventDetailView, errMsg string, csrf string) {
-	@AdminLayout("Detail Event", sess, groups, can, eventDetailBody(v, errMsg, csrf))
+	@AdminLayout("Detail event", sess, groups, can, eventDetailBody(v, errMsg, csrf))
 }
 
 templ eventDetailBody(v EventDetailView, errMsg string, csrf string) {
@@ -135,13 +111,16 @@ templ eventDetailBody(v EventDetailView, errMsg string, csrf string) {
 			<div class="flex flex-wrap items-center gap-2">
 				<a href={ templ.SafeURL(paths.Admin + "/event/" + v.Event.ID + "/kartu") } target="_blank" class="btn btn-secondary">Kartu peserta</a>
 				<a href={ templ.SafeURL(paths.Admin + "/event/" + v.Event.ID + "/hadir") } target="_blank" class="btn btn-secondary">Daftar hadir</a>
-				<a href={ templ.SafeURL(paths.Admin + "/event/" + v.Event.ID + "/edit") } class="btn btn-secondary">Ubah</a>
+				<a href={ templ.SafeURL(paths.Admin + "/event/" + v.Event.ID + "/edit") } class="btn btn-secondary" data-edit-open>Ubah</a>
 				<a href={ templ.SafeURL(paths.Admin + "/event") } class="btn btn-secondary">
 				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
 				Kembali
 			</a>
 			</div>
 		</div>
+		if v.Flash != "" {
+			<div class="alert alert-ok">{ v.Flash }</div>
+		}
 		if errMsg != "" {
 			<div class="alert alert-err">{ errMsg }</div>
 		}

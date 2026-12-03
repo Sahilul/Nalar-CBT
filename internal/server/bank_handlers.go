@@ -70,7 +70,7 @@ func (a *App) handleBankList(c *fiber.Ctx) error {
 	total := len(rows)
 	rows, page, per := pageTableRows(c, rows, 25)
 	cfg := web.TableConfig{
-		Title:             "Bank Soal",
+		Title:             "Bank soal",
 		BasePath:          paths.Admin + "/banksoal",
 		CreateURL:         paths.Admin + "/banksoal/baru",
 		CreatePerm:        "bank.create",

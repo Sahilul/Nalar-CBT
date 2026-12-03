@@ -1,6 +1,6 @@
 # Toolbox development Nalar CBT.
 # Berisi Go + semua tool yang dipakai `make` (air, sqlc, templ, goose, golangci-lint, tailwind).
-# Versi dikunci di sini — jangan pakai @latest saat build.
+# Versi dikunci di sini; jangan pakai @latest saat build.
 FROM golang:1.23-bookworm
 
 ARG AIR_VERSION=v1.61.7

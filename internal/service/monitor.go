@@ -10,12 +10,16 @@ import (
 	"nalar/internal/db/gen"
 )
 
-// MonitorRow adalah satu baris peserta pada monitor ujian.
+// MonitorRow adalah satu baris peserta pada monitor ujian. Peserta yang
+// belum memulai ikut tampil dengan status not_started dan AttemptID nil.
 type MonitorRow struct {
-	AttemptID   uuid.UUID  `json:"attempt_id"`
+	ScheduleID  uuid.UUID  `json:"schedule_id"`
+	PartTotal   int        `json:"part_total"`
+	AttemptID   *uuid.UUID `json:"attempt_id"`
 	StudentID   uuid.UUID  `json:"student_id"`
 	ExamNo      string     `json:"exam_no"`
 	StudentName string     `json:"student_name"`
+	RoomName    string     `json:"room_name"`
 	Status      string     `json:"status"`
 	CurrentPart int32      `json:"current_part"`
 	BlurCount   int32      `json:"blur_count"`
@@ -24,13 +28,14 @@ type MonitorRow struct {
 	StartedAt   *time.Time `json:"started_at"`
 	DeadlineAt  *time.Time `json:"deadline_at"`
 	SubmittedAt *time.Time `json:"submitted_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	UpdatedAt   *time.Time `json:"updated_at"`
 }
 
-// MonitorSummary merangkum jumlah attempt per status pada satu jadwal.
+// MonitorSummary merangkum jumlah peserta per status pada satu jadwal.
 type MonitorSummary struct {
 	ScheduleID uuid.UUID        `json:"schedule_id"`
 	Total      int64            `json:"total"`
+	PartTotal  int              `json:"part_total"`
 	ByStatus   map[string]int64 `json:"by_status"`
 	Rows       []MonitorRow     `json:"rows"`
 	At         time.Time        `json:"at"`
@@ -46,45 +51,48 @@ func NewMonitorService(q *gen.Queries) *MonitorService {
 	return &MonitorService{q: q}
 }
 
-// Snapshot mengambil daftar attempt dan ringkasan status untuk satu jadwal.
+// Snapshot mengambil semua peserta jadwal (termasuk yang belum mulai) dan
+// ringkasan status dalam satu permintaan.
 func (s *MonitorService) Snapshot(ctx context.Context, scheduleID uuid.UUID) (MonitorSummary, error) {
-	rows, err := s.q.ListAttemptsBySchedule(ctx, scheduleID)
+	rows, err := s.q.ListMonitorRows(ctx, scheduleID)
+	if err != nil {
+		return MonitorSummary{}, err
+	}
+	parts, err := s.q.CountScheduleParts(ctx, scheduleID)
 	if err != nil {
 		return MonitorSummary{}, err
 	}
 	out := MonitorSummary{
 		ScheduleID: scheduleID,
+		PartTotal:  int(parts),
 		ByStatus:   make(map[string]int64),
 		Rows:       make([]MonitorRow, 0, len(rows)),
 		At:         time.Now(),
 	}
 	for _, r := range rows {
 		row := MonitorRow{
-			AttemptID:   r.ID,
+			ScheduleID:  scheduleID,
+			PartTotal:   int(parts),
 			StudentID:   r.StudentID,
 			ExamNo:      r.ExamNo,
 			StudentName: r.StudentName,
+			RoomName:    r.RoomName,
 			Status:      r.Status,
 			CurrentPart: r.CurrentPart,
 			BlurCount:   r.BlurCount,
 			Blocked:     r.Blocked,
-			UpdatedAt:   r.UpdatedAt,
+			StartedAt:   timePtr(r.StartedAt),
+			DeadlineAt:  timePtr(r.DeadlineAt),
+			SubmittedAt: timePtr(r.SubmittedAt),
+			UpdatedAt:   timePtr(r.UpdatedAt),
+		}
+		if r.AttemptID.Valid {
+			id := uuid.UUID(r.AttemptID.Bytes)
+			row.AttemptID = &id
 		}
 		if v, verr := r.Score.Float64Value(); verr == nil && v.Valid {
 			f := v.Float64
 			row.Score = &f
-		}
-		if r.StartedAt.Valid {
-			t := r.StartedAt.Time
-			row.StartedAt = &t
-		}
-		if r.DeadlineAt.Valid {
-			t := r.DeadlineAt.Time
-			row.DeadlineAt = &t
-		}
-		if r.SubmittedAt.Valid {
-			t := r.SubmittedAt.Time
-			row.SubmittedAt = &t
 		}
 		out.Rows = append(out.Rows, row)
 		out.ByStatus[r.Status]++
@@ -93,29 +101,79 @@ func (s *MonitorService) Snapshot(ctx context.Context, scheduleID uuid.UUID) (Mo
 	return out, nil
 }
 
-// ResetAttempt mengembalikan attempt ke keadaan belum mulai.
-func (s *MonitorService) ResetAttempt(ctx context.Context, attemptID uuid.UUID) error {
-	return s.q.ResetAttempt(ctx, attemptID)
+// Row mengambil satu baris Monitor berdasarkan attempt (untuk pembaruan langsung).
+func (s *MonitorService) Row(ctx context.Context, attemptID uuid.UUID) (MonitorRow, error) {
+	r, err := s.q.GetMonitorRowByAttempt(ctx, attemptID)
+	if err != nil {
+		return MonitorRow{}, err
+	}
+	id := r.AttemptID
+	row := MonitorRow{
+		ScheduleID:  r.ScheduleID,
+		PartTotal:   int(r.PartTotal),
+		AttemptID:   &id,
+		StudentID:   r.StudentID,
+		ExamNo:      r.ExamNo,
+		StudentName: r.StudentName,
+		RoomName:    r.RoomName,
+		Status:      r.Status,
+		CurrentPart: r.CurrentPart,
+		BlurCount:   r.BlurCount,
+		Blocked:     r.Blocked,
+		StartedAt:   timePtr(r.StartedAt),
+		DeadlineAt:  timePtr(r.DeadlineAt),
+		SubmittedAt: timePtr(r.SubmittedAt),
+		UpdatedAt:   &r.UpdatedAt,
+	}
+	if v, verr := r.Score.Float64Value(); verr == nil && v.Valid {
+		f := v.Float64
+		row.Score = &f
+	}
+	return row, nil
 }
 
-// NotStartedRow adalah peserta yang belum memulai ujian.
-type NotStartedRow struct {
-	StudentID uuid.UUID `json:"student_id"`
-	ExamNo    string    `json:"exam_no"`
-	Name      string    `json:"name"`
+// MonitorSchedule adalah jadwal yang tampil di Monitor gabungan.
+type MonitorSchedule struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	EventName   string    `json:"event_name"`
+	SessionName string    `json:"session_name"`
 }
 
-// ListNotStarted mengembalikan peserta jadwal yang belum punya attempt.
-func (s *MonitorService) ListNotStarted(ctx context.Context, scheduleID uuid.UUID) ([]NotStartedRow, error) {
-	rows, err := s.q.ListScheduleStudentsWithoutAttempt(ctx, scheduleID)
+// RunningSchedules mengembalikan jadwal yang sedang berlangsung: aktif dan
+// sedang buka, atau masih punya peserta yang mengerjakan.
+func (s *MonitorService) RunningSchedules(ctx context.Context) ([]MonitorSchedule, error) {
+	rows, err := s.q.ListRunningScheduleIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]NotStartedRow, 0, len(rows))
+	out := make([]MonitorSchedule, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, NotStartedRow{StudentID: r.ID, ExamNo: r.ExamNo, Name: r.Name})
+		out = append(out, MonitorSchedule{ID: r.ID, Name: r.Name, EventName: r.EventName, SessionName: r.SessionName})
 	}
 	return out, nil
+}
+
+// SnapshotMany menggabungkan snapshot beberapa jadwal menjadi satu daftar.
+func (s *MonitorService) SnapshotMany(ctx context.Context, ids []uuid.UUID) (MonitorSummary, error) {
+	out := MonitorSummary{ByStatus: make(map[string]int64), Rows: []MonitorRow{}, At: time.Now()}
+	for _, id := range ids {
+		one, err := s.Snapshot(ctx, id)
+		if err != nil {
+			return MonitorSummary{}, err
+		}
+		out.Rows = append(out.Rows, one.Rows...)
+		for k, v := range one.ByStatus {
+			out.ByStatus[k] += v
+		}
+		out.Total += one.Total
+	}
+	return out, nil
+}
+
+// ResetAttempt mengembalikan attempt ke keadaan belum mulai.
+func (s *MonitorService) ResetAttempt(ctx context.Context, attemptID uuid.UUID) error {
+	return s.q.ResetAttempt(ctx, attemptID)
 }
 
 // UnblockAttempt membuka blokir attempt dan mengosongkan hitungan blur.
@@ -132,4 +190,48 @@ func (s *MonitorService) ExtendDeadline(ctx context.Context, attemptID uuid.UUID
 		ID:      attemptID,
 		Column2: iv,
 	})
+}
+
+// ScheduleMessage adalah satu pesan pengawas yang pernah dikirim ke peserta jadwal.
+type ScheduleMessage struct {
+	ID         uuid.UUID `json:"id"`
+	ScheduleID uuid.UUID `json:"schedule_id"`
+	Message    string    `json:"message"`
+	SentAt     time.Time `json:"sent_at"`
+	SentByName string    `json:"sent_by_name"`
+}
+
+// SaveMessage menyimpan pesan ke riwayat jadwal. sentBy boleh uuid.Nil.
+func (s *MonitorService) SaveMessage(ctx context.Context, scheduleID, sentBy uuid.UUID, text string) error {
+	var by pgtype.UUID
+	if sentBy != uuid.Nil {
+		by = pgtype.UUID{Bytes: sentBy, Valid: true}
+	}
+	return s.q.InsertScheduleMessage(ctx, gen.InsertScheduleMessageParams{ScheduleID: scheduleID, Message: text, SentBy: by})
+}
+
+// Messages mengembalikan 50 pesan terakhir satu jadwal, terbaru di atas.
+func (s *MonitorService) Messages(ctx context.Context, scheduleID uuid.UUID) ([]ScheduleMessage, error) {
+	rows, err := s.q.ListScheduleMessages(ctx, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ScheduleMessage, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, ScheduleMessage{ID: r.ID, ScheduleID: scheduleID, Message: r.Message, SentAt: r.SentAt, SentByName: r.SentByName})
+	}
+	return out, nil
+}
+
+// MessagesMany mengembalikan 50 pesan terakhir dari beberapa jadwal sekaligus.
+func (s *MonitorService) MessagesMany(ctx context.Context, ids []uuid.UUID) ([]ScheduleMessage, error) {
+	rows, err := s.q.ListScheduleMessagesMany(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ScheduleMessage, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, ScheduleMessage{ID: r.ID, ScheduleID: r.ScheduleID, Message: r.Message, SentAt: r.SentAt, SentByName: r.SentByName})
+	}
+	return out, nil
 }

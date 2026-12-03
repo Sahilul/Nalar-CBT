@@ -49,7 +49,7 @@ func HakAksesPage(sess SessionView, groups []NavGroup, can CanFunc, roles []Role
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = AdminLayout("Hak Akses", sess, groups, can, hakAksesBody(roles, rows, flash, csrf)).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = AdminLayout("Hak akses", sess, groups, can, hakAksesBody(roles, rows, flash, csrf)).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -78,7 +78,7 @@ func hakAksesBody(roles []RoleCol, rows []PermRowView, flash, csrf string) templ
 			templ_7745c5c3_Var2 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div><div class=\"mb-5\"><h1 class=\"page-title\">Hak Akses</h1><p class=\"mt-1 text-sm text-slate-600\">Centang izin untuk tiap role, lalu simpan. Perubahan berlaku pada request berikutnya.</p></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div><div class=\"mb-5\"><h1 class=\"page-title\">Hak akses</h1><p class=\"mt-1 text-sm text-slate-600\">Centang izin untuk tiap role, lalu simpan. Perubahan berlaku pada request berikutnya.</p></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

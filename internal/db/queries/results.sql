@@ -35,3 +35,36 @@ FROM (
 ) aa
 JOIN questions q ON q.id = aa.question_id
 ORDER BY aa.part_index, q.sequence, aa.question_id;
+
+-- name: ListScheduleRoster :many
+-- Semua peserta jadwal (dipilih langsung, anggota group target, atau punya
+-- attempt) beserta hasilnya bila ada, jurusan, dan ruang.
+WITH sch AS (
+    SELECT id, event_id, room_id, target_group_id FROM exam_schedules WHERE id = sqlc.arg(schedule_id)::uuid
+), members AS (
+    SELECT ss.student_id FROM exam_schedule_students ss WHERE ss.schedule_id = sqlc.arg(schedule_id)::uuid
+    UNION
+    SELECT gm.student_id FROM group_members gm JOIN sch ON gm.group_id = sch.target_group_id
+    UNION
+    SELECT ea.student_id FROM exam_attempts ea WHERE ea.schedule_id = sqlc.arg(schedule_id)::uuid
+)
+SELECT st.id AS student_id, st.exam_no, st.name AS student_name,
+       COALESCE(m.name, '')::text AS major_name,
+       a.id AS attempt_id,
+       COALESCE(a.status, 'not_started')::text AS status,
+       a.score, a.started_at, a.submitted_at, a.deadline_at,
+       COALESCE(a.blur_count, 0)::int AS blur_count,
+       COALESCE(r.name, '')::text AS room_name
+FROM members mb
+JOIN students st ON st.id = mb.student_id
+CROSS JOIN sch
+LEFT JOIN majors m ON m.id = st.major_id
+LEFT JOIN exam_attempts a ON a.schedule_id = sch.id AND a.student_id = st.id
+LEFT JOIN event_rooms r ON r.id = COALESCE(
+    a.room_id,
+    (SELECT rm.room_id FROM event_room_members rm
+     JOIN event_rooms er ON er.id = rm.room_id
+     WHERE rm.student_id = st.id AND er.event_id = sch.event_id
+     ORDER BY er.name LIMIT 1),
+    sch.room_id)
+ORDER BY st.exam_no;

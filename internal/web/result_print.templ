@@ -47,16 +47,19 @@ type LedgerPrintRow struct {
 	ExamNo string
 	Name   string
 	Major  string
-	Cells  []string
-	Total  string
+	Cells   []string
+	Total   string
+	Average string
+	Rank    string
 }
 
 // LedgerPrint adalah data ledger cetak satu event.
 type LedgerPrint struct {
 	School  PrintSchool
 	Event   string
-	Columns []string
-	Rows    []LedgerPrintRow
+	Columns      []string
+	Rows         []LedgerPrintRow
+	ClassAverage []string
 }
 
 templ printStyles() {
@@ -220,6 +223,8 @@ templ LedgerPrintPage(p LedgerPrint) {
 								<th>{ col }</th>
 							}
 							<th>Total</th>
+							<th>Rata-rata</th>
+							<th>Peringkat</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -233,10 +238,22 @@ templ LedgerPrintPage(p LedgerPrint) {
 									<td class="num">{ v }</td>
 								}
 								<td class="num"><b>{ r.Total }</b></td>
+								<td class="num">{ r.Average }</td>
+								<td class="num">{ r.Rank }</td>
 							</tr>
 						}
 						if len(p.Rows) == 0 {
-							<tr><td colspan={ strconv.Itoa(len(p.Columns) + 5) } style="text-align:center">Belum ada data.</td></tr>
+							<tr><td colspan={ strconv.Itoa(len(p.Columns) + 7) } style="text-align:center">Belum ada data.</td></tr>
+						} else {
+							<tr>
+								<td colspan="4"><b>Rata-rata kelas</b></td>
+								for _, v := range p.ClassAverage {
+									<td class="num"><b>{ v }</b></td>
+								}
+								<td></td>
+								<td></td>
+								<td></td>
+							</tr>
 						}
 					</tbody>
 				</table>

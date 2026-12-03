@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -108,23 +109,28 @@ func (a *App) handleLedgerPrint(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	ledger.Keep(set)
 	p := web.LedgerPrint{School: a.printSchool(c), Event: ev.Name}
 	for _, col := range ledger.Columns {
-		label := col.ScheduleName
-		if col.SubjectName != "" {
-			label += " (" + col.SubjectName + ")"
-		}
-		p.Columns = append(p.Columns, label)
+		p.Columns = append(p.Columns, col.ScheduleName)
 	}
 	for _, r := range ledger.Rows {
-		if set != nil && !set[r.StudentID] {
-			continue
+		row := web.LedgerPrintRow{ExamNo: r.ExamNo, Name: r.StudentName, Major: r.MajorName,
+			Total: fmt.Sprintf("%.2f", r.Total), Average: fmtScorePtr(r.Average), Rank: "-"}
+		if r.Rank > 0 {
+			row.Rank = strconv.Itoa(r.Rank)
 		}
-		row := web.LedgerPrintRow{ExamNo: r.ExamNo, Name: r.StudentName, Major: r.MajorName, Total: fmt.Sprintf("%.2f", r.Total)}
 		for _, cell := range r.Cells {
-			row.Cells = append(row.Cells, fmtScorePtr(cell.Score))
+			v := fmtScorePtr(cell.Score)
+			if cell.State == "pending" {
+				v = "menunggu"
+			}
+			row.Cells = append(row.Cells, v)
 		}
 		p.Rows = append(p.Rows, row)
+	}
+	for _, v := range ledger.ClassAverage {
+		p.ClassAverage = append(p.ClassAverage, fmtScorePtr(v))
 	}
 	return renderHTML(c, web.LedgerPrintPage(p))
 }

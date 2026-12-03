@@ -59,11 +59,9 @@ func (m *Metrics) Middleware() fiber.Handler {
 
 		err := c.Next()
 
-		// Method dan status harus dibaca setelah c.Next(): Fiber menimpa
-		// method request saat routing internal (mis. HEAD -> GET), sehingga
-		// membaca sebelum Next menghasilkan label terpotong seperti "POS".
-		// Method diambil dari fasthttp langsung karena c.Method() bisa sudah
-		// ditimpa oleh handler.
+		// Baca method (langsung dari fasthttp) dan status setelah c.Next():
+		// routing internal Fiber (mis. HEAD -> GET) dan handler bisa menimpa
+		// c.Method(), dan membaca lebih awal menghasilkan label terpotong ("POS").
 		method := string(c.Context().Request.Header.Method())
 		route := c.Route().Path
 		if route == "" {

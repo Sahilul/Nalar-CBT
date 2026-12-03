@@ -39,7 +39,7 @@ SET sample_size = EXCLUDED.sample_size,
 -- name: ListItemStatistics :many
 SELECT ist.id, ist.question_id, ist.bank_id, ist.sample_size, ist.correct_count,
        ist.p_value, ist.discrimination, ist.distractors, ist.generated_at,
-       q.question_type, q.sequence
+       q.question_type, q.sequence, q.payload, q.answer_key
 FROM item_statistics ist
 JOIN questions q ON q.id = ist.question_id
 WHERE ist.bank_id = $1
@@ -49,10 +49,40 @@ ORDER BY q.sequence, q.id;
 SELECT * FROM bank_statistics WHERE bank_id = $1;
 
 -- name: ListBanksForSummary :many
+-- author_id NULL = semua bank (admin); terisi = bank milik guru itu.
+-- Bank yang punya hasil ujian di atas.
 SELECT qb.id, qb.code, qb.name, s.name AS subject_name, u.name AS author_name,
-       (SELECT count(*)::bigint FROM questions q WHERE q.bank_id = qb.id) AS question_count
+       (SELECT count(*)::bigint FROM questions q WHERE q.bank_id = qb.id) AS question_count,
+       (SELECT count(DISTINCT ea.id)::bigint
+        FROM exam_attempts ea
+        JOIN exam_schedule_parts p ON p.schedule_id = ea.schedule_id
+        WHERE p.bank_id = qb.id AND ea.status = 'graded') AS result_count,
+       bs.generated_at
 FROM question_banks qb
 JOIN subjects s ON s.id = qb.subject_id
 JOIN users u ON u.id = qb.author_id
-WHERE ($1::uuid IS NULL OR qb.author_id = $1)
-ORDER BY qb.name;
+LEFT JOIN bank_statistics bs ON bs.bank_id = qb.id
+WHERE (sqlc.narg(author_id)::uuid IS NULL OR qb.author_id = sqlc.narg(author_id)::uuid)
+ORDER BY (SELECT count(*) FROM exam_attempts ea JOIN exam_schedule_parts p ON p.schedule_id = ea.schedule_id
+          WHERE p.bank_id = qb.id AND ea.status = 'graded') = 0, qb.name;
+
+-- name: CountBankResultsSince :one
+-- Hasil (attempt dinilai) dari jadwal yang memakai bank ini setelah waktu tertentu.
+SELECT count(DISTINCT ea.id)::bigint
+FROM exam_attempts ea
+JOIN exam_schedule_parts p ON p.schedule_id = ea.schedule_id
+WHERE p.bank_id = sqlc.arg(bank_id)::uuid AND ea.status = 'graded'
+  AND ea.submitted_at > sqlc.arg(since)::timestamptz;
+
+-- name: ListBankSchedules :many
+-- Jadwal yang memakai bank ini dan sudah punya hasil.
+SELECT sc.id, sc.name, e.name AS event_name,
+       count(ea.id) FILTER (WHERE ea.status = 'graded')::bigint AS graded
+FROM exam_schedule_parts p
+JOIN exam_schedules sc ON sc.id = p.schedule_id
+JOIN events e ON e.id = sc.event_id
+LEFT JOIN exam_attempts ea ON ea.schedule_id = sc.id
+WHERE p.bank_id = $1
+GROUP BY sc.id, sc.name, e.name
+HAVING count(ea.id) FILTER (WHERE ea.status = 'graded') > 0
+ORDER BY sc.name;

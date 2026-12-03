@@ -3,6 +3,8 @@ package monitor
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"sync"
 	"time"
@@ -21,6 +23,9 @@ type Message struct {
 	Data any `json:"data,omitempty"`
 	// At adalah waktu pesan dibuat.
 	At time.Time `json:"at"`
+	// Origin adalah node pengirim; node tidak memproses ulang pesannya sendiri
+	// yang kembali lewat Redis.
+	Origin string `json:"origin,omitempty"`
 }
 
 // Client adalah satu koneksi monitor.
@@ -58,6 +63,8 @@ type Hub struct {
 	seq     uint64
 	// pub adalah publisher Redis untuk fan-out antar node; boleh nil.
 	pub Publisher
+	// node adalah identitas acak node ini (lihat Message.Origin).
+	node string
 }
 
 // Publisher adalah antarmuka minimal Redis Pub/Sub yang dipakai hub.
@@ -67,7 +74,9 @@ type Publisher interface {
 
 // NewHub membuat hub kosong.
 func NewHub() *Hub {
-	return &Hub{clients: make(map[string]*Client)}
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return &Hub{clients: make(map[string]*Client), node: hex.EncodeToString(b)}
 }
 
 // SetPublisher memasang publisher Redis agar pesan diteruskan ke node lain.
@@ -139,6 +148,9 @@ func (h *Hub) BroadcastJSON(typ, scheduleID string, data any) {
 // lewat Redis Pub/Sub. Node penerima memanggil DeliverLocal agar tidak
 // memantulkan pesan kembali.
 func (h *Hub) Publish(ctx context.Context, m Message) {
+	if m.Origin == "" {
+		m.Origin = h.node
+	}
 	h.Broadcast(m)
 	h.mu.RLock()
 	pub := h.pub
@@ -159,8 +171,24 @@ func (h *Hub) DeliverLocal(raw []byte) {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return
 	}
+	if m.Origin != "" && m.Origin == h.node {
+		return // pesan node ini sendiri, sudah dikirim saat Publish
+	}
 	h.Broadcast(m)
 }
 
 // Encode mengubah pesan menjadi JSON.
 func (m Message) Encode() ([]byte, error) { return json.Marshal(m) }
+
+// PublishRemote mengirim pesan ke semua node aplikasi lewat Redis saja. Dipakai
+// proses tanpa hub (worker), mis. saat auto-submit mengubah status peserta.
+func PublishRemote(ctx context.Context, pub Publisher, m Message) error {
+	if m.At.IsZero() {
+		m.At = time.Now()
+	}
+	raw, err := m.Encode()
+	if err != nil {
+		return err
+	}
+	return pub.Publish(ctx, ChannelMonitor, raw)
+}

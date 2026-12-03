@@ -3,12 +3,12 @@ package web
 import "nalar/internal/paths"
 
 templ PhotoUploadPage(sess SessionView, groups []NavGroup, can CanFunc, flash, errMsg, csrf string) {
-	@AdminLayout("Upload Foto Peserta", sess, groups, can, photoUploadBody(flash, errMsg, csrf))
+	@AdminLayout("Upload foto peserta", sess, groups, can, photoUploadBody(flash, errMsg, csrf))
 }
 
 templ photoUploadBody(flash, errMsg, csrf string) {
 	<div class="mx-auto max-w-2xl">
-		<h1 class="page-title mb-4">Upload Foto Peserta</h1>
+		<h1 class="page-title mb-4">Upload foto peserta</h1>
 		if flash != "" {
 			<div class="alert alert-ok mb-4">{ flash }</div>
 		}

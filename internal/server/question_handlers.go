@@ -448,8 +448,6 @@ var (
 	htmlMediaRe = regexp.MustCompile(`(?i)<(img|audio|video)\b`)
 )
 
-// normalizeRichHTML mengosongkan keluaran editor yang tidak berisi teks atau
-// media (mis. "<br>" atau "<p></p>") agar validasi isian kosong tetap berlaku.
 // plainLabel mengubah isian rich text menjadi teks polos untuk ringkasan.
 // Isian yang hanya berisi media ditampilkan sebagai penanda.
 func plainLabel(v string) string {
@@ -468,6 +466,8 @@ func plainLabels(vs []string) []string {
 	return out
 }
 
+// normalizeRichHTML mengosongkan keluaran editor yang tidak berisi teks atau
+// media (mis. "<br>" atau "<p></p>") agar validasi isian kosong tetap berlaku.
 func normalizeRichHTML(v string) string {
 	v = strings.TrimSpace(v)
 	if v == "" || htmlMediaRe.MatchString(v) {

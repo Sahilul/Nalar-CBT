@@ -29,7 +29,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `nalar tool — utilitas pemeliharaan
+	fmt.Fprint(os.Stderr, `nalar tool: utilitas pemeliharaan
 
 Pemakaian:
   tool migrate                     Jalankan migrasi database

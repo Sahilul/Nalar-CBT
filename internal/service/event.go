@@ -2,10 +2,8 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
-	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -89,8 +87,6 @@ type Schedule struct {
 	ShuffleQuestions bool       `json:"shuffle_questions"`
 	ShuffleOptions   bool       `json:"shuffle_options"`
 	ShowResult       bool       `json:"show_result"`
-	Token            string     `json:"token"`
-	TokenExpiresAt   *time.Time `json:"token_expires_at,omitempty"`
 	TargetGroupID    *uuid.UUID `json:"target_group_id,omitempty"`
 	GroupName        string     `json:"group_name"`
 	IsActive         bool       `json:"is_active"`
@@ -589,7 +585,7 @@ func (s *EventService) ListSchedules(ctx context.Context, eventID string) ([]Sch
 	for _, r := range rows {
 		sc := scheduleFromRow(
 			r.ID, r.EventID, r.SessionID, r.RoomID, r.Name, r.DurationMin, r.MinSubmitMin,
-			r.ShuffleQuestions, r.ShuffleOptions, r.ShowResult, r.Token, r.TokenExpiresAt,
+			r.ShuffleQuestions, r.ShuffleOptions, r.ShowResult,
 			r.TargetGroupID, r.IsActive, r.EventName, r.SessionName, r.RoomName, r.GroupName, r.PartCount,
 		)
 		sc.TransitionSec, sc.AllowVoid, sc.UseToken = r.TransitionSec, r.AllowVoid, r.UseToken
@@ -609,7 +605,7 @@ func (s *EventService) GetSchedule(ctx context.Context, id uuid.UUID) (*Schedule
 	}
 	sc := scheduleFromRow(
 		r.ID, r.EventID, r.SessionID, r.RoomID, r.Name, r.DurationMin, r.MinSubmitMin,
-		r.ShuffleQuestions, r.ShuffleOptions, r.ShowResult, r.Token, r.TokenExpiresAt,
+		r.ShuffleQuestions, r.ShuffleOptions, r.ShowResult,
 		r.TargetGroupID, r.IsActive, r.EventName, r.SessionName, r.RoomName, r.GroupName, r.PartCount,
 	)
 	sc.TransitionSec, sc.AllowVoid, sc.UseToken = r.TransitionSec, r.AllowVoid, r.UseToken
@@ -882,76 +878,6 @@ func (s *EventService) AddScheduleStudentsByExamNo(ctx context.Context, schedule
 	return len(ids), missing, nil
 }
 
-// GenerateToken membuat token ujian baru dengan masa berlaku.
-// Token lama yang masih aktif otomatis tergantikan; riwayat dicatat di
-// schedule_tokens.
-func (s *EventService) GenerateToken(ctx context.Context, id uuid.UUID, ttl time.Duration, by uuid.UUID) (string, time.Time, error) {
-	token, err := randomToken(6)
-	if err != nil {
-		return "", time.Time{}, err
-	}
-	expires := time.Now().Add(ttl)
-	if err := s.q.SetExamScheduleToken(ctx, gen.SetExamScheduleTokenParams{
-		ID:             id,
-		Token:          token,
-		TokenExpiresAt: pgtype.Timestamptz{Time: expires, Valid: true},
-	}); err != nil {
-		return "", time.Time{}, err
-	}
-	if err := s.q.InsertScheduleToken(ctx, gen.InsertScheduleTokenParams{
-		ScheduleID: id,
-		Token:      token,
-		CreatedBy:  pgtype.UUID{Bytes: by, Valid: by != uuid.Nil},
-		ExpiresAt:  expires,
-	}); err != nil {
-		return "", time.Time{}, err
-	}
-	return token, expires, nil
-}
-
-// CountTokenUse menambah hitungan pemakaian token (best effort).
-func (s *EventService) CountTokenUse(ctx context.Context, scheduleID uuid.UUID, token string) {
-	_ = s.q.IncrementScheduleTokenUse(ctx, gen.IncrementScheduleTokenUseParams{
-		ScheduleID: scheduleID,
-		Token:      strings.TrimSpace(token),
-	})
-}
-
-// RevokeToken mencabut token aktif jadwal.
-func (s *EventService) RevokeToken(ctx context.Context, id uuid.UUID) error {
-	return s.q.RevokeScheduleToken(ctx, id)
-}
-
-// TokenLog adalah satu riwayat token.
-type TokenLog struct {
-	ScheduleName string
-	Token        string
-	CreatedBy    string
-	CreatedAt    time.Time
-	ExpiresAt    time.Time
-	RevokedAt    *time.Time
-	UsedCount    int32
-}
-
-// RecentTokens mengembalikan riwayat token terbaru.
-func (s *EventService) RecentTokens(ctx context.Context, limit int32) ([]TokenLog, error) {
-	rows, err := s.q.ListRecentScheduleTokens(ctx, limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]TokenLog, 0, len(rows))
-	for _, r := range rows {
-		l := TokenLog{ScheduleName: r.ScheduleName, Token: r.Token, CreatedBy: r.CreatedByName,
-			CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, UsedCount: r.UsedCount}
-		if r.RevokedAt.Valid {
-			t := r.RevokedAt.Time
-			l.RevokedAt = &t
-		}
-		out = append(out, l)
-	}
-	return out, nil
-}
-
 // CheckReadiness memeriksa kesiapan jadwal sebelum ujian.
 func (s *EventService) CheckReadiness(ctx context.Context, id uuid.UUID) (Readiness, error) {
 	sc, err := s.GetSchedule(ctx, id)
@@ -1100,8 +1026,6 @@ func scheduleFromRow(
 	name string,
 	durationMin, minSubmitMin int32,
 	shuffleQuestions, shuffleOptions, showResult bool,
-	token string,
-	tokenExpiresAt pgtype.Timestamptz,
 	targetGroupID pgtype.UUID,
 	isActive bool,
 	eventName, sessionName, roomName, groupName string,
@@ -1121,8 +1045,6 @@ func scheduleFromRow(
 		ShuffleQuestions: shuffleQuestions,
 		ShuffleOptions:   shuffleOptions,
 		ShowResult:       showResult,
-		Token:            token,
-		TokenExpiresAt:   timePtr(tokenExpiresAt),
 		TargetGroupID:    uuidPtr(targetGroupID),
 		GroupName:        groupName,
 		IsActive:         isActive,
@@ -1145,20 +1067,6 @@ func pgUUID(u uuid.UUID) pgtype.UUID {
 		return pgtype.UUID{}
 	}
 	return pgtype.UUID{Bytes: u, Valid: true}
-}
-
-// randomToken membuat token acak huruf besar dan angka.
-func randomToken(n int) (string, error) {
-	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	out := make([]byte, n)
-	for i := range out {
-		idx, err := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
-		if err != nil {
-			return "", err
-		}
-		out[i] = alphabet[idx.Int64()]
-	}
-	return string(out), nil
 }
 
 // datePtr mengubah pgtype.Date menjadi *time.Time.

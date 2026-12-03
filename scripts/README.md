@@ -1,9 +1,10 @@
-# Uji Beban dan E2E
+# Uji beban dan E2E
 
-Dua skrip uji di folder ini:
+Skrip uji di folder ini:
 
-- `k6/exam.js` — uji beban alur ujian (F6.12).
-- `e2e/exam.spec.js` — uji end-to-end Playwright (F6.13).
+- `k6/exam.js`: uji beban alur ujian (F6.12).
+- `e2e/exam.spec.js`: uji end-to-end Playwright (F6.13).
+- `chaos/run.sh`: uji chaos, k6 sambil mematikan app, Redis, atau Postgres (F6S.7).
 
 ## Uji beban k6
 
@@ -196,7 +197,7 @@ Skenario yang tersedia:
 | `app` | satu container `app-lb` dimatikan 20 detik | request dialihkan ke replika lain, autosave tetap tersimpan |
 | `redis` | container `redis` atau `redis-primary` di-restart | sesi dan antrean tidak hilang permanen |
 | `postgres` | container `postgres` di-restart | koneksi pulih, tidak ada jawaban hilang |
-| `all` | ketiganya berurutan | ketahanan menyeluruh |
+| `all` | ketiganya berurutan | ketiga hasil di atas |
 
 Keluaran: log `/tmp/chaos-k6-<skenario>.log` dan ringkasan
 `/tmp/chaos-k6-<skenario>.json`. Skrip keluar dengan kode bukan nol bila jumlah

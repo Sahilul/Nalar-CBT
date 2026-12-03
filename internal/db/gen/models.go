@@ -173,25 +173,23 @@ type ExamAttempt struct {
 }
 
 type ExamSchedule struct {
-	ID               uuid.UUID          `json:"id"`
-	EventID          uuid.UUID          `json:"event_id"`
-	SessionID        pgtype.UUID        `json:"session_id"`
-	RoomID           pgtype.UUID        `json:"room_id"`
-	Name             string             `json:"name"`
-	DurationMin      int32              `json:"duration_min"`
-	MinSubmitMin     int32              `json:"min_submit_min"`
-	ShuffleQuestions bool               `json:"shuffle_questions"`
-	ShuffleOptions   bool               `json:"shuffle_options"`
-	ShowResult       bool               `json:"show_result"`
-	Token            string             `json:"token"`
-	TokenExpiresAt   pgtype.Timestamptz `json:"token_expires_at"`
-	TargetGroupID    pgtype.UUID        `json:"target_group_id"`
-	IsActive         bool               `json:"is_active"`
-	CreatedAt        time.Time          `json:"created_at"`
-	UpdatedAt        time.Time          `json:"updated_at"`
-	TransitionSec    int32              `json:"transition_sec"`
-	AllowVoid        bool               `json:"allow_void"`
-	UseToken         bool               `json:"use_token"`
+	ID               uuid.UUID   `json:"id"`
+	EventID          uuid.UUID   `json:"event_id"`
+	SessionID        pgtype.UUID `json:"session_id"`
+	RoomID           pgtype.UUID `json:"room_id"`
+	Name             string      `json:"name"`
+	DurationMin      int32       `json:"duration_min"`
+	MinSubmitMin     int32       `json:"min_submit_min"`
+	ShuffleQuestions bool        `json:"shuffle_questions"`
+	ShuffleOptions   bool        `json:"shuffle_options"`
+	ShowResult       bool        `json:"show_result"`
+	TargetGroupID    pgtype.UUID `json:"target_group_id"`
+	IsActive         bool        `json:"is_active"`
+	CreatedAt        time.Time   `json:"created_at"`
+	UpdatedAt        time.Time   `json:"updated_at"`
+	TransitionSec    int32       `json:"transition_sec"`
+	AllowVoid        bool        `json:"allow_void"`
+	UseToken         bool        `json:"use_token"`
 }
 
 type ExamSchedulePart struct {
@@ -204,6 +202,18 @@ type ExamSchedulePart struct {
 type ExamScheduleStudent struct {
 	ScheduleID uuid.UUID `json:"schedule_id"`
 	StudentID  uuid.UUID `json:"student_id"`
+}
+
+type ExamToken struct {
+	ID         uuid.UUID          `json:"id"`
+	Token      string             `json:"token"`
+	Kind       string             `json:"kind"`
+	CreatedBy  pgtype.UUID        `json:"created_by"`
+	StartsAt   time.Time          `json:"starts_at"`
+	EndsAt     pgtype.Timestamptz `json:"ends_at"`
+	ReplacedAt pgtype.Timestamptz `json:"replaced_at"`
+	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
+	UsedCount  int32              `json:"used_count"`
 }
 
 type Group struct {
@@ -334,15 +344,12 @@ type RolePermission struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
-type ScheduleToken struct {
-	ID         uuid.UUID          `json:"id"`
-	ScheduleID uuid.UUID          `json:"schedule_id"`
-	Token      string             `json:"token"`
-	CreatedBy  pgtype.UUID        `json:"created_by"`
-	CreatedAt  time.Time          `json:"created_at"`
-	ExpiresAt  time.Time          `json:"expires_at"`
-	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
-	UsedCount  int32              `json:"used_count"`
+type ScheduleMessage struct {
+	ID         uuid.UUID   `json:"id"`
+	ScheduleID uuid.UUID   `json:"schedule_id"`
+	Message    string      `json:"message"`
+	SentBy     pgtype.UUID `json:"sent_by"`
+	SentAt     time.Time   `json:"sent_at"`
 }
 
 type Setting struct {

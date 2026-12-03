@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"nalar/internal/excel"
+	"nalar/internal/service"
 )
 
 // registerExportRoutes mendaftarkan rute export hasil dan ledger.
@@ -68,31 +69,31 @@ func (a *App) handleLedgerExport(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat ledger")
 	}
-	headers := []string{"No Ujian", "Nama", "Jurusan"}
-	for _, col := range ledger.Columns {
-		headers = append(headers, col.ScheduleName)
-	}
-	headers = append(headers, "Total")
-	data := make([][]any, 0, len(ledger.Rows))
 	set, err := a.studentSetFromQuery(c, true)
 	if err != nil {
 		return err
 	}
+	ledger.Keep(set)
+	headers := []string{"No Ujian", "Nama", "Jurusan"}
+	for _, col := range ledger.Columns {
+		headers = append(headers, col.ScheduleName)
+	}
+	headers = append(headers, "Total", "Rata-rata", "Peringkat")
+	data := make([][]any, 0, len(ledger.Rows)+1)
 	for _, r := range ledger.Rows {
-		if set != nil && !set[r.StudentID] {
-			continue
-		}
 		row := []any{r.ExamNo, r.StudentName, r.MajorName}
 		for _, cell := range r.Cells {
-			var score any
-			if cell.Score != nil {
-				score = *cell.Score
-			}
-			row = append(row, score)
+			row = append(row, ledgerExcelCell(cell))
 		}
-		row = append(row, r.Total)
+		row = append(row, r.Total, floatOrNil(r.Average), rankOrNil(r.Rank))
 		data = append(data, row)
 	}
+	avgRow := []any{"", "Rata-rata kelas", ""}
+	for _, v := range ledger.ClassAverage {
+		avgRow = append(avgRow, floatOrNil(v))
+	}
+	avgRow = append(avgRow, nil, nil, nil)
+	data = append(data, avgRow)
 	buf, err := excel.ExportTable("Ledger", headers, data)
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal membuat file")
@@ -131,4 +132,31 @@ func (a *App) handleSummaryExport(c *fiber.Ctx) error {
 	c.Set(fiber.HeaderContentType, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	c.Set(fiber.HeaderContentDisposition, fmt.Sprintf(`attachment; filename="summary-%s.xlsx"`, bid))
 	return c.Send(buf)
+}
+
+// ledgerExcelCell: nilai, "Menunggu" bila belum dinilai, kosong bila belum ikut.
+func ledgerExcelCell(c service.LedgerCell) any {
+	switch c.State {
+	case "scored":
+		return *c.Score
+	case "pending":
+		return "Menunggu"
+	case "running":
+		return "Mengerjakan"
+	}
+	return nil
+}
+
+func floatOrNil(v *float64) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}
+
+func rankOrNil(r int) any {
+	if r == 0 {
+		return nil
+	}
+	return r
 }

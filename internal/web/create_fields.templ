@@ -1,30 +1,31 @@
 package web
 
-// Isian form "Tambah" di modal. ID diberi awalan new- agar tidak bentrok
-// dengan kontrol lain di halaman daftar (pencarian, filter).
+// Isian form tambah/ubah, dipakai modal Tambah, modal Ubah, dan halaman form
+// cadangan (tanpa JS). p adalah awalan id ("new", "ed", "f") supaya id tidak
+// bentrok saat modal Tambah dan modal Ubah ada di halaman yang sama.
 
-templ MajorFields() {
+templ MajorFields(p string, m *MajorFormView) {
 	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 		<div>
-			<label for="new-maj-code" class="label">Kode</label>
-			<input id="new-maj-code" name="code" type="text" required class="field w-full"/>
+			<label for={ p + "-maj-code" } class="label">Kode</label>
+			<input id={ p + "-maj-code" } name="code" type="text" value={ majorCode(m) } required class="field w-full"/>
 		</div>
 		<div>
-			<label for="new-maj-name" class="label">Nama</label>
-			<input id="new-maj-name" name="name" type="text" required class="field w-full"/>
+			<label for={ p + "-maj-name" } class="label">Nama</label>
+			<input id={ p + "-maj-name" } name="name" type="text" value={ majorName(m) } required class="field w-full"/>
 		</div>
 	</div>
 }
 
-templ SubjectFields(religions, majors, gurus []CheckOption) {
+templ SubjectFields(p string, s *SubjectFormView, religions, majors, gurus []CheckOption) {
 	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 		<div>
-			<label for="new-sub-code" class="label">Kode</label>
-			<input id="new-sub-code" name="code" type="text" required class="field w-full"/>
+			<label for={ p + "-sub-code" } class="label">Kode</label>
+			<input id={ p + "-sub-code" } name="code" type="text" value={ subjectCode(s) } required class="field w-full"/>
 		</div>
 		<div>
-			<label for="new-sub-name" class="label">Nama</label>
-			<input id="new-sub-name" name="name" type="text" required class="field w-full"/>
+			<label for={ p + "-sub-name" } class="label">Nama</label>
+			<input id={ p + "-sub-name" } name="name" type="text" value={ subjectName(s) } required class="field w-full"/>
 		</div>
 	</div>
 	@checkGroup("Agama", "religion_ids", religions)
@@ -41,7 +42,7 @@ templ checkGroup(label, name string, opts []CheckOption) {
 			<div class="flex flex-wrap gap-x-4 gap-y-2">
 				for _, o := range opts {
 					<label class="flex min-h-8 items-center gap-2 text-sm text-slate-700">
-						<input type="checkbox" name={ name } value={ o.Value } class="chk"/>
+						<input type="checkbox" name={ name } value={ o.Value } checked?={ o.Checked } class="chk"/>
 						{ o.Label }
 					</label>
 				}
@@ -50,74 +51,183 @@ templ checkGroup(label, name string, opts []CheckOption) {
 	</fieldset>
 }
 
-templ StudentFields(majors, religions []SelectOption) {
+templ StudentFields(p string, s *StudentFormView, majors, religions []SelectOption) {
 	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 		<div>
-			<label for="new-stu-no" class="label">No Ujian</label>
-			<input id="new-stu-no" name="exam_no" type="text" required class="field w-full"/>
+			<label for={ p + "-stu-no" } class="label">No Ujian</label>
+			<input id={ p + "-stu-no" } name="exam_no" type="text" value={ studentExamNo(s) } required class="field w-full"/>
 		</div>
 		<div>
-			<label for="new-stu-name" class="label">Nama</label>
-			<input id="new-stu-name" name="name" type="text" required class="field w-full"/>
+			<label for={ p + "-stu-name" } class="label">Nama</label>
+			<input id={ p + "-stu-name" } name="name" type="text" value={ studentName(s) } required class="field w-full"/>
 		</div>
 		<div>
-			<label for="new-stu-major" class="label">Jurusan</label>
-			<select id="new-stu-major" name="major_id" class="field w-full">
+			<label for={ p + "-stu-major" } class="label">Jurusan</label>
+			<select id={ p + "-stu-major" } name="major_id" class="field w-full">
 				<option value="">- pilih -</option>
 				for _, o := range majors {
-					<option value={ o.Value }>{ o.Label }</option>
+					<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
 				}
 			</select>
 		</div>
 		<div>
-			<label for="new-stu-rel" class="label">Agama</label>
-			<select id="new-stu-rel" name="religion_id" class="field w-full">
+			<label for={ p + "-stu-rel" } class="label">Agama</label>
+			<select id={ p + "-stu-rel" } name="religion_id" class="field w-full">
 				<option value="">- pilih -</option>
 				for _, o := range religions {
-					<option value={ o.Value }>{ o.Label }</option>
+					<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
 				}
 			</select>
 		</div>
 	</div>
-	<div>
-		<label for="new-stu-pw" class="label">Password</label>
-		<input id="new-stu-pw" name="password" type="text" placeholder="kosongkan untuk dibuat otomatis" autocomplete="off" class="field w-full"/>
-	</div>
+	if s == nil || s.ID == "" {
+		<div>
+			<label for={ p + "-stu-pw" } class="label">Password</label>
+			<input id={ p + "-stu-pw" } name="password" type="text" placeholder="kosongkan untuk dibuat otomatis" autocomplete="off" class="field w-full"/>
+		</div>
+	}
 	<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-		<input type="checkbox" name="is_active" value="1" checked class="chk"/>
+		<input type="checkbox" name="is_active" value="1" checked?={ studentActive(s) } class="chk"/>
 		Aktif
 	</label>
 }
 
-templ UserFields(roles []RoleOption) {
+// UserFormView adalah data form pengguna; nil berarti pengguna baru.
+type UserFormView struct {
+	ID       string
+	Username string
+	Email    string
+	Name     string
+	RoleCode string
+	IsActive bool
+}
+
+templ UserFields(p string, u *UserFormView, roles []RoleOption) {
 	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 		<div>
-			<label for="new-usr-username" class="label">Username</label>
-			<input id="new-usr-username" name="username" type="text" required autocomplete="off" class="field w-full"/>
+			<label for={ p + "-usr-username" } class="label">Username</label>
+			<input id={ p + "-usr-username" } name="username" type="text" value={ userVal(u).Username } required autocomplete="off" class="field w-full"/>
 		</div>
 		<div>
-			<label for="new-usr-name" class="label">Nama</label>
-			<input id="new-usr-name" name="name" type="text" required class="field w-full"/>
+			<label for={ p + "-usr-name" } class="label">Nama</label>
+			<input id={ p + "-usr-name" } name="name" type="text" value={ userVal(u).Name } required class="field w-full"/>
 		</div>
 		<div>
-			<label for="new-usr-email" class="label">Email</label>
-			<input id="new-usr-email" name="email" type="email" class="field w-full"/>
+			<label for={ p + "-usr-email" } class="label">Email</label>
+			<input id={ p + "-usr-email" } name="email" type="email" value={ userVal(u).Email } class="field w-full"/>
 		</div>
 		<div>
-			<label for="new-usr-role" class="label">Role</label>
-			<select id="new-usr-role" name="role" class="field w-full">
+			<label for={ p + "-usr-role" } class="label">Role</label>
+			<select id={ p + "-usr-role" } name="role" class="field w-full">
 				for _, r := range roles {
-					<option value={ r.Code } selected?={ r.Code == "guru" }>{ r.Name }</option>
+					<option value={ r.Code } selected?={ r.Code == userVal(u).RoleCode }>{ r.Name }</option>
 				}
 			</select>
 		</div>
 	</div>
 	<div>
-		<label for="new-usr-pw" class="label">Password</label>
-		<input id="new-usr-pw" name="password" type="password" required autocomplete="new-password" class="field w-full"/>
+		<label for={ p + "-usr-pw" } class="label">Password</label>
+		if userIsEdit(u) {
+			<input id={ p + "-usr-pw" } name="password" type="password" autocomplete="new-password" aria-describedby={ p + "-usr-pw-hint" } class="field w-full"/>
+			<p id={ p + "-usr-pw-hint" } class="mt-1.5 text-xs text-slate-500">Kosongkan bila password tidak diubah.</p>
+		} else {
+			<input id={ p + "-usr-pw" } name="password" type="password" required autocomplete="new-password" class="field w-full"/>
+		}
 	</div>
 	<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-		<input type="checkbox" name="is_active" value="1" checked class="chk"/>
+		<input type="checkbox" name="is_active" value="1" checked?={ userVal(u).IsActive } class="chk"/>
 		Aktif
 	</label>
+}
+
+func userVal(u *UserFormView) UserFormView {
+	if u == nil {
+		return UserFormView{RoleCode: "guru", IsActive: true}
+	}
+	return *u
+}
+
+func userIsEdit(u *UserFormView) bool { return u != nil && u.ID != "" }
+
+// GroupFields adalah isian form group.
+templ GroupFields(p string, g *GroupFormView, parents []SelectOption) {
+	<div>
+		<label for={ p + "-grp-name" } class="label">Nama group</label>
+		<input id={ p + "-grp-name" } name="name" type="text" value={ groupName(g) } required class="field w-full"/>
+	</div>
+	<div>
+		<label for={ p + "-grp-parent" } class="label">Induk</label>
+		<select id={ p + "-grp-parent" } name="parent_id" class="field w-full">
+			<option value="">- tanpa induk -</option>
+			for _, o := range parents {
+				<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+			}
+		</select>
+	</div>
+}
+
+// EventFields adalah isian form event.
+templ EventFields(p string, e *EventFormView) {
+	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+		<div>
+			<label for={ p + "-evt-code" } class="label">Kode</label>
+			<input id={ p + "-evt-code" } name="code" value={ e.Code } required class="field w-full"/>
+		</div>
+		<div>
+			<label for={ p + "-evt-name" } class="label">Nama</label>
+			<input id={ p + "-evt-name" } name="name" value={ e.Name } required class="field w-full"/>
+		</div>
+		<div>
+			<label for={ p + "-evt-start" } class="label">Tanggal mulai</label>
+			<input id={ p + "-evt-start" } type="date" name="starts_on" value={ e.StartsOn } class="field w-full"/>
+		</div>
+		<div>
+			<label for={ p + "-evt-end" } class="label">Tanggal selesai</label>
+			<input id={ p + "-evt-end" } type="date" name="ends_on" value={ e.EndsOn } class="field w-full"/>
+		</div>
+	</div>
+	<div>
+		<label for={ p + "-evt-desc" } class="label">Keterangan</label>
+		<textarea id={ p + "-evt-desc" } name="description" rows="3" class="field w-full">{ e.Description }</textarea>
+	</div>
+	<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+		<input type="checkbox" name="is_active" value="1" checked?={ e.IsActive } class="chk"/>
+		Aktif
+	</label>
+}
+
+// ProfileFields adalah isian form profil pengguna yang sedang masuk.
+templ ProfileFields(p string, v ProfileView) {
+	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+		<div>
+			<label class="label" for={ p + "-prf-username" }>Username</label>
+			<input id={ p + "-prf-username" } type="text" value={ v.Username } readonly class="field w-full"/>
+		</div>
+		<div>
+			<label class="label" for={ p + "-prf-role" }>Role</label>
+			<input id={ p + "-prf-role" } type="text" value={ v.RoleName } readonly class="field w-full"/>
+		</div>
+		<div>
+			<label for={ p + "-prf-name" } class="label">Nama</label>
+			<input id={ p + "-prf-name" } name="name" type="text" value={ v.Name } required class="field w-full"/>
+		</div>
+		<div>
+			<label for={ p + "-prf-email" } class="label">Email</label>
+			<input id={ p + "-prf-email" } name="email" type="email" value={ v.Email } class="field w-full"/>
+		</div>
+	</div>
+	<div class="border-t border-slate-100 pt-4">
+		<p class="text-xs font-bold uppercase tracking-wide text-slate-500">Ganti password</p>
+		<p class="mt-1 text-sm text-slate-600">Kosongkan kedua kolom bila tidak ingin mengganti.</p>
+	</div>
+	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+		<div>
+			<label for={ p + "-prf-cur" } class="label">Password lama</label>
+			<input id={ p + "-prf-cur" } name="current_password" type="password" autocomplete="current-password" class="field w-full"/>
+		</div>
+		<div>
+			<label for={ p + "-prf-new" } class="label">Password baru</label>
+			<input id={ p + "-prf-new" } name="new_password" type="password" autocomplete="new-password" class="field w-full"/>
+		</div>
+	</div>
 }

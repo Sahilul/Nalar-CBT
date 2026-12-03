@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# ---- build stage ----
+# Build stage
 FROM golang:1.23-bookworm AS build
 WORKDIR /src
 
@@ -25,7 +25,7 @@ RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
     -ldflags="-s -w -X main.version=${VERSION}" \
     -o /out/tool ./cmd/tool
 
-# ---- runtime stage ----
+# Runtime stage
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 

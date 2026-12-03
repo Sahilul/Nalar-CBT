@@ -42,7 +42,7 @@ type BankLimitOption struct {
 var bankOptionChoices = []int16{2, 3, 4, 5, 6}
 
 templ BankListPage(sess SessionView, groups []NavGroup, can CanFunc, cfg TableConfig) {
-	@AdminLayout("Bank Soal", sess, groups, can, DataTable(cfg, can))
+	@AdminLayout("Bank soal", sess, groups, can, DataTable(cfg, can))
 }
 
 templ BankFormPage(sess SessionView, groups []NavGroup, can CanFunc, b *BankFormView, subjects []SelectOption, limitOptions []BankLimitOption, errMsg string, csrf string) {
@@ -76,7 +76,7 @@ templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []Bank
 					<input name="name" value={ bankName(b) } required class="field w-full"/>
 				</label>
 				<label class="block">
-					<span class="label">Mata Pelajaran</span>
+					<span class="label">Mata pelajaran</span>
 					<select name="subject_id" required class="field w-full">
 						<option value="">Pilih mata pelajaran</option>
 						for _, s := range subjects {
@@ -94,7 +94,7 @@ templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []Bank
 				<textarea name="description" rows="2" class="field w-full">{ b.Description }</textarea>
 			</label>
 			<div>
-				<h2 class="mb-3 text-lg font-extrabold text-slate-900">Komposisi Soal per Tipe</h2>
+				<h2 class="mb-3 text-lg font-extrabold text-slate-900">Komposisi soal per tipe</h2>
 				<p class="mb-3 text-sm text-slate-600">Wajib diisi minimal satu tipe. Nomor soal dan templat Word disusun dari komposisi ini. Jumlah pilihan PG dan PGX hanya bawaan; tiap soal tetap bisa ditambah atau dikurangi opsinya.</p>
 				<div class="-mx-6 overflow-x-auto border-y border-slate-100">
 					<table class="min-w-full divide-y divide-slate-100 text-left">
@@ -161,9 +161,9 @@ templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []Bank
 
 func bankFormTitle(b *BankFormView) string {
 	if b.ID == "" {
-		return "Bank Soal Baru"
+		return "Bank soal baru"
 	}
-	return "Ubah Bank Soal"
+	return "Ubah bank soal"
 }
 
 func bankFormAction(b *BankFormView) string {

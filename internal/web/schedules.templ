@@ -37,8 +37,8 @@ type ScheduleDetailView struct {
 	Parts    []SchedulePartView
 	Students []RoomMemberView
 	Readiness ReadinessView
-	Token    string
-	TokenExpiresAt string
+	Token     string // token ujian global yang berlaku
+	TokenNext string // jam pergantian berikutnya; kosong pada mode manual
 }
 
 // ReadinessView adalah hasil cek kesiapan.
@@ -56,7 +56,7 @@ type ScheduleBulkView struct {
 }
 
 templ ScheduleListPage(sess SessionView, groups []NavGroup, can CanFunc, cfg TableConfig, bulk ScheduleBulkView) {
-	@AdminLayout("Jadwal Ujian", sess, groups, can, scheduleListBody(cfg, can, bulk))
+	@AdminLayout("Jadwal ujian", sess, groups, can, scheduleListBody(cfg, can, bulk))
 }
 
 templ scheduleListBody(cfg TableConfig, can CanFunc, bulk ScheduleBulkView) {
@@ -231,7 +231,7 @@ templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, sessions []Se
 }
 
 templ ScheduleDetailPage(sess SessionView, groups []NavGroup, can CanFunc, v ScheduleDetailView, errMsg string, csrf string) {
-	@AdminLayout("Detail Jadwal", sess, groups, can, scheduleDetailBody(v, errMsg, csrf))
+	@AdminLayout("Detail jadwal", sess, groups, can, scheduleDetailBody(v, errMsg, csrf))
 }
 
 templ scheduleDetailBody(v ScheduleDetailView, errMsg string, csrf string) {
@@ -285,18 +285,24 @@ templ scheduleDetailBody(v ScheduleDetailView, errMsg string, csrf string) {
 		</section>
 		<section class="card p-6">
 			<h2 class="mb-3 text-lg font-extrabold text-slate-900">Token</h2>
-			<div class="flex flex-wrap items-center gap-3">
-				if v.Token != "" {
-					<span class="rounded-xl bg-slate-900 px-4 py-2 font-mono text-lg font-bold tracking-widest text-white">{ v.Token }</span>
-					<span class="text-sm text-slate-500">berlaku sampai { v.TokenExpiresAt }</span>
-				} else {
-					<span class="text-sm text-slate-600">Belum ada token aktif. Buat token sebelum peserta login.</span>
-				}
-				<form method="post" action={ templ.SafeURL(paths.Admin + "/jadwal/" + v.Schedule.ID + "/token") } class="inline">
-					@csrfField(csrf)
-					<button type="submit" class="btn btn-primary">Buat token</button>
-				</form>
-			</div>
+			if !v.Schedule.UseToken {
+				<p class="text-sm text-slate-600">Jadwal ini tidak wajib token. Peserta bisa langsung mulai.</p>
+			} else {
+				<div class="flex flex-wrap items-center gap-3">
+					if v.Token != "" {
+						<span class="rounded-xl bg-slate-900 px-4 py-2 font-mono text-lg font-bold tracking-widest text-white">{ v.Token }</span>
+						<span class="text-sm text-slate-600">
+							Token ujian global, berlaku untuk semua jadwal yang wajib token.
+							if v.TokenNext != "" {
+								Berganti pukul { v.TokenNext }.
+							}
+						</span>
+					} else {
+						<span class="text-sm text-slate-600">Belum ada token aktif. Peserta jadwal ini belum bisa mulai sampai token dibuat.</span>
+					}
+					<a href={ templ.SafeURL(paths.Admin + "/token") } class="btn btn-secondary btn-sm">Buka halaman Token</a>
+				</div>
+			}
 		</section>
 		<section class="card p-6">
 			<h2 class="mb-3 text-lg font-extrabold text-slate-900">Bank soal</h2>

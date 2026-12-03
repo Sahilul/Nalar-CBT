@@ -301,15 +301,42 @@ func (a *App) handlePesertaValidateToken(c *fiber.Ctx) error {
 	if ok, err := a.requireEnrolled(c, scheduleID, studentID); !ok {
 		return err
 	}
-	if err := a.exams.ValidateToken(c.UserContext(), scheduleID, in.Token); err != nil {
-		switch {
-		case errors.Is(err, service.ErrTokenExpired):
-			return apiErr(c, fiber.StatusForbidden, "TOKEN_EXPIRED", "Token kedaluwarsa")
-		default:
-			return apiErr(c, fiber.StatusForbidden, "TOKEN_INVALID", "Token tidak valid")
-		}
+	att, err := a.exams.EnsureAttempt(c.UserContext(), scheduleID, studentID)
+	if err != nil {
+		a.log.Error("buat attempt gagal", "err", err)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memeriksa token")
+	}
+	if _, ok, err := a.checkExamToken(c, scheduleID, att, in.Token); !ok {
+		return err
 	}
 	return apiOK(c, nil)
+}
+
+// checkExamToken memeriksa token ujian global (docs/spec/token-global.md).
+// Lolos tanpa token bila jadwal tidak wajib token atau peserta sudah mulai
+// (melanjutkan ujian). ok=false berarti respons penolakan sudah ditulis.
+func (a *App) checkExamToken(c *fiber.Ctx, scheduleID uuid.UUID, att service.Attempt, token string) (uuid.UUID, bool, error) {
+	if att.Status != attempt.StatusNotStarted {
+		return uuid.Nil, true, nil
+	}
+	uses, err := a.exams.ScheduleUsesToken(c.UserContext(), scheduleID)
+	if err != nil {
+		return uuid.Nil, false, apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
+	}
+	if !uses {
+		return uuid.Nil, true, nil
+	}
+	id, err := a.tokens.Accept(c.UserContext(), token)
+	switch {
+	case err == nil:
+		return id, true, nil
+	case errors.Is(err, service.ErrTokenExpired):
+		return uuid.Nil, false, apiErr(c, fiber.StatusForbidden, "TOKEN_EXPIRED", "Token sudah berganti. Minta token terbaru ke pengawas")
+	case errors.Is(err, service.ErrTokenInvalid):
+		return uuid.Nil, false, apiErr(c, fiber.StatusForbidden, "TOKEN_INVALID", "Token tidak valid")
+	}
+	a.log.Error("cek token gagal", "err", err)
+	return uuid.Nil, false, apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memeriksa token")
 }
 
 // requireEnrolled menolak peserta yang tidak terdaftar di jadwal.
@@ -359,18 +386,16 @@ func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 	if ok, err := a.requireEnrolled(c, scheduleID, studentID); !ok {
 		return err
 	}
-	if err := a.exams.ValidateToken(c.UserContext(), scheduleID, in.Token); err != nil {
-		switch {
-		case errors.Is(err, service.ErrTokenExpired):
-			return apiErr(c, fiber.StatusForbidden, "TOKEN_EXPIRED", "Token kedaluwarsa")
-		default:
-			return apiErr(c, fiber.StatusForbidden, "TOKEN_INVALID", "Token tidak valid")
-		}
-	}
 	att, err := a.exams.EnsureAttempt(c.UserContext(), scheduleID, studentID)
 	if err != nil {
 		a.log.Error("buat attempt gagal", "err", err)
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memulai ujian")
+	}
+	// Token hanya diminta saat pertama mulai; peserta yang melanjutkan
+	// ujian (login ulang, perangkat mati) tidak perlu token lagi.
+	tokenID, ok, err := a.checkExamToken(c, scheduleID, att, in.Token)
+	if !ok {
+		return err
 	}
 	if att.Status == attempt.StatusSubmitted || att.Status == attempt.StatusGraded {
 		// Sesi tidak diikat ke attempt yang sudah selesai agar peserta
@@ -398,9 +423,7 @@ func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 			a.log.Error("mulai attempt gagal", "err", err)
 			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memulai ujian")
 		}
-		if strings.TrimSpace(in.Token) != "" {
-			a.events.CountTokenUse(c.UserContext(), scheduleID, in.Token)
-		}
+		a.tokens.CountUse(c.UserContext(), tokenID)
 	}
 	if err := a.examStore.SaveSession(c.UserContext(), c.Cookies(pesertaCookie), exam.Session{
 		AttemptID:  att.ID.String(),

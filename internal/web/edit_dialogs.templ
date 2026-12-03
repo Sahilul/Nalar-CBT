@@ -1,0 +1,34 @@
+package web
+
+import "nalar/internal/paths"
+
+// Isi modal "Ubah" per entitas. Server mengirimnya bila halaman edit diminta
+// dengan header X-Nalar-Modal (lihat server/create_modal.go).
+
+templ MajorEditDialog(m *MajorFormView, csrf string) {
+	@EditDialog("Ubah jurusan", majorFormAction(m), csrf, MajorFields("ed", m))
+}
+
+templ SubjectEditDialog(s *SubjectFormView, religions, majors, gurus []CheckOption, csrf string) {
+	@EditDialog("Ubah mapel", subjectFormAction(s), csrf, SubjectFields("ed", s, religions, majors, gurus))
+}
+
+templ StudentEditDialog(s *StudentFormView, majors, religions []SelectOption, csrf string) {
+	@EditDialog("Ubah peserta", studentFormAction(s), csrf, StudentFields("ed", s, majors, religions))
+}
+
+templ UserEditDialog(u *UserFormView, roles []RoleOption, csrf string) {
+	@EditDialog("Ubah pengguna", UserFormAction(u), csrf, UserFields("ed", u, roles))
+}
+
+templ GroupEditDialog(g *GroupFormView, parents []SelectOption, csrf string) {
+	@EditDialog("Ubah group", string(groupFormAction(g)), csrf, GroupFields("ed", g, parents))
+}
+
+templ EventEditDialog(e *EventFormView, csrf string) {
+	@EditDialog("Ubah event", eventFormAction(e), csrf, EventFields("ed", e))
+}
+
+templ ProfileEditDialog(v ProfileView, csrf string) {
+	@EditDialog("Profil saya", paths.Admin + "/profil", csrf, ProfileFields("ed", v))
+}

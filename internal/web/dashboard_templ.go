@@ -476,7 +476,7 @@ func dashboardBody(sess SessionView, groups []NavGroup, can CanFunc, shortcuts [
 				}
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "</div></section><section class=\"adm-hero rounded-[20px] px-8 py-7 text-white\"><div><p class=\"text-xl font-extrabold\">Ujian yang baik dimulai dari persiapan yang tertib.</p><p class=\"mt-1 text-sm text-blue-100\">Kutipan hari ini</p></div></section></div><script>\n\t\t(function () {\n\t\t\tvar el = document.querySelector(\"[data-server-clock]\");\n\t\t\tif (!el) return;\n\t\t\tvar base = Date.parse(el.getAttribute(\"data-server-clock\"));\n\t\t\tif (isNaN(base)) return;\n\t\t\tvar start = Date.now();\n\t\t\tfunction pad(n) { return n < 10 ? \"0\" + n : \"\" + n; }\n\t\t\tsetInterval(function () {\n\t\t\t\tvar d = new Date(base + (Date.now() - start));\n\t\t\t\tel.textContent = pad(d.getHours()) + \":\" + pad(d.getMinutes()) + \":\" + pad(d.getSeconds());\n\t\t\t}, 1000);\n\t\t})();\n\t</script>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "</div></section></div><script>\n\t\t(function () {\n\t\t\tvar el = document.querySelector(\"[data-server-clock]\");\n\t\t\tif (!el) return;\n\t\t\tvar base = Date.parse(el.getAttribute(\"data-server-clock\"));\n\t\t\tif (isNaN(base)) return;\n\t\t\tvar start = Date.now();\n\t\t\tfunction pad(n) { return n < 10 ? \"0\" + n : \"\" + n; }\n\t\t\tsetInterval(function () {\n\t\t\t\tvar d = new Date(base + (Date.now() - start));\n\t\t\t\tel.textContent = pad(d.getHours()) + \":\" + pad(d.getMinutes()) + \":\" + pad(d.getSeconds());\n\t\t\t}, 1000);\n\t\t})();\n\t</script>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -542,7 +542,7 @@ func placeholderBody(title string) templ.Component {
 		var templ_7745c5c3_Var31 string
 		templ_7745c5c3_Var31, templ_7745c5c3_Err = templ.JoinStringErrs(title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/dashboard.templ`, Line: 135, Col: 54}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/dashboard.templ`, Line: 129, Col: 54}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var31))
 		if templ_7745c5c3_Err != nil {
@@ -614,7 +614,7 @@ func forbiddenAdminBody(message string) templ.Component {
 		var templ_7745c5c3_Var34 string
 		templ_7745c5c3_Var34, templ_7745c5c3_Err = templ.JoinStringErrs(message)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/dashboard.templ`, Line: 148, Col: 48}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/dashboard.templ`, Line: 142, Col: 48}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var34))
 		if templ_7745c5c3_Err != nil {

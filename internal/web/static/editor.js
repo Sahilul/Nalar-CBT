@@ -62,7 +62,7 @@
 
       var tabs = el("div", "mt-3 flex gap-1 border-b border-slate-200");
       var tUp = el("button", "rte-tab rte-tab-active", "Unggah dari komputer");
-      var tLib = el("button", "rte-tab", "Pustaka Media");
+      var tLib = el("button", "rte-tab", "Pustaka media");
       tUp.type = tLib.type = "button";
       tabs.appendChild(tUp); tabs.appendChild(tLib);
       card.appendChild(tabs);

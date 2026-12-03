@@ -1,7 +1,7 @@
 // qimport.js: modal "Import soal" di halaman Soal bank soal. Guru memilih
 // berkas Word (.docx), lalu "Periksa soal" membaca berkas di server dan
-// membuka halaman Validasi soal. Belum ada soal yang
-// disimpan sampai guru menekan Simpan di halaman itu.
+// membuka halaman Validasi soal. Soal baru tersimpan setelah guru menekan
+// Simpan di halaman itu.
 // Template: internal/web/question_import.templ (questionImportModal).
 (function () {
   "use strict";

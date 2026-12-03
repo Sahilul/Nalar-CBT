@@ -42,5 +42,5 @@ func (a *App) handleAuditList(c *fiber.Ctx) error {
 	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName, CSRF: sess.CSRFToken}
 	can := func(p string) bool { return authmw.Can(c, p) }
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.AuditPage(view, web.MenuGroups("audit"), can, out, q, page, total, perPage))
+	return renderHTML(c, web.AuditPage(view, a.menuGroups(c, "audit"), can, out, q, page, total, perPage))
 }

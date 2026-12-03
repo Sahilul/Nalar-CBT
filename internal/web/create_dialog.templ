@@ -9,26 +9,37 @@ templ CreateDialog(title, action, csrf string, fields templ.Component) {
 			Tambah
 		</button>
 		<div class="modal imp-wrap hidden" data-create-modal>
-			<div class="imp card" role="dialog" aria-modal="true" aria-labelledby={ createID(action) }>
-				<div class="imp-head">
-					<h2 id={ createID(action) } class="imp-title">{ title }</h2>
-					<button type="button" class="imp-x" data-create-close aria-label="Tutup">
-						@templ.Raw(iconSVG("x", "size-5"))
-					</button>
-				</div>
-				<form method="post" action={ templ.SafeURL(action) } class="imp-body" data-create-form>
-					@csrfField(csrf)
-					<div class="alert alert-err mb-4" data-create-err role="alert" hidden></div>
-					<div class="space-y-4">
-						@fields
-					</div>
-					<div class="imp-actions">
-						<button type="button" class="btn btn-secondary" data-create-close>Batal</button>
-						<button type="submit" class="btn btn-primary" data-create-submit>Simpan</button>
-					</div>
-				</form>
-			</div>
+			@modalCard(createID(action), title, action, csrf, fields)
 		</div>
+	</div>
+}
+
+// EditDialog adalah isi modal "Ubah". Tautan ber-data-edit-open mengambilnya
+// dari halaman edit dengan header X-Nalar-Modal, lalu ui.js memasangnya di
+// modal bersama; penyimpanan memakai alur yang sama dengan CreateDialog.
+templ EditDialog(title, action, csrf string, fields templ.Component) {
+	@modalCard("edit-dialog-title", title, action, csrf, fields)
+}
+
+templ modalCard(id, title, action, csrf string, fields templ.Component) {
+	<div class="imp card" role="dialog" aria-modal="true" aria-labelledby={ id }>
+		<div class="imp-head">
+			<h2 id={ id } class="imp-title">{ title }</h2>
+			<button type="button" class="imp-x" data-create-close aria-label="Tutup">
+				@templ.Raw(iconSVG("x", "size-5"))
+			</button>
+		</div>
+		<form method="post" action={ templ.SafeURL(action) } class="imp-body" data-create-form>
+			@csrfField(csrf)
+			<div class="alert alert-err mb-4" data-create-err role="alert" hidden></div>
+			<div class="space-y-4">
+				@fields
+			</div>
+			<div class="imp-actions">
+				<button type="button" class="btn btn-secondary" data-create-close>Batal</button>
+				<button type="submit" class="btn btn-primary" data-create-submit>Simpan</button>
+			</div>
+		</form>
 	</div>
 }
 
@@ -47,22 +58,5 @@ templ ReligionFields() {
 			<label for="new-rel-name" class="label">Nama</label>
 			<input id="new-rel-name" name="name" type="text" required class="field w-full"/>
 		</div>
-	</div>
-}
-
-// GroupFields adalah isian form group baru.
-templ GroupFields(parents []SelectOption) {
-	<div>
-		<label for="new-grp-name" class="label">Nama group</label>
-		<input id="new-grp-name" name="name" type="text" required class="field w-full"/>
-	</div>
-	<div>
-		<label for="new-grp-parent" class="label">Induk</label>
-		<select id="new-grp-parent" name="parent_id" class="field w-full">
-			<option value="">- tanpa induk -</option>
-			for _, o := range parents {
-				<option value={ o.Value }>{ o.Label }</option>
-			}
-		</select>
 	</div>
 }

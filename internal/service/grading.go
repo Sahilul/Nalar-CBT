@@ -29,6 +29,10 @@ type GradeResult struct {
 	Score float64
 	// NeedsManual menandai ada esai terjawab yang belum dikoreksi.
 	NeedsManual bool
+	// Parts adalah nilai 0-100 tiap part sesuai urutan paket.
+	Parts []float64
+	// Items adalah skor 0-1 tiap soal; -1 untuk soal manual yang belum dikoreksi.
+	Items map[uuid.UUID]float64
 }
 
 // ScoreAttempt menilai attempt terhadap seluruh soal paket.
@@ -42,10 +46,11 @@ type GradeResult struct {
 //     dan tidak perlu dikoreksi;
 //   - nilai part dirata-rata berbobot, lalu diskalakan 0-100.
 func ScoreAttempt(parts []GradePart, answers map[uuid.UUID]json.RawMessage, reviews map[uuid.UUID]float64) GradeResult {
-	var res GradeResult
+	res := GradeResult{Items: map[uuid.UUID]float64{}}
 	var total, weightSum float64
 	for _, p := range parts {
 		if len(p.Questions) == 0 {
+			res.Parts = append(res.Parts, 0)
 			continue
 		}
 		weight := p.Weight
@@ -57,23 +62,30 @@ func ScoreAttempt(parts []GradePart, answers map[uuid.UUID]json.RawMessage, revi
 			raw := answers[gq.ID]
 			ans, err := question.DecodeAnswer(raw)
 			if err != nil {
+				res.Items[gq.ID] = 0
 				continue // jawaban rusak = kosong
 			}
 			if gq.Question.Type.IsManual() {
 				if manualBlank(ans) {
+					res.Items[gq.ID] = 0
 					continue
 				}
 				rv, reviewed := reviews[gq.ID]
 				if !reviewed {
 					res.NeedsManual = true
+					res.Items[gq.ID] = -1
 					continue
 				}
-				got += math.Min(math.Max(rv, 0), 100) / 100
+				v := math.Min(math.Max(rv, 0), 100) / 100
+				res.Items[gq.ID] = v
+				got += v
 				continue
 			}
 			r := question.Scorer{Point: 1}.Score(gq.Question, ans)
+			res.Items[gq.ID] = r.Score
 			got += r.Score
 		}
+		res.Parts = append(res.Parts, math.Round(got/float64(len(p.Questions))*100*100)/100)
 		total += got / float64(len(p.Questions)) * weight
 		weightSum += weight
 	}

@@ -6,34 +6,6 @@ JOIN subject_correctors sc ON sc.subject_id = s.id
 WHERE sc.user_id = $1
 ORDER BY qb.name;
 
--- name: ListEssayAnswers :many
-SELECT aa.attempt_id, aa.question_id, aa.answer, aa.updated_at,
-       q.question_type, q.payload, q.answer_key, q.absolute_eval,
-       ea.student_id, st.exam_no, st.name AS student_name,
-       ea.schedule_id, sc.name AS schedule_name
-FROM (
-    SELECT DISTINCT ON (a.attempt_id, a.question_id) a.attempt_id, a.question_id, a.answer, a.updated_at
-    FROM attempt_answers a
-    JOIN exam_attempts x ON x.id = a.attempt_id
-    WHERE x.schedule_id = $1
-    ORDER BY a.attempt_id, a.question_id, a.version DESC, a.created_at DESC
-) aa
-JOIN questions q ON q.id = aa.question_id
-JOIN exam_attempts ea ON ea.id = aa.attempt_id
-JOIN students st ON st.id = ea.student_id
-JOIN exam_schedules sc ON sc.id = ea.schedule_id
-WHERE q.question_type = ANY($2::smallint[])
-ORDER BY st.exam_no, aa.question_id
-LIMIT $3 OFFSET $4;
-
--- name: CountEssayAnswers :one
-SELECT count(DISTINCT (aa.attempt_id, aa.question_id))::bigint
-FROM attempt_answers aa
-JOIN questions q ON q.id = aa.question_id
-JOIN exam_attempts ea ON ea.id = aa.attempt_id
-WHERE ea.schedule_id = $1
-  AND q.question_type = ANY($2::smallint[]);
-
 -- name: UpsertEssayReview :one
 INSERT INTO essay_reviews (attempt_id, question_id, reviewer_id, score, note, agreed)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -51,3 +23,78 @@ FROM essay_reviews er
 LEFT JOIN users u ON u.id = er.reviewer_id
 WHERE er.attempt_id = $1
 ORDER BY er.updated_at DESC;
+
+-- name: ListCorrectionSchedules :many
+-- Jadwal yang punya jawaban koreksi manual dari peserta yang sudah
+-- mengumpulkan, dengan jumlah total dan yang sudah dikoreksi. user_id NULL =
+-- semua jadwal; terisi = hanya jadwal yang memakai bank milik pengguna atau
+-- bank mapel yang ia koreksi.
+WITH ans AS (
+    SELECT DISTINCT aa.attempt_id, aa.question_id, ea.schedule_id
+    FROM attempt_answers aa
+    JOIN questions q ON q.id = aa.question_id
+    JOIN exam_attempts ea ON ea.id = aa.attempt_id
+    WHERE q.question_type = ANY(sqlc.arg(types)::smallint[])
+      AND ea.status IN ('submitted', 'graded')
+)
+SELECT sc.id, sc.name, e.name AS event_name,
+       count(*)::bigint AS total,
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM essay_reviews er
+                                      WHERE er.attempt_id = ans.attempt_id AND er.question_id = ans.question_id))::bigint AS done
+FROM ans
+JOIN exam_schedules sc ON sc.id = ans.schedule_id
+JOIN events e ON e.id = sc.event_id
+WHERE sqlc.narg(user_id)::uuid IS NULL OR EXISTS (
+    SELECT 1 FROM exam_schedule_parts p
+    JOIN question_banks qb ON qb.id = p.bank_id
+    WHERE p.schedule_id = sc.id
+      AND (qb.author_id = sqlc.narg(user_id)::uuid
+           OR qb.subject_id IN (SELECT c.subject_id FROM subject_correctors c WHERE c.user_id = sqlc.narg(user_id)::uuid)))
+GROUP BY sc.id, sc.name, e.name
+ORDER BY count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM essay_reviews er
+                                            WHERE er.attempt_id = ans.attempt_id AND er.question_id = ans.question_id)) = 0,
+         sc.name;
+
+-- name: CanCorrectSchedule :one
+SELECT EXISTS (
+    SELECT 1 FROM exam_schedule_parts p
+    JOIN question_banks qb ON qb.id = p.bank_id
+    WHERE p.schedule_id = sqlc.arg(schedule_id)::uuid
+      AND (qb.author_id = sqlc.arg(user_id)::uuid
+           OR qb.subject_id IN (SELECT c.subject_id FROM subject_correctors c WHERE c.user_id = sqlc.arg(user_id)::uuid)));
+
+-- name: ListCorrectionItems :many
+-- Jawaban koreksi manual satu jadwal (jawaban terbaru per attempt+soal)
+-- beserta nilai koreksi terbaru. Saring per soal, per peserta, dan keadaan
+-- (keadaan sudah/belum dan halaman disusun di service).
+WITH ans AS (
+    SELECT DISTINCT ON (a.attempt_id, a.question_id) a.attempt_id, a.question_id, a.answer, a.updated_at
+    FROM attempt_answers a
+    JOIN exam_attempts x ON x.id = a.attempt_id
+    WHERE x.schedule_id = sqlc.arg(schedule_id)::uuid AND x.status IN ('submitted', 'graded')
+    ORDER BY a.attempt_id, a.question_id, a.version DESC, a.created_at DESC
+)
+SELECT ans.attempt_id, ans.question_id, ans.answer, ans.updated_at,
+       q.question_type, q.payload, q.answer_key, q.sequence, qb.code AS bank_code,
+       ea.student_id, st.exam_no, st.name AS student_name,
+       rv.score AS review_score, COALESCE(rv.note, '')::text AS review_note,
+       COALESCE(rv.reviewer_name, '')::text AS reviewer_name,
+       (rv.updated_at IS NOT NULL)::boolean AS reviewed,
+       COALESCE(rv.updated_at, ans.updated_at)::timestamptz AS reviewed_at
+FROM ans
+JOIN questions q ON q.id = ans.question_id
+JOIN question_banks qb ON qb.id = q.bank_id
+JOIN exam_attempts ea ON ea.id = ans.attempt_id
+JOIN students st ON st.id = ea.student_id
+LEFT JOIN LATERAL (
+    SELECT er.score, er.note, u.name AS reviewer_name, er.updated_at
+    FROM essay_reviews er
+    LEFT JOIN users u ON u.id = er.reviewer_id
+    WHERE er.attempt_id = ans.attempt_id AND er.question_id = ans.question_id
+    ORDER BY er.updated_at DESC
+    LIMIT 1
+) rv ON true
+WHERE q.question_type = ANY(sqlc.arg(types)::smallint[])
+  AND (sqlc.narg(question_id)::uuid IS NULL OR ans.question_id = sqlc.narg(question_id)::uuid)
+  AND (sqlc.narg(student_id)::uuid IS NULL OR ea.student_id = sqlc.narg(student_id)::uuid)
+ORDER BY qb.code, q.sequence, st.exam_no;

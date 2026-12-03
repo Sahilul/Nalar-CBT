@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -161,4 +162,105 @@ func (s *ResultService) Detail(ctx context.Context, attemptID uuid.UUID) (Result
 		})
 	}
 	return out, nil
+}
+
+// RosterRow adalah satu peserta jadwal beserta hasilnya (bila sudah ikut).
+// State: "done" (punya nilai), "pending" (dikumpulkan, menunggu koreksi),
+// "running" (sedang mengerjakan), "absent" (belum ikut).
+type RosterRow struct {
+	AttemptID   *uuid.UUID `json:"attempt_id"`
+	StudentID   uuid.UUID  `json:"student_id"`
+	ExamNo      string     `json:"exam_no"`
+	StudentName string     `json:"student_name"`
+	MajorName   string     `json:"major_name"`
+	RoomName    string     `json:"room_name"`
+	Status      string     `json:"status"`
+	State       string     `json:"state"`
+	Score       *float64   `json:"score"`
+	StartedAt   *time.Time `json:"started_at"`
+	SubmittedAt *time.Time `json:"submitted_at"`
+	BlurCount   int32      `json:"blur_count"`
+}
+
+// ResultSummary merangkum hasil satu jadwal.
+type ResultSummary struct {
+	Registered int      `json:"registered"`
+	Finished   int      `json:"finished"`
+	Pending    int      `json:"pending"`
+	Running    int      `json:"running"`
+	Absent     int      `json:"absent"`
+	Average    *float64 `json:"average"`
+	Highest    *float64 `json:"highest"`
+	Lowest     *float64 `json:"lowest"`
+}
+
+// Roster mengembalikan semua peserta jadwal beserta hasilnya.
+func (s *ResultService) Roster(ctx context.Context, scheduleID uuid.UUID) ([]RosterRow, error) {
+	rows, err := s.q.ListScheduleRoster(ctx, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RosterRow, 0, len(rows))
+	for _, r := range rows {
+		row := RosterRow{
+			StudentID: r.StudentID, ExamNo: r.ExamNo, StudentName: r.StudentName,
+			MajorName: r.MajorName, RoomName: r.RoomName, Status: r.Status,
+			Score: numericToPtr(r.Score), StartedAt: tsToPtr(r.StartedAt), SubmittedAt: tsToPtr(r.SubmittedAt),
+			BlurCount: r.BlurCount,
+		}
+		if r.AttemptID.Valid {
+			id := uuid.UUID(r.AttemptID.Bytes)
+			row.AttemptID = &id
+		}
+		row.State = rosterState(row.Status, row.Score)
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+func rosterState(status string, score *float64) string {
+	switch status {
+	case "submitted", "graded":
+		if score != nil {
+			return "done"
+		}
+		return "pending"
+	case "in_progress", "paused", "transition", "blocked":
+		return "running"
+	}
+	return "absent"
+}
+
+// Summarize menghitung ringkasan hasil dari daftar peserta.
+func Summarize(rows []RosterRow) ResultSummary {
+	var sum ResultSummary
+	var total float64
+	for _, r := range rows {
+		sum.Registered++
+		switch r.State {
+		case "done":
+			sum.Finished++
+			v := *r.Score
+			total += v
+			if sum.Highest == nil || v > *sum.Highest {
+				h := v
+				sum.Highest = &h
+			}
+			if sum.Lowest == nil || v < *sum.Lowest {
+				l := v
+				sum.Lowest = &l
+			}
+		case "pending":
+			sum.Pending++
+		case "running":
+			sum.Running++
+		default:
+			sum.Absent++
+		}
+	}
+	if sum.Finished > 0 {
+		avg := math.Round(total/float64(sum.Finished)*100) / 100
+		sum.Average = &avg
+	}
+	return sum
 }

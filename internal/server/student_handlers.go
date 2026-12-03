@@ -77,7 +77,7 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 		Rows:       out,
 		Selectable: true,
 		Actions: []web.TableAction{
-			{Label: "Edit", Href: paths.Admin + "/peserta/{id}/edit", Perm: "peserta.update"},
+			{Label: "Ubah", Href: paths.Admin + "/peserta/{id}/edit", Perm: "peserta.update", Modal: true},
 		},
 		BulkActions: []web.TableAction{
 			{Label: "Aktifkan", Method: "post", Href: paths.Admin + "/peserta/aktif", Perm: "peserta.update"},
@@ -96,9 +96,10 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 		SearchPlaceholder: "Cari no ujian atau nama",
 		Links: []web.TableAction{
 			{Label: "Export Excel", Href: paths.Admin + "/peserta/export?" + url.Values{"q": {q}, "major_id": {f.MajorID}, "group_id": {f.GroupID}, "room_id": {f.RoomID}, "event_id": {f.EventID}, "session_id": {f.SessionID}}.Encode(), Perm: "peserta.view"},
-			{Label: "Upload foto", Href: paths.Admin + "/peserta/foto-upload", Perm: "peserta.update"},
 		},
 		Uploads: []web.TableUpload{
+			{Label: "Upload foto", Title: "Upload foto peserta", URL: paths.Admin + "/peserta/foto-upload", Perm: "peserta.update", Accept: ".zip", Dialog: true, Submit: "Upload",
+				Note: "Berkas .zip berisi foto jpg, jpeg, atau png, maksimal 100 MB. Nama tiap foto sama dengan no ujian, mis. 2024001.jpg."},
 			{Label: "Import Excel", Title: "Import peserta", URL: paths.Admin + "/peserta/import", Template: paths.Admin + "/peserta/template", Perm: "peserta.create", Accept: ".xlsx", Note: "No Ujian dan Nama wajib diisi. No Ujian harus unik.", Staged: true},
 		},
 		Filters: []web.TableFilter{
@@ -114,7 +115,7 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 		if err != nil {
 			return err
 		}
-		cfg.CreateForm = web.StudentFields(majOpts, relOpts)
+		cfg.CreateForm = web.StudentFields("new", nil, majOpts, relOpts)
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.MasterPage("Peserta", view, groups, can, cfg))
@@ -167,12 +168,15 @@ func (a *App) handleStudentUpdate(c *fiber.Ctx) error {
 	}
 	in := studentInputFrom(c)
 	if err := a.students.Update(c.UserContext(), id, in); err != nil {
+		if fromModal(c) {
+			return modalFail(c, masterErrMsg(err))
+		}
 		v := studentViewFrom(in)
 		v.ID = id.String()
 		return a.renderStudentForm(c, v, masterErrMsg(err))
 	}
 	a.audit(c, "student.update", id.String(), map[string]any{"exam_no": in.ExamNo})
-	return c.Redirect(paths.Admin+"/peserta?ok="+url.QueryEscape("Peserta diperbarui"), fiber.StatusSeeOther)
+	return editDone(c, paths.Admin+"/peserta", "Peserta diperbarui")
 }
 
 func (a *App) handleStudentDelete(c *fiber.Ctx) error {
@@ -228,6 +232,9 @@ func (a *App) renderStudentForm(c *fiber.Ctx, s *web.StudentFormView, errMsg str
 	majOpts, relOpts, err := a.studentOptions(c, s)
 	if err != nil {
 		return err
+	}
+	if fromModal(c) {
+		return modalForm(c, web.StudentEditDialog(s, majOpts, relOpts, csrf))
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.StudentFormPage(view, groups, can, s, majOpts, relOpts, errMsg, csrf))

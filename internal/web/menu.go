@@ -22,14 +22,12 @@ func MenuGroups(active string) []NavGroup {
 			{Label: "Jadwal", Href: paths.Admin + "/jadwal", Perm: "jadwal.view", Icon: "calendar", Active: active == "jadwal"},
 			{Label: "Token", Href: paths.Admin + "/token", Perm: "token.view", Icon: "key", Active: active == "token"},
 			{Label: "Monitor peserta", Href: paths.Admin + "/monitor", Perm: "monitor.view", Icon: "monitor", Active: active == "monitor"},
-			{Label: "Ujian peserta", Href: paths.Admin + "/ujian-peserta", Perm: "monitor.view", Icon: "filecheck", Active: active == "ujian-peserta"},
-			{Label: "Login peserta", Href: paths.Admin + "/login-peserta", Perm: "monitor.reset", Icon: "login", Active: active == "login-peserta"},
 		}},
 		{Label: "Evaluasi", Icon: "chart", Color: "indigo", Items: []NavItem{
 			{Label: "Koreksi", Href: paths.Admin + "/koreksi", Perm: "koreksi.view", Icon: "check", Active: active == "koreksi"},
 			{Label: "Hasil ujian", Href: paths.Admin + "/hasil", Perm: "hasil.view", Icon: "award", Active: active == "hasil"},
-			{Label: "Summary banksoal", Href: paths.Admin + "/summary", Perm: "summary.view", Icon: "barchart", Active: active == "summary"},
-			{Label: "Ledger peserta", Href: paths.Admin + "/ledger", Perm: "ledger.view", Icon: "table", Active: active == "ledger"},
+			{Label: "Analisis soal", Href: paths.Admin + "/summary", Perm: "summary.view", Icon: "barchart", Active: active == "summary"},
+			{Label: "Ledger nilai", Href: paths.Admin + "/ledger", Perm: "ledger.view", Icon: "table", Active: active == "ledger"},
 		}},
 		{Label: "Setting", Icon: "cog", Color: "amber", Items: []NavItem{
 			{Label: "Instansi", Href: paths.Admin + "/setting", Perm: "setting.view", Icon: "building", Active: active == "setting"},

@@ -13,6 +13,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countBankResultsSince = `-- name: CountBankResultsSince :one
+SELECT count(DISTINCT ea.id)::bigint
+FROM exam_attempts ea
+JOIN exam_schedule_parts p ON p.schedule_id = ea.schedule_id
+WHERE p.bank_id = $1::uuid AND ea.status = 'graded'
+  AND ea.submitted_at > $2::timestamptz
+`
+
+type CountBankResultsSinceParams struct {
+	BankID uuid.UUID `json:"bank_id"`
+	Since  time.Time `json:"since"`
+}
+
+// Hasil (attempt dinilai) dari jadwal yang memakai bank ini setelah waktu tertentu.
+func (q *Queries) CountBankResultsSince(ctx context.Context, arg CountBankResultsSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countBankResultsSince, arg.BankID, arg.Since)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getBankStatistic = `-- name: GetBankStatistic :one
 SELECT id, bank_id, sample_size, mean, std_dev, min_score, max_score, reliability, generated_at FROM bank_statistics WHERE bank_id = $1
 `
@@ -119,27 +140,84 @@ func (q *Queries) ListBankQuestionsForStats(ctx context.Context, bankID uuid.UUI
 	return items, nil
 }
 
+const listBankSchedules = `-- name: ListBankSchedules :many
+SELECT sc.id, sc.name, e.name AS event_name,
+       count(ea.id) FILTER (WHERE ea.status = 'graded')::bigint AS graded
+FROM exam_schedule_parts p
+JOIN exam_schedules sc ON sc.id = p.schedule_id
+JOIN events e ON e.id = sc.event_id
+LEFT JOIN exam_attempts ea ON ea.schedule_id = sc.id
+WHERE p.bank_id = $1
+GROUP BY sc.id, sc.name, e.name
+HAVING count(ea.id) FILTER (WHERE ea.status = 'graded') > 0
+ORDER BY sc.name
+`
+
+type ListBankSchedulesRow struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	EventName string    `json:"event_name"`
+	Graded    int64     `json:"graded"`
+}
+
+// Jadwal yang memakai bank ini dan sudah punya hasil.
+func (q *Queries) ListBankSchedules(ctx context.Context, bankID uuid.UUID) ([]ListBankSchedulesRow, error) {
+	rows, err := q.db.Query(ctx, listBankSchedules, bankID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBankSchedulesRow{}
+	for rows.Next() {
+		var i ListBankSchedulesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.EventName,
+			&i.Graded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBanksForSummary = `-- name: ListBanksForSummary :many
 SELECT qb.id, qb.code, qb.name, s.name AS subject_name, u.name AS author_name,
-       (SELECT count(*)::bigint FROM questions q WHERE q.bank_id = qb.id) AS question_count
+       (SELECT count(*)::bigint FROM questions q WHERE q.bank_id = qb.id) AS question_count,
+       (SELECT count(DISTINCT ea.id)::bigint
+        FROM exam_attempts ea
+        JOIN exam_schedule_parts p ON p.schedule_id = ea.schedule_id
+        WHERE p.bank_id = qb.id AND ea.status = 'graded') AS result_count,
+       bs.generated_at
 FROM question_banks qb
 JOIN subjects s ON s.id = qb.subject_id
 JOIN users u ON u.id = qb.author_id
-WHERE ($1::uuid IS NULL OR qb.author_id = $1)
-ORDER BY qb.name
+LEFT JOIN bank_statistics bs ON bs.bank_id = qb.id
+WHERE ($1::uuid IS NULL OR qb.author_id = $1::uuid)
+ORDER BY (SELECT count(*) FROM exam_attempts ea JOIN exam_schedule_parts p ON p.schedule_id = ea.schedule_id
+          WHERE p.bank_id = qb.id AND ea.status = 'graded') = 0, qb.name
 `
 
 type ListBanksForSummaryRow struct {
-	ID            uuid.UUID `json:"id"`
-	Code          string    `json:"code"`
-	Name          string    `json:"name"`
-	SubjectName   string    `json:"subject_name"`
-	AuthorName    string    `json:"author_name"`
-	QuestionCount int64     `json:"question_count"`
+	ID            uuid.UUID          `json:"id"`
+	Code          string             `json:"code"`
+	Name          string             `json:"name"`
+	SubjectName   string             `json:"subject_name"`
+	AuthorName    string             `json:"author_name"`
+	QuestionCount int64              `json:"question_count"`
+	ResultCount   int64              `json:"result_count"`
+	GeneratedAt   pgtype.Timestamptz `json:"generated_at"`
 }
 
-func (q *Queries) ListBanksForSummary(ctx context.Context, dollar_1 uuid.UUID) ([]ListBanksForSummaryRow, error) {
-	rows, err := q.db.Query(ctx, listBanksForSummary, dollar_1)
+// author_id NULL = semua bank (admin); terisi = bank milik guru itu.
+// Bank yang punya hasil ujian di atas.
+func (q *Queries) ListBanksForSummary(ctx context.Context, authorID pgtype.UUID) ([]ListBanksForSummaryRow, error) {
+	rows, err := q.db.Query(ctx, listBanksForSummary, authorID)
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +232,8 @@ func (q *Queries) ListBanksForSummary(ctx context.Context, dollar_1 uuid.UUID) (
 			&i.SubjectName,
 			&i.AuthorName,
 			&i.QuestionCount,
+			&i.ResultCount,
+			&i.GeneratedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -168,7 +248,7 @@ func (q *Queries) ListBanksForSummary(ctx context.Context, dollar_1 uuid.UUID) (
 const listItemStatistics = `-- name: ListItemStatistics :many
 SELECT ist.id, ist.question_id, ist.bank_id, ist.sample_size, ist.correct_count,
        ist.p_value, ist.discrimination, ist.distractors, ist.generated_at,
-       q.question_type, q.sequence
+       q.question_type, q.sequence, q.payload, q.answer_key
 FROM item_statistics ist
 JOIN questions q ON q.id = ist.question_id
 WHERE ist.bank_id = $1
@@ -187,6 +267,8 @@ type ListItemStatisticsRow struct {
 	GeneratedAt    time.Time      `json:"generated_at"`
 	QuestionType   int16          `json:"question_type"`
 	Sequence       int32          `json:"sequence"`
+	Payload        []byte         `json:"payload"`
+	AnswerKey      []byte         `json:"answer_key"`
 }
 
 func (q *Queries) ListItemStatistics(ctx context.Context, bankID uuid.UUID) ([]ListItemStatisticsRow, error) {
@@ -210,6 +292,8 @@ func (q *Queries) ListItemStatistics(ctx context.Context, bankID uuid.UUID) ([]L
 			&i.GeneratedAt,
 			&i.QuestionType,
 			&i.Sequence,
+			&i.Payload,
+			&i.AnswerKey,
 		); err != nil {
 			return nil, err
 		}

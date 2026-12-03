@@ -53,6 +53,11 @@ var iconPaths = map[string]string{
 	"download":  `<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>`,
 	"palette":   `<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.5-1.5 0-.9-.7-1.3-.7-2.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4.2-4-7.7-9-7.7z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>`,
 	"trash":     `<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>`,
+	"more":      `<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>`,
+	"send":      `<path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>`,
+	"pause":     `<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>`,
+	"filter":    `<path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/>`,
+	"rotate":    `<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/>`,
 }
 
 // iconSVG merender ikon sebagai SVG inline. Nama tidak dikenal menghasilkan lingkaran.

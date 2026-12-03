@@ -207,7 +207,7 @@ INSERT INTO exam_schedules (
     shuffle_questions, shuffle_options, show_result, target_group_id, is_active,
     transition_sec, allow_void, use_token
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, event_id, session_id, room_id, name, duration_min, min_submit_min, shuffle_questions, shuffle_options, show_result, token, token_expires_at, target_group_id, is_active, created_at, updated_at, transition_sec, allow_void, use_token
+RETURNING id, event_id, session_id, room_id, name, duration_min, min_submit_min, shuffle_questions, shuffle_options, show_result, target_group_id, is_active, created_at, updated_at, transition_sec, allow_void, use_token
 `
 
 type CreateExamScheduleParams struct {
@@ -256,8 +256,6 @@ func (q *Queries) CreateExamSchedule(ctx context.Context, arg CreateExamSchedule
 		&i.ShuffleQuestions,
 		&i.ShuffleOptions,
 		&i.ShowResult,
-		&i.Token,
-		&i.TokenExpiresAt,
 		&i.TargetGroupID,
 		&i.IsActive,
 		&i.CreatedAt,
@@ -409,7 +407,7 @@ func (q *Queries) GetEventSession(ctx context.Context, id uuid.UUID) (EventSessi
 const getExamSchedule = `-- name: GetExamSchedule :one
 SELECT sc.id, sc.event_id, sc.session_id, sc.room_id, sc.name, sc.duration_min,
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
-       sc.token, sc.token_expires_at, sc.target_group_id, sc.is_active,
+       sc.target_group_id, sc.is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
        sc.created_at, sc.updated_at,
        e.name AS event_name,
@@ -437,8 +435,6 @@ type GetExamScheduleRow struct {
 	ShuffleQuestions bool               `json:"shuffle_questions"`
 	ShuffleOptions   bool               `json:"shuffle_options"`
 	ShowResult       bool               `json:"show_result"`
-	Token            string             `json:"token"`
-	TokenExpiresAt   pgtype.Timestamptz `json:"token_expires_at"`
 	TargetGroupID    pgtype.UUID        `json:"target_group_id"`
 	IsActive         bool               `json:"is_active"`
 	TransitionSec    int32              `json:"transition_sec"`
@@ -469,8 +465,6 @@ func (q *Queries) GetExamSchedule(ctx context.Context, id uuid.UUID) (GetExamSch
 		&i.ShuffleQuestions,
 		&i.ShuffleOptions,
 		&i.ShowResult,
-		&i.Token,
-		&i.TokenExpiresAt,
 		&i.TargetGroupID,
 		&i.IsActive,
 		&i.TransitionSec,
@@ -487,62 +481,6 @@ func (q *Queries) GetExamSchedule(ctx context.Context, id uuid.UUID) (GetExamSch
 		&i.PartCount,
 	)
 	return i, err
-}
-
-const incrementScheduleTokenUse = `-- name: IncrementScheduleTokenUse :exec
-UPDATE schedule_tokens SET used_count = used_count + 1
-WHERE id = (
-    SELECT t.id FROM schedule_tokens t
-    WHERE t.schedule_id = $1 AND upper(t.token) = upper($2::text)
-    ORDER BY t.created_at DESC LIMIT 1
-)
-`
-
-type IncrementScheduleTokenUseParams struct {
-	ScheduleID uuid.UUID `json:"schedule_id"`
-	Token      string    `json:"token"`
-}
-
-func (q *Queries) IncrementScheduleTokenUse(ctx context.Context, arg IncrementScheduleTokenUseParams) error {
-	_, err := q.db.Exec(ctx, incrementScheduleTokenUse, arg.ScheduleID, arg.Token)
-	return err
-}
-
-const insertScheduleToken = `-- name: InsertScheduleToken :exec
-INSERT INTO schedule_tokens (schedule_id, token, created_by, expires_at)
-VALUES ($1, $2, $3, $4)
-`
-
-type InsertScheduleTokenParams struct {
-	ScheduleID uuid.UUID   `json:"schedule_id"`
-	Token      string      `json:"token"`
-	CreatedBy  pgtype.UUID `json:"created_by"`
-	ExpiresAt  time.Time   `json:"expires_at"`
-}
-
-func (q *Queries) InsertScheduleToken(ctx context.Context, arg InsertScheduleTokenParams) error {
-	_, err := q.db.Exec(ctx, insertScheduleToken,
-		arg.ScheduleID,
-		arg.Token,
-		arg.CreatedBy,
-		arg.ExpiresAt,
-	)
-	return err
-}
-
-const latestScheduleTokenRevoked = `-- name: LatestScheduleTokenRevoked :one
-SELECT COALESCE((
-    SELECT t.revoked_at IS NOT NULL FROM schedule_tokens t
-    WHERE t.schedule_id = $1
-    ORDER BY t.created_at DESC LIMIT 1
-), false)::bool AS revoked
-`
-
-func (q *Queries) LatestScheduleTokenRevoked(ctx context.Context, scheduleID uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, latestScheduleTokenRevoked, scheduleID)
-	var revoked bool
-	err := row.Scan(&revoked)
-	return revoked, err
 }
 
 const listEventParticipants = `-- name: ListEventParticipants :many
@@ -750,7 +688,7 @@ func (q *Queries) ListEvents(ctx context.Context, dollar_1 string) ([]ListEvents
 const listExamSchedules = `-- name: ListExamSchedules :many
 SELECT sc.id, sc.event_id, sc.session_id, sc.room_id, sc.name, sc.duration_min,
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
-       sc.token, sc.token_expires_at, sc.target_group_id, sc.is_active,
+       sc.target_group_id, sc.is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
        sc.created_at, sc.updated_at,
        e.name AS event_name,
@@ -768,30 +706,28 @@ ORDER BY e.name, sc.name
 `
 
 type ListExamSchedulesRow struct {
-	ID               uuid.UUID          `json:"id"`
-	EventID          uuid.UUID          `json:"event_id"`
-	SessionID        pgtype.UUID        `json:"session_id"`
-	RoomID           pgtype.UUID        `json:"room_id"`
-	Name             string             `json:"name"`
-	DurationMin      int32              `json:"duration_min"`
-	MinSubmitMin     int32              `json:"min_submit_min"`
-	ShuffleQuestions bool               `json:"shuffle_questions"`
-	ShuffleOptions   bool               `json:"shuffle_options"`
-	ShowResult       bool               `json:"show_result"`
-	Token            string             `json:"token"`
-	TokenExpiresAt   pgtype.Timestamptz `json:"token_expires_at"`
-	TargetGroupID    pgtype.UUID        `json:"target_group_id"`
-	IsActive         bool               `json:"is_active"`
-	TransitionSec    int32              `json:"transition_sec"`
-	AllowVoid        bool               `json:"allow_void"`
-	UseToken         bool               `json:"use_token"`
-	CreatedAt        time.Time          `json:"created_at"`
-	UpdatedAt        time.Time          `json:"updated_at"`
-	EventName        string             `json:"event_name"`
-	SessionName      string             `json:"session_name"`
-	RoomName         string             `json:"room_name"`
-	GroupName        string             `json:"group_name"`
-	PartCount        int64              `json:"part_count"`
+	ID               uuid.UUID   `json:"id"`
+	EventID          uuid.UUID   `json:"event_id"`
+	SessionID        pgtype.UUID `json:"session_id"`
+	RoomID           pgtype.UUID `json:"room_id"`
+	Name             string      `json:"name"`
+	DurationMin      int32       `json:"duration_min"`
+	MinSubmitMin     int32       `json:"min_submit_min"`
+	ShuffleQuestions bool        `json:"shuffle_questions"`
+	ShuffleOptions   bool        `json:"shuffle_options"`
+	ShowResult       bool        `json:"show_result"`
+	TargetGroupID    pgtype.UUID `json:"target_group_id"`
+	IsActive         bool        `json:"is_active"`
+	TransitionSec    int32       `json:"transition_sec"`
+	AllowVoid        bool        `json:"allow_void"`
+	UseToken         bool        `json:"use_token"`
+	CreatedAt        time.Time   `json:"created_at"`
+	UpdatedAt        time.Time   `json:"updated_at"`
+	EventName        string      `json:"event_name"`
+	SessionName      string      `json:"session_name"`
+	RoomName         string      `json:"room_name"`
+	GroupName        string      `json:"group_name"`
+	PartCount        int64       `json:"part_count"`
 }
 
 func (q *Queries) ListExamSchedules(ctx context.Context, dollar_1 uuid.UUID) ([]ListExamSchedulesRow, error) {
@@ -814,8 +750,6 @@ func (q *Queries) ListExamSchedules(ctx context.Context, dollar_1 uuid.UUID) ([]
 			&i.ShuffleQuestions,
 			&i.ShuffleOptions,
 			&i.ShowResult,
-			&i.Token,
-			&i.TokenExpiresAt,
 			&i.TargetGroupID,
 			&i.IsActive,
 			&i.TransitionSec,
@@ -828,58 +762,6 @@ func (q *Queries) ListExamSchedules(ctx context.Context, dollar_1 uuid.UUID) ([]
 			&i.RoomName,
 			&i.GroupName,
 			&i.PartCount,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRecentScheduleTokens = `-- name: ListRecentScheduleTokens :many
-SELECT t.id, t.schedule_id, t.token, t.created_at, t.expires_at, t.revoked_at, t.used_count,
-       s.name AS schedule_name, COALESCE(u.name, '') AS created_by_name
-FROM schedule_tokens t
-JOIN exam_schedules s ON s.id = t.schedule_id
-LEFT JOIN users u ON u.id = t.created_by
-ORDER BY t.created_at DESC
-LIMIT $1
-`
-
-type ListRecentScheduleTokensRow struct {
-	ID            uuid.UUID          `json:"id"`
-	ScheduleID    uuid.UUID          `json:"schedule_id"`
-	Token         string             `json:"token"`
-	CreatedAt     time.Time          `json:"created_at"`
-	ExpiresAt     time.Time          `json:"expires_at"`
-	RevokedAt     pgtype.Timestamptz `json:"revoked_at"`
-	UsedCount     int32              `json:"used_count"`
-	ScheduleName  string             `json:"schedule_name"`
-	CreatedByName string             `json:"created_by_name"`
-}
-
-func (q *Queries) ListRecentScheduleTokens(ctx context.Context, limit int32) ([]ListRecentScheduleTokensRow, error) {
-	rows, err := q.db.Query(ctx, listRecentScheduleTokens, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListRecentScheduleTokensRow{}
-	for rows.Next() {
-		var i ListRecentScheduleTokensRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ScheduleID,
-			&i.Token,
-			&i.CreatedAt,
-			&i.ExpiresAt,
-			&i.RevokedAt,
-			&i.UsedCount,
-			&i.ScheduleName,
-			&i.CreatedByName,
 		); err != nil {
 			return nil, err
 		}
@@ -928,6 +810,55 @@ func (q *Queries) ListRoomMembers(ctx context.Context, roomID uuid.UUID) ([]List
 			&i.StudentName,
 			&i.MajorID,
 			&i.MajorName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunningScheduleIDs = `-- name: ListRunningScheduleIDs :many
+SELECT sc.id, sc.name, e.name AS event_name, COALESCE(s.name, '')::text AS session_name
+FROM exam_schedules sc
+JOIN events e ON e.id = sc.event_id
+LEFT JOIN event_sessions s ON s.id = sc.session_id
+WHERE (sc.is_active
+       AND (e.starts_on IS NULL OR e.starts_on <= CURRENT_DATE)
+       AND (e.ends_on IS NULL OR e.ends_on >= CURRENT_DATE)
+       AND (sc.session_id IS NULL OR now() BETWEEN s.starts_at AND s.ends_at))
+   OR EXISTS (SELECT 1 FROM exam_attempts a
+              WHERE a.schedule_id = sc.id AND a.status IN ('in_progress', 'paused', 'transition', 'blocked'))
+ORDER BY sc.name, e.name
+`
+
+type ListRunningScheduleIDsRow struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	EventName   string    `json:"event_name"`
+	SessionName string    `json:"session_name"`
+}
+
+// Jadwal yang sedang berlangsung: aktif, event mencakup hari ini, jam sesi
+// sedang berjalan (atau tanpa sesi), ditambah jadwal yang masih punya
+// peserta mengerjakan.
+func (q *Queries) ListRunningScheduleIDs(ctx context.Context) ([]ListRunningScheduleIDsRow, error) {
+	rows, err := q.db.Query(ctx, listRunningScheduleIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunningScheduleIDsRow{}
+	for rows.Next() {
+		var i ListRunningScheduleIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.EventName,
+			&i.SessionName,
 		); err != nil {
 			return nil, err
 		}
@@ -1087,37 +1018,6 @@ DELETE FROM exam_schedule_students WHERE schedule_id = $1
 
 func (q *Queries) ReplaceScheduleStudents(ctx context.Context, scheduleID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, replaceScheduleStudents, scheduleID)
-	return err
-}
-
-const revokeScheduleToken = `-- name: RevokeScheduleToken :exec
-WITH s AS (
-    UPDATE exam_schedules SET token = '', token_expires_at = NULL, updated_at = now()
-    WHERE id = $1
-)
-UPDATE schedule_tokens SET revoked_at = now()
-WHERE schedule_id = $1 AND revoked_at IS NULL AND expires_at > now()
-`
-
-func (q *Queries) RevokeScheduleToken(ctx context.Context, scheduleID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, revokeScheduleToken, scheduleID)
-	return err
-}
-
-const setExamScheduleToken = `-- name: SetExamScheduleToken :exec
-UPDATE exam_schedules
-SET token = $2, token_expires_at = $3, updated_at = now()
-WHERE id = $1
-`
-
-type SetExamScheduleTokenParams struct {
-	ID             uuid.UUID          `json:"id"`
-	Token          string             `json:"token"`
-	TokenExpiresAt pgtype.Timestamptz `json:"token_expires_at"`
-}
-
-func (q *Queries) SetExamScheduleToken(ctx context.Context, arg SetExamScheduleTokenParams) error {
-	_, err := q.db.Exec(ctx, setExamScheduleToken, arg.ID, arg.Token, arg.TokenExpiresAt)
 	return err
 }
 
