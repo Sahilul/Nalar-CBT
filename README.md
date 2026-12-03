@@ -38,12 +38,14 @@ MinIO `9010` (API) / `9011` (console).
 
 ## Deploy ke Dokploy
 
+Tidak ada yang perlu diisi di tab Environment.
+
 1. Buat aplikasi **Compose** dari repo ini. Compose path: `./docker-compose.yml` (bawaan Dokploy).
-2. Tab **Environment**: isi `POSTGRES_PASSWORD` dan `S3_SECRET_KEY` (password acak). Tanpa keduanya deploy berhenti dengan pesan "isi ... di tab Environment".
-3. Tab **Domains**: tambahkan domain untuk service `app`, port `9989`, HTTPS aktif.
-4. Deploy. Migrasi database berjalan otomatis saat app mulai.
-5. Buat admin pertama sekali lewat terminal container `app`:
-   `/app/tool create-admin -username admin -password '<password>'`
+2. Klik **Deploy**. Saat pertama kali jalan, password database dan MinIO dibuat acak dan disimpan di volume `secrets`, migrasi database berjalan, dan akun admin pertama dibuat.
+3. Buka tab **Logs**, pilih service `setup`. Di sana tertulis username (`admin`) dan password login pertama.
+4. Tab **Domains**: tambahkan domain untuk service `app`, port `9989`, HTTPS aktif. Login di `https://<domain>/dapur`, lalu ganti password di menu Profil.
+
+Deploy berikutnya memakai password yang sama dan tidak membuat admin baru. Bila ingin menentukan password sendiri, isi `POSTGRES_PASSWORD`, `S3_SECRET_KEY`, atau `ADMIN_PASSWORD` di tab Environment **sebelum deploy pertama**; setelah itu nilainya tidak dipakai lagi.
 
 Untuk banyak replika, PgBouncer, dan observability pakai `deploy/compose.prod.yml`.
 

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -127,5 +128,35 @@ func TestValidateMultipleErrors(t *testing.T) {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error tidak menyebut %q: %s", want, msg)
 		}
+	}
+}
+
+func TestWithFiles(t *testing.T) {
+	files := map[string]string{"/run/nalar/database_url": "postgres://u:p@db:5432/n?sslmode=disable\n"}
+	read := func(path string) ([]byte, error) {
+		v, ok := files[path]
+		if !ok {
+			return nil, os.ErrNotExist
+		}
+		return []byte(v), nil
+	}
+	lookup := withFiles(envMap(map[string]string{
+		"DATABASE_URL_FILE":  "/run/nalar/database_url",
+		"S3_SECRET_KEY":      "dari-env",
+		"S3_SECRET_KEY_FILE": "/run/nalar/tidak-dipakai",
+		"REDIS_ADDR_FILE":    "/run/nalar/tidak-ada",
+	}), read)
+
+	if v, ok := lookup("DATABASE_URL"); !ok || v != "postgres://u:p@db:5432/n?sslmode=disable" {
+		t.Fatalf("DATABASE_URL = %q, %v; mau isi berkas tanpa baris baru", v, ok)
+	}
+	if v, _ := lookup("S3_SECRET_KEY"); v != "dari-env" {
+		t.Fatalf("S3_SECRET_KEY = %q; env harus menang atas _FILE", v)
+	}
+	if _, ok := lookup("REDIS_ADDR"); ok {
+		t.Fatal("REDIS_ADDR: berkas tidak ada harus dianggap tidak diisi")
+	}
+	if _, ok := lookup("LOG_LEVEL"); ok {
+		t.Fatal("LOG_LEVEL: tanpa env dan _FILE harus tidak diisi")
 	}
 }

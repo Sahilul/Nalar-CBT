@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -43,6 +44,8 @@ Flag create-admin:
   -password  (wajib) password admin
   -name      nama tampilan (default "Administrator")
   -email     email (opsional)
+  -password-file  baca password dari berkas (pengganti -password)
+  -if-no-users    lewati tanpa galat bila sudah ada pengguna (untuk setup otomatis)
 
 Flag import-legacy:
   -file      (wajib) path berkas dump SQL referensi
@@ -103,8 +106,27 @@ func createAdmin(ctx context.Context, pool *pgxpool.Pool, args []string) error {
 	password := fs.String("password", "", "password admin")
 	name := fs.String("name", "Administrator", "nama tampilan")
 	email := fs.String("email", "", "email admin")
+	passwordFile := fs.String("password-file", "", "berkas berisi password admin")
+	ifNoUsers := fs.Bool("if-no-users", false, "lewati bila sudah ada pengguna")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *ifNoUsers {
+		var n int64
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&n); err != nil {
+			return fmt.Errorf("hitung pengguna: %w", err)
+		}
+		if n > 0 {
+			fmt.Println("sudah ada pengguna; akun admin pertama tidak dibuat lagi")
+			return nil
+		}
+	}
+	if *password == "" && *passwordFile != "" {
+		b, err := os.ReadFile(*passwordFile)
+		if err != nil {
+			return fmt.Errorf("baca -password-file: %w", err)
+		}
+		*password = strings.TrimSpace(string(b))
 	}
 	if *username == "" || *password == "" {
 		return errors.New("-username dan -password wajib diisi")
@@ -146,6 +168,9 @@ func createAdmin(ctx context.Context, pool *pgxpool.Pool, args []string) error {
 	}
 
 	fmt.Printf("admin dibuat: %s (id=%s)\n", user.Username, user.ID)
+	if *passwordFile != "" {
+		fmt.Printf("\nLogin pertama di /dapur\n  Username: %s\n  Password: %s\nGanti password setelah login (menu Profil).\n", user.Username, *password)
+	}
 	return nil
 }
 

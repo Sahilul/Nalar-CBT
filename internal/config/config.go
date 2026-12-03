@@ -128,8 +128,31 @@ func Default() Config {
 }
 
 // Load membaca konfigurasi dari environment, memakai Default() sebagai dasar.
+// Setiap variabel juga bisa diisi lewat berkas dengan akhiran _FILE (lihat
+// withFiles).
 func Load() (Config, error) {
-	return LoadFrom(os.LookupEnv)
+	return LoadFrom(withFiles(os.LookupEnv, os.ReadFile))
+}
+
+// withFiles membungkus lookup: bila KEY tidak diisi tetapi KEY_FILE diisi,
+// nilai KEY dibaca dari berkas itu (spasi dan baris baru di ujung dibuang).
+// Dipakai docker-compose.yml, yang membuat password database dan MinIO
+// secara acak saat pertama kali dijalankan dan menyimpannya di berkas.
+func withFiles(lookup func(string) (string, bool), readFile func(string) ([]byte, error)) func(string) (string, bool) {
+	return func(key string) (string, bool) {
+		if v, ok := lookup(key); ok {
+			return v, true
+		}
+		path, ok := lookup(key + "_FILE")
+		if !ok || strings.TrimSpace(path) == "" {
+			return "", false
+		}
+		b, err := readFile(strings.TrimSpace(path))
+		if err != nil {
+			return "", false
+		}
+		return strings.TrimSpace(string(b)), true
+	}
 }
 
 // LoadFrom membaca konfigurasi memakai fungsi lookup tertentu (untuk test).
