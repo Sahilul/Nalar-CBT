@@ -23,8 +23,8 @@ func pageOffset(page, perPage int) int32 {
 // pageTableRows memotong baris DataTable yang sudah dimuat utuh sesuai ?page=
 // dan ?per= (pola paginasi Acuan UI). Halaman di luar jangkauan dipindah ke
 // halaman terakhir.
-func pageTableRows(c *fiber.Ctx, rows []web.TableRow, def int) (out []web.TableRow, page, per int) {
-	per = web.ParsePerPage(c.Query("per"), def)
+func pageTableRows(c *fiber.Ctx, rows []web.TableRow) (out []web.TableRow, page, per int) {
+	per = web.ParsePerPage(c.Query("per"), 25)
 	page, _ = strconv.Atoi(c.Query("page", "1"))
 	if page < 1 {
 		page = 1

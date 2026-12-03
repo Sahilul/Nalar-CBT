@@ -87,7 +87,7 @@ func (a *App) handleEventList(c *fiber.Ctx) error {
 		})
 	}
 	total := len(rows)
-	rows, page, per := pageTableRows(c, rows, 25)
+	rows, page, per := pageTableRows(c, rows)
 	cfg := web.TableConfig{
 		Title:             "Event",
 		BasePath:          paths.Admin + "/event",
@@ -593,7 +593,7 @@ func (a *App) handleScheduleList(c *fiber.Ctx) error {
 		})
 	}
 	total := len(rows)
-	rows, page, per := pageTableRows(c, rows, 25)
+	rows, page, per := pageTableRows(c, rows)
 	cfg := web.TableConfig{
 		Title:             "Jadwal ujian",
 		BasePath:          paths.Admin + "/jadwal",

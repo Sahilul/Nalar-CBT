@@ -151,7 +151,7 @@ func Default() Config {
 }
 
 // Load membaca konfigurasi dari environment, memakai Default() sebagai dasar.
-// Setiap variabel juga bisa diisi lewat berkas dengan akhiran _FILE (lihat
+// Setiap pengaturan juga bisa diisi lewat berkas dengan akhiran _FILE (lihat
 // withFiles).
 func Load() (Config, error) {
 	return LoadFrom(withFiles(os.LookupEnv, os.ReadFile))

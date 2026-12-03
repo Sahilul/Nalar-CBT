@@ -62,7 +62,7 @@ func (a *App) handleReligionList(c *fiber.Ctx) error {
 			Cells: map[string]string{"code": r.Code, "name": r.Name},
 		})
 	}
-	paged, page, per := pageTableRows(c, out, 25)
+	paged, page, per := pageTableRows(c, out)
 	cfg := web.TableConfig{
 		Title:       "Agama",
 		BasePath:    paths.Admin + "/agama",

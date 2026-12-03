@@ -70,7 +70,7 @@ func (p *docxPackage) read(name string, limit int64) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s tidak ada", name)
 	}
-	if f.UncompressedSize64 > uint64(limit) {
+	if limit < 0 || f.UncompressedSize64 > uint64(limit) { //nolint:gosec // limit sudah dipastikan tidak negatif
 		return nil, fmt.Errorf("%s terlalu besar", name)
 	}
 	rc, err := f.Open()

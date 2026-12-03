@@ -12,7 +12,7 @@ func invalid(format string, args ...any) error {
 func (p Payload) validate(t Type) error {
 	switch t {
 	case TypeSingleChoice, TypeListening:
-		return p.validateChoice(t)
+		return p.validateChoice()
 	case TypeEssay, TypeAgreeDisagree:
 		if strings.TrimSpace(p.Text) == "" {
 			return invalid("teks soal wajib diisi")
@@ -22,7 +22,7 @@ func (p Payload) validate(t Type) error {
 		}
 		return nil
 	case TypeMultipleChoice:
-		if err := p.validateChoice(t); err != nil {
+		if err := p.validateChoice(); err != nil {
 			return err
 		}
 		if len(p.Options) < 2 {
@@ -110,7 +110,7 @@ func (p Payload) validate(t Type) error {
 	return invalid("tipe soal %d tidak dikenal", t)
 }
 
-func (p Payload) validateChoice(t Type) error {
+func (p Payload) validateChoice() error {
 	if strings.TrimSpace(p.Text) == "" {
 		return invalid("teks soal wajib diisi")
 	}

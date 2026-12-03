@@ -557,10 +557,10 @@ func (b *tableBuilder) agree() {
 }
 
 // headerList membaca baris Kolom/Kelompok: nama dipisah titik koma.
-func (b *tableBuilder) headerList(name string) ([]string, string) {
+func (b *tableBuilder) headerList(name string) []string {
 	r := b.header[name]
 	if r == nil {
-		return nil, ""
+		return nil
 	}
 	var out []string
 	for _, s := range strings.Split(r.cell.Text, ";") {
@@ -568,7 +568,7 @@ func (b *tableBuilder) headerList(name string) ([]string, string) {
 			out = append(out, s)
 		}
 	}
-	return out, b.rowWhere(*r)
+	return out
 }
 
 // letterIndexes mengubah "a,c" menjadi indeks 0 dan 2.
@@ -585,12 +585,11 @@ func letterIndexes(s string, n int) ([]int, error) {
 
 func (b *tableBuilder) matrixCheck() {
 	q := &b.sq.Question
-	cols, where := b.headerList("kolom")
+	cols := b.headerList("kolom")
 	if len(cols) == 0 {
 		b.fail("tabel", "baris Kolom belum ada. Tambahkan baris Kolom | Setuju; Ragu; Tidak (nama kolom dipisah titik koma) di bawah baris soal")
 		return
 	}
-	_ = where
 	q.Payload.Columns = cols
 	for _, r := range b.filled() {
 		idx, err := letterIndexes(r.label, len(cols))
@@ -609,7 +608,7 @@ func (b *tableBuilder) matrixCheck() {
 
 func (b *tableBuilder) matrixText() {
 	q := &b.sq.Question
-	cols, _ := b.headerList("kolom")
+	cols := b.headerList("kolom")
 	if len(cols) == 0 {
 		b.fail("tabel", "baris Kolom belum ada. Tambahkan baris Kolom | Nama; Ibu kota (nama kolom dipisah titik koma) di bawah baris soal")
 		return
@@ -636,7 +635,7 @@ func (b *tableBuilder) matrixText() {
 
 func (b *tableBuilder) categorize() {
 	q := &b.sq.Question
-	names, _ := b.headerList("kelompok")
+	names := b.headerList("kelompok")
 	if len(names) < 2 {
 		b.fail("tabel", "baris Kelompok belum ada atau kurang dari dua. Tambahkan baris Kelompok | Mamalia; Reptil di bawah baris soal")
 		return

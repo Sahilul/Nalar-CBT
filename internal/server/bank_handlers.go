@@ -68,7 +68,7 @@ func (a *App) handleBankList(c *fiber.Ctx) error {
 		})
 	}
 	total := len(rows)
-	rows, page, per := pageTableRows(c, rows, 25)
+	rows, page, per := pageTableRows(c, rows)
 	cfg := web.TableConfig{
 		Title:             "Bank soal",
 		BasePath:          paths.Admin + "/banksoal",
@@ -347,17 +347,6 @@ func currentUserID(c *fiber.Ctx) string {
 		return sess.UserID
 	}
 	return ""
-}
-
-// parseUUIDList mengumpulkan seluruh nilai field "ids" dari form.
-func parseUUIDList(raw string) []uuid.UUID {
-	ids := make([]uuid.UUID, 0, 8)
-	for _, part := range strings.Split(raw, ",") {
-		if id, err := uuid.Parse(strings.TrimSpace(part)); err == nil {
-			ids = append(ids, id)
-		}
-	}
-	return ids
 }
 
 func (a *App) bankNotFound(err error) error {

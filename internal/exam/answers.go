@@ -23,7 +23,7 @@ var ErrStaleAnswer = errors.New("exam: jawaban lebih lama dari yang tersimpan")
 // worker autosave.
 const AnswerTTL = 24 * time.Hour
 
-func answersKey(attemptID string) string { return "exam:ans:" + attemptID }
+func answersKey(attemptID string) string  { return "exam:ans:" + attemptID }
 func versionsKey(attemptID string) string { return "exam:ansver:" + attemptID }
 func lockKey(attemptID string) string     { return "exam:anslock:" + attemptID }
 

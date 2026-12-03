@@ -975,20 +975,6 @@ func optionalDate(s string) (pgtype.Date, error) {
 	return pgtype.Date{Time: t, Valid: true}, nil
 }
 
-// parseTime mengubah string waktu menjadi time.Time.
-func parseTime(s string) (time.Time, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return time.Time{}, errors.New("waktu kosong")
-	}
-	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04", "2006-01-02 15:04"} {
-		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
-			return t, nil
-		}
-	}
-	return time.Time{}, errors.New("format waktu tidak dikenal")
-}
-
 // numericFloat mengubah pgtype.Numeric menjadi float64.
 func numericFloat(n pgtype.Numeric) float64 {
 	f, err := n.Float64Value()

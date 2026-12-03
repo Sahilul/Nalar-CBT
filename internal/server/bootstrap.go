@@ -20,8 +20,9 @@ const adminUsername = "admin"
 
 // ensureAdmin dijalankan setelah migrasi saat server mulai. Bila
 // ADMIN_RESET_PASSWORD diisi, password akun "admin" diganti (akun dibuat bila
-// belum ada) dan diaktifkan. Dipakai saat admin lupa password: isi variabel
-// di tab Environment Dokploy, deploy, login, lalu kosongkan lagi.
+// belum ada) dan diaktifkan. Dipakai saat admin lupa password: isi
+// ADMIN_RESET_PASSWORD di tab Environment Dokploy, deploy, login, lalu
+// kosongkan lagi.
 func ensureAdmin(ctx context.Context, pool *pgxpool.Pool, cfg config.Admin, log *slog.Logger) error {
 	pw := cfg.ResetPassword
 	if pw == "" {
