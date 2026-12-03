@@ -94,9 +94,17 @@ func (a *App) handleMonitorPause(pause bool) fiber.Handler {
 		if err != nil {
 			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat peserta")
 		}
-		from, ev, action := string(attempt.StatusInProgress), attempt.EventPause, "pause"
+		// Jeda juga berlaku untuk peserta di layar transisi dan yang diblokir,
+		// supaya waktunya ikut berhenti.
+		from := map[string]bool{
+			string(attempt.StatusInProgress): true,
+			string(attempt.StatusTransition): true,
+			string(attempt.StatusBlocked):    true,
+		}
+		ev, action := attempt.EventPause, "pause"
 		if !pause {
-			from, ev, action = string(attempt.StatusPaused), attempt.EventResume, "resume"
+			from = map[string]bool{string(attempt.StatusPaused): true}
+			ev, action = attempt.EventResume, "resume"
 		}
 		if pause {
 			_ = a.rdb.Set(ctx, pausedKey(sid.String()), time.Now().Format(time.RFC3339), 12*time.Hour).Err()
@@ -105,7 +113,7 @@ func (a *App) handleMonitorPause(pause bool) fiber.Handler {
 		}
 		n := 0
 		for _, r := range snap.Rows {
-			if r.Status != from || r.AttemptID == nil {
+			if !from[r.Status] || r.AttemptID == nil {
 				continue
 			}
 			if _, err := a.exams.ApplyEvent(ctx, *r.AttemptID, ev, 0); err != nil {
@@ -187,6 +195,8 @@ func (a *App) handleMonitorWS(c *websocket.Conn) {
 	for {
 		select {
 		case <-done:
+			return
+		case <-client.Done():
 			return
 		case msg, ok := <-client.Messages():
 			if !ok {

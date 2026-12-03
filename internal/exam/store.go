@@ -299,6 +299,59 @@ func (s *Store) ReadAutosave(ctx context.Context, consumer string, count int64, 
 	return res[0].Messages, nil
 }
 
+// ClaimStaleAutosave mengambil alih entri yang sudah terbaca tapi belum di-ack
+// selama minIdle (consumer lama mati atau simpan ke Postgres gagal). next
+// adalah posisi lanjutan; "0-0" berarti seluruh antrean tertunda sudah dilalui.
+func (s *Store) ClaimStaleAutosave(ctx context.Context, consumer string, minIdle time.Duration, start string, count int64) ([]redis.XMessage, string, error) {
+	msgs, next, err := s.rdb.XAutoClaim(ctx, &redis.XAutoClaimArgs{
+		Stream:   StreamKey,
+		Group:    StreamGroup,
+		Consumer: consumer,
+		MinIdle:  minIdle,
+		Start:    start,
+		Count:    count,
+	}).Result()
+	if errors.Is(err, redis.Nil) {
+		return nil, "0-0", nil
+	}
+	return msgs, next, err
+}
+
+// DeadStreamKey menampung entri autosave yang terus gagal disimpan, supaya
+// tidak diulang selamanya tapi datanya tetap ada untuk diperiksa.
+const DeadStreamKey = "exam:autosave:dead"
+
+// DeadLetterAutosave memindahkan entri yang sudah dikirim ulang paling
+// sedikit maxDeliveries kali ke DeadStreamKey lalu meng-ack-nya. Mengembalikan
+// jumlah entri yang dipindahkan.
+func (s *Store) DeadLetterAutosave(ctx context.Context, msgs []redis.XMessage, maxDeliveries int64) (int, error) {
+	moved := 0
+	for _, m := range msgs {
+		pend, err := s.rdb.XPendingExt(ctx, &redis.XPendingExtArgs{
+			Stream: StreamKey, Group: StreamGroup, Start: m.ID, End: m.ID, Count: 1,
+		}).Result()
+		if err != nil {
+			return moved, err
+		}
+		if len(pend) == 0 || pend[0].RetryCount < maxDeliveries {
+			continue
+		}
+		values := make(map[string]any, len(m.Values)+1)
+		for k, v := range m.Values {
+			values[k] = v
+		}
+		values["src"] = m.ID
+		pipe := s.rdb.TxPipeline()
+		pipe.XAdd(ctx, &redis.XAddArgs{Stream: DeadStreamKey, MaxLen: 100000, Approx: true, Values: values})
+		pipe.XAck(ctx, StreamKey, StreamGroup, m.ID)
+		if _, err := pipe.Exec(ctx); err != nil {
+			return moved, err
+		}
+		moved++
+	}
+	return moved, nil
+}
+
 // AckAutosave mengakui entri sudah diproses.
 func (s *Store) AckAutosave(ctx context.Context, ids ...string) error {
 	if len(ids) == 0 {

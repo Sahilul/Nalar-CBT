@@ -97,12 +97,10 @@ func studentFilterFromQuery(c *fiber.Ctx) service.StudentFilter {
 }
 
 // studentSetFromQuery mengembalikan himpunan peserta sesuai filter query, atau nil bila tanpa filter.
-// ignoreEvent dipakai saat event_id adalah parameter utama halaman (ledger), bukan filter.
-func (a *App) studentSetFromQuery(c *fiber.Ctx, ignoreEvent bool) (map[uuid.UUID]bool, error) {
+// event_id diabaikan karena di halaman pemakainya event_id adalah parameter utama, bukan filter.
+func (a *App) studentSetFromQuery(c *fiber.Ctx) (map[uuid.UUID]bool, error) {
 	f := studentFilterFromQuery(c)
-	if ignoreEvent {
-		f.EventID = ""
-	}
+	f.EventID = ""
 	if f.IsEmpty() {
 		return nil, nil
 	}

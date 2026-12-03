@@ -71,7 +71,7 @@ func ParseWord(data []byte) Staged {
 	if len(out.Questions) == 0 {
 		text, err := docxText(data)
 		if err == nil && strings.Contains(strings.ToUpper(text), "S:") {
-			return FromResult(Parse(text))
+			return stagedFromText(text)
 		}
 		out.Errors = append(out.Errors, QIssue{Where: "Berkas", Message: "tidak ada tabel soal. Gunakan templat Word dari tombol Templat Word di modal Import: setiap soal adalah satu tabel dengan baris Tipe di paling atas"})
 	}
@@ -89,6 +89,51 @@ func FromResult(res Result) Staged {
 	for _, e := range res.Errors {
 		out.Errors = append(out.Errors, QIssue{Where: fmt.Sprintf("Baris %d", e.Line), Message: e.Message})
 	}
+	return out
+}
+
+// stagedFromText membaca format penanda teks (S:, A:), JAWAB:) menjadi soal
+// bernomor. Nomor diambil dari "S: <nomor>"; blok tanpa nomor memakai
+// urutannya. Blok yang bermasalah tetap ikut sebagai soal ber-galat supaya
+// nomor soal sesudahnya tidak bergeser dan soal lama di nomor itu tidak
+// tertimpa.
+func stagedFromText(text string) Staged {
+	var out Staged
+	for i, b := range splitBlocks(text) {
+		n := i + 1
+		var numErr string
+		if b.number != "" {
+			v, err := strconv.Atoi(strings.TrimRight(b.number, ".)"))
+			switch {
+			case err == nil && v > 0:
+				n = v
+			case err != nil && b.typeCode == "":
+				// "S: JD" tanpa nomor: kata pertama adalah kode tipe.
+				if _, ok := TypeFromCode(b.number); ok {
+					b.typeCode = b.number
+					break
+				}
+				numErr = fmt.Sprintf("nomor soal %q bukan angka. Tulis S: <nomor> <tipe>, mis. S: 3 PG", b.number)
+			default:
+				numErr = fmt.Sprintf("nomor soal %q bukan angka. Tulis S: <nomor> <tipe>, mis. S: 3 PG", b.number)
+			}
+		}
+		sq := StagedQuestion{Number: n, Where: fmt.Sprintf("Soal ke-%d (baris %d)", i+1, b.startLine), Code: strings.ToUpper(b.typeCode)}
+		if numErr != "" {
+			sq.Number = 0
+			sq.Errors = append(sq.Errors, QIssue{Where: fmt.Sprintf("baris %d", b.startLine), Message: numErr})
+		}
+		q, errs := parseBlock(b)
+		for _, e := range errs {
+			sq.Errors = append(sq.Errors, QIssue{Where: fmt.Sprintf("baris %d", e.Line), Message: e.Message})
+		}
+		if len(errs) == 0 {
+			sq.Question = q
+			sq.Code = typeCode(q.Type)
+		}
+		out.Questions = append(out.Questions, sq)
+	}
+	markDuplicateNumbers(&out)
 	return out
 }
 

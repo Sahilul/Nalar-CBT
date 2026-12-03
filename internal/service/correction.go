@@ -49,6 +49,12 @@ func NewCorrectionService(q *gen.Queries) *CorrectionService {
 	return &CorrectionService{q: q}
 }
 
+// WithQueries mengembalikan service yang memakai q (mis. transaksi dari
+// ExamService.WithAttemptLock).
+func (s *CorrectionService) WithQueries(q *gen.Queries) *CorrectionService {
+	return &CorrectionService{q: q}
+}
+
 // essayTypes adalah tipe soal yang dikoreksi manual (lihat question.Type.IsManual).
 var essayTypes = func() []int16 {
 	var out []int16
@@ -239,6 +245,11 @@ func (s *CorrectionService) View(ctx context.Context, scheduleID uuid.UUID, f Co
 	sIdx := map[uuid.UUID]int{}
 	var picked []CorrectionItem
 	for _, r := range rows {
+		// Jawaban uraian kosong bernilai 0 tanpa koreksi (aturan manualBlank
+		// di penilaian), jadi tidak ditampilkan sebagai "Belum dikoreksi".
+		if ans, derr := question.DecodeAnswer(r.Answer); derr == nil && manualBlank(ans) {
+			continue
+		}
 		qi, ok := qIdx[r.QuestionID]
 		if !ok {
 			qi = len(v.Questions)

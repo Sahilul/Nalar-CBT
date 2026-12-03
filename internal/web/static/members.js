@@ -40,7 +40,8 @@
   });
   document.addEventListener("keydown", function (e) {
     if (!cur) return;
-    if (e.key === "Escape") { e.preventDefault(); close(); return; }
+    // Escape yang sudah dipakai dropdown atau menu di dalam modal diabaikan.
+    if (e.key === "Escape") { if (!e.defaultPrevented) { e.preventDefault(); close(); } return; }
     if (e.key !== "Tab") return;
     // Fokus tetap di dalam modal yang terbuka.
     var f = $$('a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select,textarea', cur)

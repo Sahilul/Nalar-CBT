@@ -14,7 +14,7 @@ import (
 )
 
 // setupPath adalah alamat halaman setup awal. Halaman ini hanya terbuka
-// selama database belum punya pengguna sama sekali.
+// selama database belum punya pengguna dan tanda setup.done belum ada.
 const setupPath = "/setup"
 
 func (a *App) registerSetupRoutes(f *fiber.App) {
@@ -23,22 +23,23 @@ func (a *App) registerSetupRoutes(f *fiber.App) {
 	f.Get(setupPath+"/selesai", a.handleSetupDone)
 }
 
-// needsSetup melaporkan apakah aplikasi belum punya pengguna. Setelah ada
-// pengguna hasilnya disimpan, jadi database tidak ditanya lagi. Bila database
+// needsSetup melaporkan apakah setup awal belum pernah dilakukan (belum ada
+// pengguna dan tanda setup.done di settings belum ada). Setelah selesai
+// hasilnya disimpan di memori, jadi database tidak ditanya lagi. Bila database
 // galat, setup dianggap tidak perlu supaya halaman lain tetap jalan.
 func (a *App) needsSetup(ctx context.Context) bool {
 	if a.setupDone.Load() {
 		return false
 	}
-	has, err := a.users.HasUsers(ctx)
+	needed, err := a.users.SetupNeeded(ctx)
 	if err != nil {
 		a.log.Error("cek setup awal", "err", err)
 		return false
 	}
-	if has {
+	if !needed {
 		a.setupDone.Store(true)
 	}
-	return !has
+	return needed
 }
 
 func (a *App) handleSetupForm(c *fiber.Ctx) error {

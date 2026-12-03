@@ -230,25 +230,25 @@ func (p *parser) run(lines []string) {
 		case "IMG":
 			p.handleImage(value, lineNo)
 		case "KIRI":
-			p.pairs = append(p.pairs, question.Pair{Left: value})
+			p.pairs = append(p.pairs, question.Pair{Left: textHTML(value)})
 		case "KANAN":
 			if len(p.pairs) == 0 {
 				p.fail(lineNo, "KANAN tanpa KIRI sebelumnya")
 				continue
 			}
-			p.pairs[len(p.pairs)-1].Right = value
+			p.pairs[len(p.pairs)-1].Right = textHTML(value)
 		case "PENCOH":
-			p.distract = append(p.distract, value)
+			p.distract = append(p.distract, textHTML(value))
 		case "ITEM":
-			p.handleItem(value)
+			p.handleItem(textHTML(value))
 		case "PERNYATAAN":
-			p.statements = append(p.statements, question.Statement{Text: value})
+			p.statements = append(p.statements, question.Statement{Text: textHTML(value)})
 		case "KOLOM":
-			p.columns = append(p.columns, value)
+			p.columns = append(p.columns, textHTML(value))
 		case "BARIS":
 			p.handleRow(value, lineNo)
 		case "KATEGORI":
-			p.categories = append(p.categories, question.Category{Name: value})
+			p.categories = append(p.categories, question.Category{Name: textHTML(value)})
 			p.curCat = len(p.categories) - 1
 		case "RUMPANG":
 			p.clozeText = value
@@ -265,7 +265,7 @@ func (p *parser) run(lines []string) {
 				p.handleOption(line, lineNo)
 				continue
 			}
-			p.textLines = append(p.textLines, line)
+			p.textLines = append(p.textLines, textHTML(line))
 		}
 	}
 }
@@ -304,7 +304,7 @@ func (p *parser) handleRow(value string, lineNo int) {
 		p.fail(lineNo, "baris matrix butuh label dan minimal satu sel")
 		return
 	}
-	label := strings.TrimSpace(parts[0])
+	label := textHTML(strings.TrimSpace(parts[0]))
 	cells := make([]string, 0, len(parts)-1)
 	for _, c := range parts[1:] {
 		cells = append(cells, strings.TrimSpace(c))
@@ -339,7 +339,7 @@ func (p *parser) handleOption(line string, lineNo int) {
 		p.fail(lineNo, "opsi tanpa kunci")
 		return
 	}
-	p.options = append(p.options, question.Option{Key: key, Text: text})
+	p.options = append(p.options, question.Option{Key: key, Text: textHTML(text)})
 	p.curOpt = len(p.options) - 1
 }
 
@@ -394,8 +394,8 @@ func (p *parser) buildAnswer(q *question.Question) {
 				continue
 			}
 			q.AnswerKey.Pairs = append(q.AnswerKey.Pairs, question.Pair{
-				Left:  strings.TrimSpace(left),
-				Right: strings.TrimSpace(right),
+				Left:  textHTML(strings.TrimSpace(left)),
+				Right: textHTML(strings.TrimSpace(right)),
 			})
 		}
 	case question.TypeShortAnswer:
@@ -407,7 +407,7 @@ func (p *parser) buildAnswer(q *question.Question) {
 	case question.TypeOrdering:
 		for _, line := range lines {
 			if line = strings.TrimSpace(line); line != "" {
-				q.AnswerKey.Order = append(q.AnswerKey.Order, line)
+				q.AnswerKey.Order = append(q.AnswerKey.Order, textHTML(line))
 			}
 		}
 	case question.TypeTrueFalseMulti:
@@ -435,7 +435,7 @@ func (p *parser) buildAnswer(q *question.Question) {
 	case question.TypeCategorize:
 		for _, line := range lines {
 			if line = strings.TrimSpace(line); line != "" {
-				q.AnswerKey.Groups = append(q.AnswerKey.Groups, line)
+				q.AnswerKey.Groups = append(q.AnswerKey.Groups, textHTML(line))
 			}
 		}
 	case question.TypeCloze:
@@ -454,6 +454,14 @@ func (p *parser) buildAnswer(q *question.Question) {
 		// Tipe manual: kunci berupa rujukan, tidak ada kunci otomatis.
 	}
 }
+
+// htmlText meng-escape karakter markup. Isian format teks adalah teks
+// polos, sedangkan soal disimpan sebagai HTML yang dirender peserta dengan
+// innerHTML. Kunci yang dicocokkan lewat teks (pasangan, urutan, kelompok)
+// di-escape dengan fungsi yang sama.
+var htmlText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+func textHTML(s string) string { return htmlText.Replace(s) }
 
 // splitMarker memisahkan penanda dan nilainya.
 func splitMarker(line string) (string, string) {

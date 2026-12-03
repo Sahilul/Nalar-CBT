@@ -20,18 +20,20 @@ type RoleOption struct {
 	Name string
 }
 
-// UserListPage menampilkan daftar pengguna.
-templ UserListPage(sess SessionView, groups []NavGroup, can CanFunc, rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string) {
-	@AdminLayout("Pengguna", sess, groups, can, userListBody(rows, roles, q, roleFilter, page, total, perPage, flash, csrf, can))
+// UserListPage menampilkan daftar pengguna. roles dipakai filter daftar;
+// formRoles adalah role yang boleh dipilih di form tambah (tanpa admin bila
+// yang membuka bukan admin).
+templ UserListPage(sess SessionView, groups []NavGroup, can CanFunc, rows []UserRow, roles, formRoles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, errMsg, csrf string) {
+	@AdminLayout("Pengguna", sess, groups, can, userListBody(rows, roles, formRoles, q, roleFilter, page, total, perPage, flash, errMsg, csrf, can))
 }
 
-templ userListBody(rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string, can CanFunc) {
-	@DataTable(userTableConfig(rows, roles, q, roleFilter, page, total, perPage, flash, csrf), can)
+templ userListBody(rows []UserRow, roles, formRoles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, errMsg, csrf string, can CanFunc) {
+	@DataTable(userTableConfig(rows, roles, formRoles, q, roleFilter, page, total, perPage, flash, errMsg, csrf), can)
 }
 
 // userTableConfig memetakan daftar pengguna ke DataTable supaya toolbar,
 // aksi baris, aksi massal, dan paginasi sama dengan halaman daftar lain.
-func userTableConfig(rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string) TableConfig {
+func userTableConfig(rows []UserRow, roles, formRoles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, errMsg, csrf string) TableConfig {
 	out := make([]TableRow, 0, len(rows))
 	for _, r := range rows {
 		status := "Nonaktif"
@@ -76,12 +78,13 @@ func userTableConfig(rows []UserRow, roles []RoleOption, q, roleFilter string, p
 		PerPageChoice:     true,
 		Total:             total,
 		Flash:             flash,
+		Error:             errMsg,
 		CSRF:              csrf,
 		EmptyText:         "Belum ada pengguna yang cocok. Ubah pencarian atau tambah pengguna baru.",
 		SearchPlaceholder: "Cari username / nama",
 		CreateURL:         paths.Admin + "/pengguna/baru",
 		CreatePerm:        "user.create",
-		CreateForm:        UserFields("new", nil, roles),
+		CreateForm:        UserFields("new", nil, formRoles),
 		CreateTitle:       "Tambah pengguna",
 		Uploads: []TableUpload{{
 			Label:    "Import Excel",

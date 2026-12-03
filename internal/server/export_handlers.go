@@ -17,38 +17,36 @@ func (a *App) registerExportRoutes(admin fiber.Router) {
 	admin.Get("/summary/export", a.requirePerm("summary.view"), a.handleSummaryExport)
 }
 
-// handleResultExport mengunduh hasil ujian satu jadwal sebagai Excel.
+// handleResultExport mengunduh hasil ujian satu jadwal sebagai Excel. Isinya
+// sama dengan tabel di layar: semua peserta terdaftar (termasuk yang belum
+// ikut) dengan saringan yang sama (resultRoster).
 func (a *App) handleResultExport(c *fiber.Ctx) error {
 	sid, err := uuid.Parse(c.Query("schedule_id"))
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Jadwal tidak valid")
 	}
-	rows, _, err := a.results.ListBySchedule(c.UserContext(), sid, 10000, 0)
+	if !a.canCorrect(c, sid) {
+		return apiErr(c, fiber.StatusForbidden, "FORBIDDEN", "Jadwal ini bukan mapel yang Anda koreksi")
+	}
+	v, err := a.resultRoster(c, sid)
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat hasil")
 	}
-	headers := []string{"No Ujian", "Nama", "Jurusan", "Status", "Nilai", "Mulai", "Selesai", "Keluar Layar"}
-	data := make([][]any, 0, len(rows))
-	set, err := a.studentSetFromQuery(c, false)
-	if err != nil {
-		return err
-	}
-	for _, r := range rows {
-		if set != nil && !set[r.StudentID] {
-			continue
-		}
+	headers := []string{"No Ujian", "Nama", "Jurusan", "Ruang", "Status", "Nilai", "Mulai", "Selesai", "Keluar Layar"}
+	data := make([][]any, 0, len(v.kept))
+	for _, r := range v.kept {
 		var score any
 		if r.Score != nil {
 			score = *r.Score
 		}
 		var started, submitted any
 		if r.StartedAt != nil {
-			started = r.StartedAt.Format("2006-01-02 15:04")
+			started = r.StartedAt.Local().Format("2006-01-02 15:04")
 		}
 		if r.SubmittedAt != nil {
-			submitted = r.SubmittedAt.Format("2006-01-02 15:04")
+			submitted = r.SubmittedAt.Local().Format("2006-01-02 15:04")
 		}
-		data = append(data, []any{r.ExamNo, r.StudentName, r.MajorName, r.Status, score, started, submitted, r.BlurCount})
+		data = append(data, []any{r.ExamNo, r.StudentName, r.MajorName, r.RoomName, rosterStateLabel(r), score, started, submitted, r.BlurCount})
 	}
 	buf, err := excel.ExportTable("Hasil", headers, data)
 	if err != nil {
@@ -57,6 +55,17 @@ func (a *App) handleResultExport(c *fiber.Ctx) error {
 	c.Set(fiber.HeaderContentType, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	c.Set(fiber.HeaderContentDisposition, fmt.Sprintf(`attachment; filename="hasil-%s.xlsx"`, sid))
 	return c.Send(buf)
+}
+
+// rosterStateLabel: label status seperti lencana di tabel Hasil ujian.
+func rosterStateLabel(r service.RosterRow) string {
+	switch r.State {
+	case "pending":
+		return "Menunggu koreksi"
+	case "absent":
+		return "Belum ikut"
+	}
+	return attemptStatusLabel(r.Status)
 }
 
 // handleLedgerExport mengunduh ledger peserta per event sebagai Excel.
@@ -69,7 +78,7 @@ func (a *App) handleLedgerExport(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat ledger")
 	}
-	set, err := a.studentSetFromQuery(c, true)
+	set, err := a.studentSetFromQuery(c)
 	if err != nil {
 		return err
 	}
@@ -108,6 +117,10 @@ func (a *App) handleSummaryExport(c *fiber.Ctx) error {
 	bid, err := uuid.Parse(c.Query("bank_id"))
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Bank soal tidak valid")
+	}
+	// Guru hanya untuk bank yang boleh ia baca (sama dengan halaman Analisis soal).
+	if _, err := a.bankByID(c, bid, service.BankRead); err != nil {
+		return bankPageErr(err)
 	}
 	items, err := a.statistics.Items(c.UserContext(), bid)
 	if err != nil {

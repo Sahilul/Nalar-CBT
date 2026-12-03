@@ -83,9 +83,12 @@ func docxText(data []byte) (string, error) {
 		return "", fmt.Errorf("gagal membuka document.xml: %w", err)
 	}
 	defer func() { _ = rc.Close() }()
-	raw, err := io.ReadAll(rc)
+	raw, err := io.ReadAll(io.LimitReader(rc, maxDocxPart+1))
 	if err != nil {
 		return "", fmt.Errorf("gagal membaca document.xml: %w", err)
+	}
+	if len(raw) > maxDocxPart {
+		return "", fmt.Errorf("document.xml terlalu besar")
 	}
 	var doc docxDocument
 	if err := xml.Unmarshal(raw, &doc); err != nil {

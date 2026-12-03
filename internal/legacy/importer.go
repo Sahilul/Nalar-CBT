@@ -8,10 +8,14 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"nalar/internal/domain/question"
+	"nalar/internal/richtext"
 )
 
 // Stats adalah ringkasan hasil impor.
@@ -114,6 +118,10 @@ func (im *Importer) RunReader(ctx context.Context, r io.Reader) (Stats, error) {
 		st.Majors++
 	}
 
+	// ID lama (bukan uuid) dipetakan ke ID baru; baris lain merujuk ID lama.
+	subjectIDs := map[string]uuid.UUID{}
+	bankIDs := map[string]uuid.UUID{}
+
 	// Matpel.
 	for _, v := range rows["matpels"] {
 		// id, kode_mapel, jurusan_id, agama_id, correctors, nama, created_at, updated_at
@@ -130,6 +138,7 @@ func (im *Importer) RunReader(ctx context.Context, r io.Reader) (Stats, error) {
 		if err != nil {
 			return st, fmt.Errorf("matpel %s: %w", code, err)
 		}
+		subjectIDs[v[0]] = subjectID
 		st.Subjects++
 	}
 
@@ -162,28 +171,25 @@ func (im *Importer) RunReader(ctx context.Context, r io.Reader) (Stats, error) {
 			continue
 		}
 		code := v[1]
-		matpelID := v[5]
-		var subjectCode string
-		_ = tx.QueryRow(ctx, `SELECT code FROM subjects WHERE id = $1`, matpelID).Scan(&subjectCode)
-		if subjectCode == "" {
+		subjectUUID, ok := subjectIDs[v[5]]
+		if !ok {
 			st.Skipped++
 			continue
 		}
-		var subjectUUID, authorUUID uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT id FROM subjects WHERE code = $1`, subjectCode).Scan(&subjectUUID); err != nil {
-			st.Skipped++
-			continue
-		}
+		var authorUUID, bankUUID uuid.UUID
 		if err := tx.QueryRow(ctx, `SELECT id FROM users ORDER BY created_at LIMIT 1`).Scan(&authorUUID); err != nil {
 			return st, errors.New("tidak ada user untuk author bank soal")
 		}
-		if _, err := tx.Exec(ctx, `
+		// Bank dengan kode sama yang sudah ada dipakai ulang.
+		if err := tx.QueryRow(ctx, `
 			INSERT INTO question_banks (code, name, subject_id, author_id)
 			VALUES ($1, $2, $3, $4)
-			ON CONFLICT (code) DO NOTHING`,
-			code, "Bank "+code, subjectUUID, authorUUID); err != nil {
+			ON CONFLICT (code) DO UPDATE SET code = EXCLUDED.code
+			RETURNING id`,
+			code, "Bank "+code, subjectUUID, authorUUID).Scan(&bankUUID); err != nil {
 			return st, fmt.Errorf("bank %s: %w", code, err)
 		}
+		bankIDs[v[0]] = bankUUID
 		st.Banks++
 	}
 
@@ -195,23 +201,21 @@ func (im *Importer) RunReader(ctx context.Context, r io.Reader) (Stats, error) {
 			st.Skipped++
 			continue
 		}
-		bankID, qtype, payload := v[1], v[2], v[3]
-		var bankCode string
-		_ = tx.QueryRow(ctx, `SELECT code FROM question_banks WHERE id = $1`, bankID).Scan(&bankCode)
-		if bankCode == "" {
+		bankUUID, ok := bankIDs[v[1]]
+		if !ok {
 			st.Skipped++
 			continue
 		}
-		var bankUUID uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT id FROM question_banks WHERE code = $1`, bankCode).Scan(&bankUUID); err != nil {
+		qtype, err := strconv.Atoi(v[2])
+		if err != nil || !question.LegacyType(question.Type(qtype)).Valid() { //nolint:gosec // dicek Valid
 			st.Skipped++
 			continue
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO questions (bank_id, question_type, payload)
 			VALUES ($1, $2, jsonb_build_object('text', $3::text))`,
-			bankUUID, qtype, payload); err != nil {
-			return st, fmt.Errorf("soal bank %s: %w", bankCode, err)
+			bankUUID, int16(question.LegacyType(question.Type(qtype))), richtext.Normalize(v[3])); err != nil { //nolint:gosec // tipe 1..16
+			return st, fmt.Errorf("soal bank %s: %w", v[1], err)
 		}
 		st.Questions++
 	}

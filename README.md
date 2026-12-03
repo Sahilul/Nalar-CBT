@@ -45,7 +45,11 @@ Tidak ada yang perlu diisi di tab Environment.
 3. Klik **Deploy**. Password database dibuat acak dan disimpan di volume `secrets`, migrasi database berjalan otomatis, dan file media disimpan di volume `media` (tanpa MinIO).
 4. Buka domainnya. Halaman **Setup awal** meminta data sekolah dan akun admin. Setelah disimpan, halaman berikutnya menjelaskan alamat login siswa (`/`) dan admin (`/dapur`). Halaman setup tertutup setelah akun pertama dibuat.
 
-Lupa password admin: isi `ADMIN_RESET_PASSWORD` di tab Environment, deploy, login di `/dapur` dengan username `admin` dan password itu, lalu kosongkan lagi isian tersebut.
+Lupa password admin: isi `ADMIN_RESET_PASSWORD` di tab Environment, deploy, login di `/dapur` dengan username `admin` dan password itu, lalu kosongkan lagi isian tersebut. Sesi login akun admin yang lama ikut berakhir. Cara ini juga dipakai bila semua akun admin terhapus: halaman setup tidak terbuka lagi setelah setup pertama.
+
+IP siswa dan admin di log, audit, dan batas salah password diambil dari header `X-Forwarded-For` hanya bila koneksi datang dari proxy di `TRUSTED_PROXIES` (daftar IP/CIDR dipisah koma). `docker-compose.yml` mengisinya dengan jaringan privat Docker (`10.0.0.0/8,172.16.0.0/12`) karena app hanya dijangkau Traefik. Untuk server LAN tanpa proxy biarkan kosong.
+
+`/metrics` memakai token Bearer `METRICS_TOKEN`. Bila tidak diisi, `docker-compose.yml` membuat token acak di volume `secrets` (`/run/nalar/metrics_token` di dalam container app).
 
 Untuk banyak replika, MinIO, PgBouncer, dan observability pakai `deploy/compose.prod.yml`. Penyimpanan dipilih lewat `STORAGE_DRIVER` (`s3` bawaan, atau `local` dengan `STORAGE_DIR`).
 

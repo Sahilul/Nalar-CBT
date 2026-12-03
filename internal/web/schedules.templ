@@ -1,6 +1,10 @@
 package web
 
-import "nalar/internal/paths"
+import (
+	"strings"
+
+	"nalar/internal/paths"
+)
 
 // ScheduleFormView adalah data form jadwal.
 type ScheduleFormView struct {
@@ -20,6 +24,11 @@ type ScheduleFormView struct {
 	AllowVoid        bool
 	UseToken         bool
 	BankID           string   // satu jadwal memakai satu bank soal
+	// PartBanks adalah kode bank jadwal lama yang memakai lebih dari satu
+	// bank (kosong bila satu bank). Selama BankID tidak diganti, semua bank
+	// dipertahankan saat disimpan.
+	PartBanks     []string
+	TransitionSec int32
 	GroupIDs         []string // group target
 	// Rentang tanggal event terpilih, untuk min/max input tanggal ujian.
 	EventStartsOn, EventEndsOn string
@@ -115,7 +124,7 @@ templ scheduleListBody(cfg TableConfig, can CanFunc, bulk ScheduleBulkView) {
 								<option value={ o.Value }>{ o.Label }</option>
 							}
 						</select>
-						<button type="submit" form="dt-bulk" formaction={ templ.SafeURL(paths.Admin + "/jadwal/transfer") } class="btn btn-secondary btn-sm">Pindahkan</button>
+						<button type="submit" form="dt-bulk" formaction={ templ.SafeURL(paths.Admin + "/jadwal/transfer") } class="btn btn-secondary btn-sm" data-confirm="Pindahkan jadwal terpilih ke event tujuan? Ruang jadwal dikosongkan." data-confirm-ok="Ya, pindahkan">Pindahkan</button>
 					</div>
 				</section>
 			}
@@ -173,11 +182,12 @@ templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, rooms []Selec
 		}
 		<form method="post" action={ templ.SafeURL(scheduleFormAction(s)) } class="card p-6 space-y-4">
 			@csrfField(csrf)
+			<input type="hidden" name="transition_sec" value={ fmtInt(int(s.TransitionSec)) }/>
 			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				if s.ID == "" {
 					<label class="block">
 						<span class="label">Event</span>
-						<select name="event_id" required class="field w-full" data-nav-param="event_id">
+						<select name="event_id" required class="field w-full" data-nav-param="event_id" data-nav-keep>
 							for _, o := range events {
 								<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
 							}
@@ -194,15 +204,20 @@ templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, rooms []Selec
 					<span class="label">Nama jadwal</span>
 					<input name="name" value={ s.Name } required class="field w-full"/>
 				</label>
-				<label class="block">
-					<span class="label">Bank soal</span>
-					<select name="bank_id" class="field w-full">
+				<div>
+					<label for="sch-bank" class="label">Bank soal</label>
+					<select id="sch-bank" name="bank_id" class="field w-full">
 						<option value="">- pilih bank soal -</option>
 						for _, o := range banks {
 							<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
 						}
 					</select>
-				</label>
+					if len(s.PartBanks) > 1 {
+						<p class="alert alert-warn mt-2 text-xs">
+							Jadwal ini memakai { fmtInt(len(s.PartBanks)) } bank soal: { strings.Join(s.PartBanks, ", ") }. Biarkan bank soal ini agar semuanya tetap dipakai. Memilih bank lain mengganti semuanya dengan satu bank.
+						</p>
+					}
+				</div>
 				<label class="block">
 					<span class="label">Tanggal ujian</span>
 					<input name="exam_date" type="date" value={ s.ExamDate } min={ s.EventStartsOn } max={ s.EventEndsOn } required class="field w-full"/>

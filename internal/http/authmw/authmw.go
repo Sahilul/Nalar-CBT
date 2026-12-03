@@ -60,8 +60,14 @@ func Can(c *fiber.Ctx, perm string) bool {
 	return PermsFrom(c)[perm]
 }
 
-// RequireAuth memastikan request punya sesi valid; jika tidak, redirect ke LoginPath.
-func RequireAuth(store *auth.SessionStore) fiber.Handler {
+// SessionCheck memeriksa apakah pemilik sesi masih boleh memakai sesinya
+// (akun masih ada, aktif, dan role-nya sama). false berarti sesi dicabut.
+type SessionCheck func(ctx context.Context, sess auth.Session) (bool, error)
+
+// RequireAuth memastikan request punya sesi valid; jika tidak, redirect ke
+// LoginPath. check (boleh nil) menolak sesi milik akun yang sudah nonaktif,
+// dihapus, atau berganti role; sesi itu langsung dihapus.
+func RequireAuth(store *auth.SessionStore, check SessionCheck) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		id := c.Cookies(CookieName)
 		sess, err := store.Get(c.UserContext(), id)
@@ -71,8 +77,18 @@ func RequireAuth(store *auth.SessionStore) fiber.Handler {
 			}
 			return err
 		}
+		if check != nil {
+			ok, err := check(c.UserContext(), sess)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				_ = store.Delete(c.UserContext(), id)
+				return redirectLogin(c)
+			}
+		}
 		WithSession(c, sess)
-		_ = store.Touch(c.UserContext(), id)
+		_ = store.Touch(c.UserContext(), id, sess.UserID)
 		return c.Next()
 	}
 }

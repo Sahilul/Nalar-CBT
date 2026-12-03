@@ -198,10 +198,24 @@ func (s *SettingService) Shortcuts(ctx context.Context, roleCode string) ([]Shor
 	return out, nil
 }
 
-// AddShortcut menambah shortcut dashboard.
+// ValidShortcutHref melaporkan apakah href shortcut adalah alamat di dalam
+// aplikasi: diawali "/" tetapi bukan "//" atau "/\" (alamat situs lain).
+func ValidShortcutHref(href string) bool {
+	if !strings.HasPrefix(href, "/") || strings.HasPrefix(href, "//") || strings.HasPrefix(href, "/\\") {
+		return false
+	}
+	return !strings.ContainsAny(href, " \t\r\n")
+}
+
+// AddShortcut menambah shortcut dashboard. Hanya alamat di dalam aplikasi
+// (diawali "/") yang diterima.
 func (s *SettingService) AddShortcut(ctx context.Context, roleCode, label, href, icon string, position int32) (uuid.UUID, error) {
-	if strings.TrimSpace(label) == "" || strings.TrimSpace(href) == "" {
+	href = strings.TrimSpace(href)
+	if strings.TrimSpace(label) == "" || href == "" {
 		return uuid.Nil, ErrSettingInvalid
+	}
+	if !ValidShortcutHref(href) {
+		return uuid.Nil, fmt.Errorf("%w: alamat shortcut harus diawali / (halaman di aplikasi ini)", ErrSettingInvalid)
 	}
 	return s.q.CreateShortcut(ctx, gen.CreateShortcutParams{
 		RoleCode: roleCode,

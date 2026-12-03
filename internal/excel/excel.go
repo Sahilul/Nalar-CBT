@@ -113,8 +113,26 @@ func Template(sheet string, cols []Column) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// isExampleRow melaporkan apakah baris sama dengan baris contoh template:
+// setiap kolom yang punya Example berisi nilai contoh itu (tanpa membedakan
+// huruf besar/kecil). Kolom tanpa Example tidak ikut dibandingkan, jadi baris
+// contoh dari templat lama (yang masih memuat contoh password) tetap dikenali.
+func isExampleRow(values map[string]string, cols []Column) bool {
+	n := 0
+	for _, c := range cols {
+		if c.Example == "" {
+			continue
+		}
+		if !strings.EqualFold(values[c.Key], c.Example) {
+			return false
+		}
+		n++
+	}
+	return n > 0
+}
+
 // Parse membaca file Excel dan memetakan kolom sesuai urutan cols.
-// Baris yang seluruh sel wajibnya kosong dilewati.
+// Baris kosong dan baris contoh template (lihat isExampleRow) dilewati.
 func Parse(r io.Reader, cols []Column) (*Report, error) {
 	f, err := excelize.OpenReader(r)
 	if err != nil {
@@ -146,7 +164,7 @@ func Parse(r io.Reader, cols []Column) (*Report, error) {
 				empty = false
 			}
 		}
-		if empty {
+		if empty || isExampleRow(values, cols) {
 			continue
 		}
 		row := Row{Number: i + 1, Values: values}

@@ -17,6 +17,7 @@ import (
 	"nalar/internal/db/gen"
 	"nalar/internal/http/authmw"
 	"nalar/internal/importer"
+	"nalar/internal/paths"
 )
 
 // Import peserta tiga langkah: cek berkas (token), mulai (job di background),
@@ -35,8 +36,12 @@ type importJob struct {
 	Failed  int              `json:"failed"`
 	Errors  []importer.Issue `json:"errors"`
 	Message string           `json:"message,omitempty"`
-	Started time.Time        `json:"started"`
-	Ended   *time.Time       `json:"ended,omitempty"`
+	// Passwords adalah jumlah password yang dibuat sistem (kolom Password
+	// kosong). PasswordURL mengunduh daftarnya sekali sebagai xlsx.
+	Passwords   int        `json:"passwords,omitempty"`
+	PasswordURL string     `json:"password_url,omitempty"`
+	Started     time.Time  `json:"started"`
+	Ended       *time.Time `json:"ended,omitempty"`
 }
 
 func impKey(c *fiber.Ctx, kind, token string) string {
@@ -108,15 +113,20 @@ func (a *App) handleStudentImportStart(c *fiber.Ctx) error {
 
 	sess, _ := authmw.SessionFrom(c)
 	ip, ua := c.IP(), c.Get(fiber.HeaderUserAgent)
-	go a.runStudentImport(imp, rep, jobKey, job, sess.UserID, sess.Username, ip, ua)
+	pw := pwStash{key: impKey(c, "pw", token), url: paths.Admin + "/peserta/import/password?job=" + token}
+	go a.runStudentImport(imp, rep, jobKey, job, pw, sess.UserID, sess.Username, ip, ua)
 	return apiOK(c, fiber.Map{"job": token, "total": rep.Valid})
 }
 
-func (a *App) runStudentImport(imp *importer.StudentImporter, rep *importer.CheckReport, key string, job *importJob, uid, uname, ip, ua string) {
+// pwStash adalah tempat daftar password hasil import disimpan di Redis dan
+// alamat unduhnya.
+type pwStash struct{ key, url string }
+
+func (a *App) runStudentImport(imp *importer.StudentImporter, rep *importer.CheckReport, key string, job *importJob, pw pwStash, uid, uname, ip, ua string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	last := time.Time{}
-	_, err := imp.ImportRows(ctx, rep.Rows(), func(done, created int, fail *importer.Issue) {
+	_, creds, err := imp.ImportRows(ctx, rep.Rows(), func(done, created int, fail *importer.Issue) {
 		job.Done, job.Created = done, created
 		if fail != nil {
 			job.Failed++
@@ -129,6 +139,13 @@ func (a *App) runStudentImport(imp *importer.StudentImporter, rep *importer.Chec
 			last = time.Now()
 		}
 	})
+	if len(creds) > 0 {
+		if serr := a.stashCredentials(context.Background(), pw.key, creds); serr != nil {
+			a.log.Error("simpan daftar password import gagal", "err", serr)
+		} else {
+			job.Passwords, job.PasswordURL = len(creds), pw.url
+		}
+	}
 	now := time.Now()
 	job.Ended, job.Status = &now, "selesai"
 	if err != nil {

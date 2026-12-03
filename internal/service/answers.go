@@ -159,6 +159,12 @@ func (s *ExamService) SaveAnswerChecked(ctx context.Context, in AnswerInput) (in
 	return v, err
 }
 
+// ResetAnswerSeq menghapus nomor urut klien per soal (lihat
+// exam.Store.ResetClientSeq). Dipanggil saat peserta melanjutkan attempt.
+func (s *ExamService) ResetAnswerSeq(ctx context.Context, attemptID uuid.UUID) error {
+	return s.store.ResetClientSeq(ctx, attemptID.String())
+}
+
 // ClearAnswerCache menghapus cache dan kunci jawaban attempt (setelah reset).
 func (s *ExamService) ClearAnswerCache(ctx context.Context, attemptID uuid.UUID) error {
 	return s.store.ClearAnswers(ctx, attemptID.String())

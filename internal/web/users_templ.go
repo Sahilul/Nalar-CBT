@@ -28,8 +28,10 @@ type RoleOption struct {
 	Name string
 }
 
-// UserListPage menampilkan daftar pengguna.
-func UserListPage(sess SessionView, groups []NavGroup, can CanFunc, rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string) templ.Component {
+// UserListPage menampilkan daftar pengguna. roles dipakai filter daftar;
+// formRoles adalah role yang boleh dipilih di form tambah (tanpa admin bila
+// yang membuka bukan admin).
+func UserListPage(sess SessionView, groups []NavGroup, can CanFunc, rows []UserRow, roles, formRoles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, errMsg, csrf string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -50,7 +52,7 @@ func UserListPage(sess SessionView, groups []NavGroup, can CanFunc, rows []UserR
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = AdminLayout("Pengguna", sess, groups, can, userListBody(rows, roles, q, roleFilter, page, total, perPage, flash, csrf, can)).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = AdminLayout("Pengguna", sess, groups, can, userListBody(rows, roles, formRoles, q, roleFilter, page, total, perPage, flash, errMsg, csrf, can)).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -58,7 +60,7 @@ func UserListPage(sess SessionView, groups []NavGroup, can CanFunc, rows []UserR
 	})
 }
 
-func userListBody(rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string, can CanFunc) templ.Component {
+func userListBody(rows []UserRow, roles, formRoles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, errMsg, csrf string, can CanFunc) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -79,7 +81,7 @@ func userListBody(rows []UserRow, roles []RoleOption, q, roleFilter string, page
 			templ_7745c5c3_Var2 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = DataTable(userTableConfig(rows, roles, q, roleFilter, page, total, perPage, flash, csrf), can).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = DataTable(userTableConfig(rows, roles, formRoles, q, roleFilter, page, total, perPage, flash, errMsg, csrf), can).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -89,7 +91,7 @@ func userListBody(rows []UserRow, roles []RoleOption, q, roleFilter string, page
 
 // userTableConfig memetakan daftar pengguna ke DataTable supaya toolbar,
 // aksi baris, aksi massal, dan paginasi sama dengan halaman daftar lain.
-func userTableConfig(rows []UserRow, roles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, csrf string) TableConfig {
+func userTableConfig(rows []UserRow, roles, formRoles []RoleOption, q, roleFilter string, page int, total int64, perPage int, flash, errMsg, csrf string) TableConfig {
 	out := make([]TableRow, 0, len(rows))
 	for _, r := range rows {
 		status := "Nonaktif"
@@ -134,12 +136,13 @@ func userTableConfig(rows []UserRow, roles []RoleOption, q, roleFilter string, p
 		PerPageChoice:     true,
 		Total:             total,
 		Flash:             flash,
+		Error:             errMsg,
 		CSRF:              csrf,
 		EmptyText:         "Belum ada pengguna yang cocok. Ubah pencarian atau tambah pengguna baru.",
 		SearchPlaceholder: "Cari username / nama",
 		CreateURL:         paths.Admin + "/pengguna/baru",
 		CreatePerm:        "user.create",
-		CreateForm:        UserFields("new", nil, roles),
+		CreateForm:        UserFields("new", nil, formRoles),
 		CreateTitle:       "Tambah pengguna",
 		Uploads: []TableUpload{{
 			Label:    "Import Excel",
@@ -233,7 +236,7 @@ func userFormBody(u *UserFormView, roles []RoleOption, errMsg, csrf string) temp
 			var templ_7745c5c3_Var5 string
 			templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(errMsg)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 115, Col: 45}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 118, Col: 45}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 			if templ_7745c5c3_Err != nil {
@@ -251,7 +254,7 @@ func userFormBody(u *UserFormView, roles []RoleOption, errMsg, csrf string) temp
 		var templ_7745c5c3_Var6 templ.SafeURL
 		templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinURLErrs(templ.SafeURL(UserFormAction(u)))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 117, Col: 63}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 120, Col: 63}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 		if templ_7745c5c3_Err != nil {
@@ -276,7 +279,7 @@ func userFormBody(u *UserFormView, roles []RoleOption, errMsg, csrf string) temp
 		var templ_7745c5c3_Var7 templ.SafeURL
 		templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinURLErrs(templ.SafeURL(paths.Admin + "/pengguna"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 121, Col: 54}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 124, Col: 54}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 		if templ_7745c5c3_Err != nil {
@@ -362,7 +365,7 @@ func userImportBody(errMsg string, report []ImportError, csrf string) templ.Comp
 		var templ_7745c5c3_Var10 templ.SafeURL
 		templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinURLErrs(templ.SafeURL(paths.Admin + "/pengguna"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 151, Col: 53}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 154, Col: 53}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
 		if templ_7745c5c3_Err != nil {
@@ -388,7 +391,7 @@ func userImportBody(errMsg string, report []ImportError, csrf string) templ.Comp
 			var templ_7745c5c3_Var11 string
 			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(errMsg)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 157, Col: 45}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 160, Col: 45}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 			if templ_7745c5c3_Err != nil {
@@ -406,7 +409,7 @@ func userImportBody(errMsg string, report []ImportError, csrf string) templ.Comp
 		var templ_7745c5c3_Var12 templ.SafeURL
 		templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinURLErrs(templ.SafeURL(paths.Admin + "/pengguna/import"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 159, Col: 78}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 162, Col: 78}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 		if templ_7745c5c3_Err != nil {
@@ -445,7 +448,7 @@ func userImportBody(errMsg string, report []ImportError, csrf string) templ.Comp
 				var templ_7745c5c3_Var13 string
 				templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(fmtInt(e.Row))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 179, Col: 32}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 182, Col: 32}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 				if templ_7745c5c3_Err != nil {
@@ -458,7 +461,7 @@ func userImportBody(errMsg string, report []ImportError, csrf string) templ.Comp
 				var templ_7745c5c3_Var14 string
 				templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(e.Message)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 179, Col: 47}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/users.templ`, Line: 182, Col: 47}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 				if templ_7745c5c3_Err != nil {

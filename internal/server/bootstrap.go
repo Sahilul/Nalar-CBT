@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -22,18 +23,24 @@ const adminUsername = "admin"
 // ADMIN_RESET_PASSWORD diisi, password akun "admin" diganti (akun dibuat bila
 // belum ada) dan diaktifkan. Dipakai saat admin lupa password: isi
 // ADMIN_RESET_PASSWORD di tab Environment Dokploy, deploy, login, lalu
-// kosongkan lagi.
-func ensureAdmin(ctx context.Context, pool *pgxpool.Pool, cfg config.Admin, log *slog.Logger) error {
+// kosongkan lagi. Mengembalikan ID akun admin bila password direset (sesi
+// lamanya dicabut pemanggil), uuid.Nil bila tidak.
+func ensureAdmin(ctx context.Context, pool *pgxpool.Pool, cfg config.Admin, log *slog.Logger) (uuid.UUID, error) {
 	pw := cfg.ResetPassword
 	if pw == "" {
-		return nil
+		return uuid.Nil, nil
 	}
 	if len(pw) < 8 {
-		return errors.New("ADMIN_RESET_PASSWORD: minimal 8 karakter")
+		return uuid.Nil, errors.New("ADMIN_RESET_PASSWORD: minimal 8 karakter")
 	}
-	created, err := setAdminPassword(ctx, gen.New(pool), pw)
+	q := gen.New(pool)
+	id, created, err := setAdminPassword(ctx, q, pw)
 	if err != nil {
-		return err
+		return uuid.Nil, err
+	}
+	// Akun admin sudah ada: halaman setup awal tidak perlu dibuka lagi.
+	if err := q.MarkSetupDone(ctx); err != nil {
+		return uuid.Nil, fmt.Errorf("tandai setup selesai: %w", err)
 	}
 	what := "Password akun admin direset"
 	if created {
@@ -41,45 +48,46 @@ func ensureAdmin(ctx context.Context, pool *pgxpool.Pool, cfg config.Admin, log 
 	}
 	printAdminBanner(what, "Kosongkan lagi ADMIN_RESET_PASSWORD di tab Environment supaya password tidak direset setiap deploy.")
 	log.Warn("password admin direset lewat ADMIN_RESET_PASSWORD", "username", adminUsername)
-	return nil
+	return id, nil
 }
 
 // setAdminPassword mengganti password akun admin, atau membuatnya bila belum
 // ada. created bernilai true bila akun baru dibuat.
-func setAdminPassword(ctx context.Context, q *gen.Queries, password string) (created bool, err error) {
+func setAdminPassword(ctx context.Context, q *gen.Queries, password string) (id uuid.UUID, created bool, err error) {
 	hash, err := auth.HashPassword(password)
 	if err != nil {
-		return false, err
+		return uuid.Nil, false, err
 	}
 	u, err := q.GetUserByUsername(ctx, adminUsername)
 	switch {
 	case err == nil:
 		if err := q.UpdateUserPassword(ctx, gen.UpdateUserPasswordParams{ID: u.ID, PasswordHash: hash}); err != nil {
-			return false, fmt.Errorf("ganti password admin: %w", err)
+			return uuid.Nil, false, fmt.Errorf("ganti password admin: %w", err)
 		}
 		if !u.IsActive {
 			if err := q.SetUserActive(ctx, gen.SetUserActiveParams{ID: u.ID, IsActive: true}); err != nil {
-				return false, fmt.Errorf("aktifkan admin: %w", err)
+				return uuid.Nil, false, fmt.Errorf("aktifkan admin: %w", err)
 			}
 		}
-		return false, nil
+		return u.ID, false, nil
 	case errors.Is(err, pgx.ErrNoRows):
 		role, err := q.GetRoleByCode(ctx, "admin")
 		if err != nil {
-			return false, fmt.Errorf("cari role admin: %w", err)
+			return uuid.Nil, false, fmt.Errorf("cari role admin: %w", err)
 		}
-		if _, err := q.CreateUser(ctx, gen.CreateUserParams{
+		nu, err := q.CreateUser(ctx, gen.CreateUserParams{
 			Username:     adminUsername,
 			Name:         "Administrator",
 			PasswordHash: hash,
 			RoleID:       role.ID,
 			IsActive:     true,
-		}); err != nil {
-			return false, fmt.Errorf("buat admin: %w", err)
+		})
+		if err != nil {
+			return uuid.Nil, false, fmt.Errorf("buat admin: %w", err)
 		}
-		return true, nil
+		return nu.ID, true, nil
 	default:
-		return false, fmt.Errorf("cari akun admin: %w", err)
+		return uuid.Nil, false, fmt.Errorf("cari akun admin: %w", err)
 	}
 }
 

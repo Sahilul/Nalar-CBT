@@ -19,6 +19,11 @@ type Querier interface {
 	AddSchedulePart(ctx context.Context, arg AddSchedulePartParams) error
 	CanCorrectSchedule(ctx context.Context, arg CanCorrectScheduleParams) (bool, error)
 	ClearQuestionSupports(ctx context.Context, questionID uuid.UUID) error
+	// Jumlah admin aktif selain id yang diberikan.
+	CountActiveAdminsExcept(ctx context.Context, ids []uuid.UUID) (int64, error)
+	// Jumlah admin aktif di antara id yang diberikan.
+	CountActiveAdminsIn(ctx context.Context, ids []uuid.UUID) (int64, error)
+	CountAnsweredQuestions(ctx context.Context, dollar_1 []uuid.UUID) (int64, error)
 	CountAttemptsByStatus(ctx context.Context, scheduleID uuid.UUID) ([]CountAttemptsByStatusRow, error)
 	CountAuditLogs(ctx context.Context, q_ pgtype.Text) (int64, error)
 	// Hasil (attempt dinilai) dari jadwal yang memakai bank ini setelah waktu tertentu.
@@ -64,11 +69,15 @@ type Querier interface {
 	DeleteExamSchedules(ctx context.Context, dollar_1 []uuid.UUID) error
 	DeleteExamSessions(ctx context.Context, dollar_1 []uuid.UUID) error
 	DeleteGroups(ctx context.Context, dollar_1 []uuid.UUID) error
+	// Menghapus event hanya bila tidak ada jadwalnya yang sudah dikerjakan.
+	DeleteIdleEvents(ctx context.Context, dollar_1 []uuid.UUID) (int64, error)
+	// Menghapus jadwal hanya bila tidak satu pun sudah dikerjakan peserta.
+	DeleteIdleSchedules(ctx context.Context, dollar_1 []uuid.UUID) (int64, error)
 	DeleteMajors(ctx context.Context, dollar_1 []uuid.UUID) error
 	DeleteMediaFolders(ctx context.Context, dollar_1 []uuid.UUID) error
 	DeleteMedias(ctx context.Context, dollar_1 []uuid.UUID) ([]string, error)
 	DeleteQuestionBanks(ctx context.Context, dollar_1 []uuid.UUID) error
-	DeleteQuestions(ctx context.Context, dollar_1 []uuid.UUID) error
+	DeleteQuestions(ctx context.Context, arg DeleteQuestionsParams) error
 	DeleteRolePermissions(ctx context.Context, roleID int16) error
 	DeleteShortcut(ctx context.Context, id uuid.UUID) error
 	DeleteStudents(ctx context.Context, dollar_1 []uuid.UUID) error
@@ -76,7 +85,7 @@ type Querier interface {
 	DeleteSubjectMajors(ctx context.Context, subjectID uuid.UUID) error
 	DeleteSubjectReligions(ctx context.Context, subjectID uuid.UUID) error
 	DeleteSubjects(ctx context.Context, dollar_1 []uuid.UUID) error
-	DeleteSupports(ctx context.Context, dollar_1 []uuid.UUID) error
+	DeleteSupports(ctx context.Context, arg DeleteSupportsParams) error
 	DeleteUsers(ctx context.Context, dollar_1 []uuid.UUID) error
 	EmptyTrash(ctx context.Context) ([]string, error)
 	ExtendAttemptDeadline(ctx context.Context, arg ExtendAttemptDeadlineParams) error
@@ -130,13 +139,19 @@ type Querier interface {
 	ListAttemptsBySchedule(ctx context.Context, scheduleID uuid.UUID) ([]ListAttemptsByScheduleRow, error)
 	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]AuditLog, error)
 	ListBankAnswersForStats(ctx context.Context, bankID uuid.UUID) ([]ListBankAnswersForStatsRow, error)
+	// Populasi analisis: semua attempt yang sudah dinilai di jadwal yang memakai
+	// bank ini, termasuk yang tidak menjawab soal tertentu (dihitung salah).
+	ListBankGradedAttempts(ctx context.Context, bankID uuid.UUID) ([]ListBankGradedAttemptsRow, error)
 	ListBankLimits(ctx context.Context, bankID uuid.UUID) ([]QuestionBankBlueprintLimit, error)
 	ListBankQuestionsForStats(ctx context.Context, bankID uuid.UUID) ([]ListBankQuestionsForStatsRow, error)
+	// Nilai koreksi terbaru (0-100) tiap jawaban uraian bank ini.
+	ListBankReviewsForStats(ctx context.Context, bankID uuid.UUID) ([]ListBankReviewsForStatsRow, error)
 	// Jadwal yang memakai bank ini dan sudah punya hasil.
 	ListBankSchedules(ctx context.Context, bankID uuid.UUID) ([]ListBankSchedulesRow, error)
 	// author_id NULL = semua bank (admin); terisi = bank milik guru itu.
 	// Bank yang punya hasil ujian di atas.
 	ListBanksForSummary(ctx context.Context, authorID pgtype.UUID) ([]ListBanksForSummaryRow, error)
+	ListBanksInSchedules(ctx context.Context, dollar_1 []uuid.UUID) ([]string, error)
 	ListBlueprintItems(ctx context.Context, blueprintID uuid.UUID) ([]BlueprintItem, error)
 	ListBlueprints(ctx context.Context, dollar_1 string) ([]ListBlueprintsRow, error)
 	ListCompetenceOptionsForBank(ctx context.Context, id uuid.UUID) ([]ListCompetenceOptionsForBankRow, error)
@@ -157,6 +172,7 @@ type Querier interface {
 	// berarti semua sesi.
 	ListEventParticipants(ctx context.Context, arg ListEventParticipantsParams) ([]ListEventParticipantsRow, error)
 	ListEventRooms(ctx context.Context, eventID uuid.UUID) ([]ListEventRoomsRow, error)
+	ListEventSchedulesWithWork(ctx context.Context, dollar_1 []uuid.UUID) ([]string, error)
 	ListEvents(ctx context.Context, dollar_1 string) ([]ListEventsRow, error)
 	// is_active berarti jadwal sedang membuka satu sesi.
 	ListExamSchedules(ctx context.Context, dollar_1 uuid.UUID) ([]ListExamSchedulesRow, error)
@@ -164,6 +180,7 @@ type Querier interface {
 	// semua event.
 	ListExamSessions(ctx context.Context, arg ListExamSessionsParams) ([]ListExamSessionsRow, error)
 	ListExamTokens(ctx context.Context, arg ListExamTokensParams) ([]ListExamTokensRow, error)
+	// Attempt 'paused' sengaja tidak ikut: waktunya berhenti selama dijeda.
 	ListExpiredAttempts(ctx context.Context, limit int32) ([]ListExpiredAttemptsRow, error)
 	ListGroupMembers(ctx context.Context, groupID uuid.UUID) ([]ListGroupMembersRow, error)
 	ListGroups(ctx context.Context) ([]ListGroupsRow, error)
@@ -183,8 +200,13 @@ type Querier interface {
 	ListQuestionCompetences(ctx context.Context, dollar_1 []uuid.UUID) ([]ListQuestionCompetencesRow, error)
 	ListQuestionSupports(ctx context.Context, questionID uuid.UUID) ([]Support, error)
 	ListQuestions(ctx context.Context, arg ListQuestionsParams) ([]Question, error)
+	// Kunci jawaban untuk penilaian, plus kolom matriks (penilaian per baris)
+	// dan waktu dibuat (soal yang ditambah setelah attempt dikumpulkan diabaikan).
+	ListQuestionsForEvaluate(ctx context.Context, ids []uuid.UUID) ([]ListQuestionsForEvaluateRow, error)
 	ListQuestionsForGrading(ctx context.Context, dollar_1 []uuid.UUID) ([]ListQuestionsForGradingRow, error)
 	ListQuestionsForPaket(ctx context.Context, bankID uuid.UUID) ([]ListQuestionsForPaketRow, error)
+	// Attempt satu jadwal yang sudah dikumpulkan, untuk Nilai ulang.
+	ListRegradeAttempts(ctx context.Context, scheduleID uuid.UUID) ([]uuid.UUID, error)
 	ListReligions(ctx context.Context) ([]ListReligionsRow, error)
 	ListRoles(ctx context.Context) ([]Role, error)
 	ListRoomMembers(ctx context.Context, roomID uuid.UUID) ([]ListRoomMembersRow, error)
@@ -217,11 +239,24 @@ type Querier interface {
 	// Jadwal dengan tanggal ujian hari ini, untuk aksi "Buka sesi untuk semua
 	// jadwal hari ini" di Monitor.
 	ListTodaySchedulesForOpen(ctx context.Context, today pgtype.Date) ([]ListTodaySchedulesForOpenRow, error)
+	// Attempt yang sudah dikumpulkan tapi belum bernilai (penilaian gagal atau
+	// terputus). Yang sudah ditandai menunggu koreksi esai dilewati.
+	ListUngradedSubmitted(ctx context.Context, limit int32) ([]uuid.UUID, error)
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error)
+	// Kunci per attempt (dilepas saat transaksi selesai) agar simpan koreksi
+	// dan hitung nilai tidak saling menimpa.
+	LockAttemptGrading(ctx context.Context, attemptID uuid.UUID) error
 	// Token ujian global (docs/spec/token-global.md).
 	// Kunci transaksi supaya pergantian token tidak dibuat ganda oleh beberapa node.
 	LockExamTokens(ctx context.Context) error
+	// Pasangan LockSchedulesForChange: attempt yang sudah ada tidak bisa
+	// berganti status (mis. mulai) sampai transaksi selesai.
+	LockScheduleAttemptsForChange(ctx context.Context, arg LockScheduleAttemptsForChangeParams) error
+	// Mengunci jadwal (menurut id atau event) selama cek "sudah dikerjakan"
+	// lalu ubah/hapus: attempt baru menunggu kunci ini (foreign key).
+	LockSchedulesForChange(ctx context.Context, arg LockSchedulesForChangeParams) error
 	MarkExamTokenReplaced(ctx context.Context, arg MarkExamTokenReplacedParams) error
+	MarkSetupDone(ctx context.Context) error
 	NextQuestionSequence(ctx context.Context, bankID uuid.UUID) (int32, error)
 	NextSupportCode(ctx context.Context, bankID uuid.UUID) (interface{}, error)
 	// open_session_id NULL berarti jadwal ditutup.
@@ -237,18 +272,25 @@ type Querier interface {
 	RevokeExamTokens(ctx context.Context) (int64, error)
 	// Sesi yang masih dipakai peserta atau sedang dibuka di jadwal (tidak boleh dihapus).
 	SessionsInUse(ctx context.Context, dollar_1 []uuid.UUID) ([]SessionsInUseRow, error)
-	SetAttemptScore(ctx context.Context, arg SetAttemptScoreParams) error
+	// Hanya attempt yang sudah dikumpulkan; attempt yang baru di-reset tidak
+	// boleh menjadi 'graded'. Nilai ulang (koreksi esai) tetap boleh.
+	SetAttemptScore(ctx context.Context, arg SetAttemptScoreParams) (int64, error)
 	SetDeviceVerified(ctx context.Context, arg SetDeviceVerifiedParams) error
 	SetQuestionBankLocked(ctx context.Context, arg SetQuestionBankLockedParams) error
 	SetQuestionsBlueprintItem(ctx context.Context, arg SetQuestionsBlueprintItemParams) (int64, error)
 	SetStudentsActive(ctx context.Context, arg SetStudentsActiveParams) error
 	SetUserActive(ctx context.Context, arg SetUserActiveParams) error
+	// Setup awal hanya terbuka bila belum ada pengguna dan tanda setup.done
+	// belum pernah ditulis.
+	SetupNeeded(ctx context.Context) (bool, error)
 	TouchUserLogin(ctx context.Context, id uuid.UUID) error
 	// Ruang milik event asal, jadi dikosongkan. Sesi berlaku untuk semua event.
 	TransferExamSchedules(ctx context.Context, arg TransferExamSchedulesParams) (int64, error)
 	TrashMedias(ctx context.Context, dollar_1 []uuid.UUID) error
 	UnblockAttempt(ctx context.Context, id uuid.UUID) error
-	UpdateAttemptState(ctx context.Context, arg UpdateAttemptStateParams) error
+	// Hanya menimpa bila versi belum berubah sejak dibaca (expected_version);
+	// 0 baris berarti ada perubahan lain di antaranya dan pemanggil mengulang.
+	UpdateAttemptState(ctx context.Context, arg UpdateAttemptStateParams) (int64, error)
 	UpdateBlueprint(ctx context.Context, arg UpdateBlueprintParams) error
 	UpdateBlueprintItem(ctx context.Context, arg UpdateBlueprintItemParams) error
 	UpdateEvent(ctx context.Context, arg UpdateEventParams) error

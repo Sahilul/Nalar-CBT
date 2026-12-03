@@ -28,7 +28,7 @@ templ hakAksesBody(roles []RoleCol, rows []PermRowView, flash, csrf string) {
 	<div>
 		<div class="mb-5">
 			<h1 class="page-title">Hak akses</h1>
-			<p class="mt-1 text-sm text-slate-600">Centang izin untuk tiap role, lalu simpan. Perubahan berlaku pada request berikutnya.</p>
+			<p class="mt-1 text-sm text-slate-600">Centang izin untuk tiap role, lalu simpan. Perubahan berlaku pada request berikutnya. Role Admin selalu memegang semua izin.</p>
 		</div>
 		if flash != "" {
 			<div class="alert alert-ok mb-4">{ flash }</div>
@@ -56,7 +56,7 @@ templ hakAksesBody(roles []RoleCol, rows []PermRowView, flash, csrf string) {
 								<td class="font-mono text-xs font-bold text-slate-900">{ p.Code }</td>
 								for _, r := range roles {
 									<td class="text-center">
-										<input type="checkbox" class="chk" name={ "perm_" + fmtInt(int(r.ID)) } value={ fmtInt(int(p.ID)) } checked?={ hasRole(p.RoleIDs, r.ID) } aria-label={ r.Name + ": " + p.Code }/>
+										<input type="checkbox" class="chk" name={ "perm_" + fmtInt(int(r.ID)) } value={ fmtInt(int(p.ID)) } checked?={ r.Code == "admin" || hasRole(p.RoleIDs, r.ID) } disabled?={ r.Code == "admin" } aria-label={ r.Name + ": " + p.Code }/>
 									</td>
 								}
 							</tr>

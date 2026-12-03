@@ -208,6 +208,48 @@ func TestTokenManualToAuto(t *testing.T) {
 	}
 }
 
+// Token yang sudah habis tetapi belum diganti otomatis (tidak ada yang
+// membuka halaman) tidak boleh hidup lagi dengan masa tenggang baru saat
+// tombol "Buat token" ditekan.
+func TestTokenCreateDoesNotReviveExpired(t *testing.T) {
+	iv := 15
+	s, _, clock := newTestTokenService(&iv)
+	ctx := context.Background()
+	first, _ := s.Create(ctx, uuid.Nil)
+	clock.add(40 * time.Minute) // habis 07:15, tenggang sampai 07:30
+	second, err := s.Create(ctx, uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Accept(ctx, first.Value); !errors.Is(err, ErrTokenExpired) {
+		t.Fatalf("token lama yang sudah lewat tenggang harus kedaluwarsa, dapat %v", err)
+	}
+	st, _ := s.State(ctx)
+	if st.Active == nil || st.Active.ID != second.ID || st.Previous != nil {
+		t.Fatalf("hanya token baru yang berlaku: %+v", st)
+	}
+}
+
+// Dalam masa tenggang asli, token lama tetap diterima sampai akhir tenggang
+// aslinya, bukan dihitung ulang dari saat tombol ditekan.
+func TestTokenCreateKeepsOriginalGrace(t *testing.T) {
+	iv := 15
+	s, _, clock := newTestTokenService(&iv)
+	ctx := context.Background()
+	first, _ := s.Create(ctx, uuid.Nil)
+	clock.add(20 * time.Minute) // habis 07:15, tenggang sampai 07:30
+	if _, err := s.Create(ctx, uuid.Nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Accept(ctx, first.Value); err != nil {
+		t.Fatalf("masih dalam tenggang asli: %v", err)
+	}
+	clock.add(11 * time.Minute) // 07:31
+	if _, err := s.Accept(ctx, first.Value); !errors.Is(err, ErrTokenExpired) {
+		t.Fatalf("tenggang tidak boleh diperpanjang, dapat %v", err)
+	}
+}
+
 func TestTokenRevoke(t *testing.T) {
 	iv := 15
 	s, _, clock := newTestTokenService(&iv)

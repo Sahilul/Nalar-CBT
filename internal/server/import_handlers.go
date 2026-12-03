@@ -73,8 +73,11 @@ func (a *App) handleImportSubmit(c *fiber.Ctx) error {
 	if err != nil {
 		return modalFail(c, "ID bank soal tidak valid")
 	}
-	if _, err := a.banks.Get(c.UserContext(), bankID); err != nil {
-		return modalFail(c, "Bank soal tidak ditemukan")
+	if _, err := a.bankByID(c, bankID, service.BankWrite); err != nil {
+		if errors.Is(err, service.ErrNotFound) {
+			return modalFail(c, "Bank soal tidak ditemukan")
+		}
+		return modalFail(c, bankErrMsg(err))
 	}
 	sess := importSession{BankID: bankID.String(), UserID: currentUserID(c), CreatedAt: time.Now(), Source: "word"}
 	file, ferr := c.FormFile("file")
@@ -142,6 +145,10 @@ func (a *App) loadImportSession(c *fiber.Ctx) (*importSession, string, error) {
 	}
 	if s.BankID != c.Params("id") || s.UserID != currentUserID(c) {
 		return nil, token, fiber.NewError(fiber.StatusNotFound, "hasil impor tidak ditemukan")
+	}
+	// Akses dicek ulang: bank bisa dikunci atau dipindah pemilik setelah unggah.
+	if _, err := a.bankFor(c, service.BankWrite); err != nil {
+		return nil, token, bankPageErr(err)
 	}
 	return &s, token, nil
 }
@@ -418,10 +425,11 @@ func (a *App) importMediaFolder(ctx context.Context, bank *service.QuestionBank)
 // handleImportWordTemplate mengunduh templat Word sesuai komposisi bank,
 // berisi soal yang sudah ada.
 func (a *App) handleImportWordTemplate(c *fiber.Ctx) error {
-	bankID, err := uuid.Parse(c.Params("id"))
+	b, err := a.bankFor(c, service.BankRead)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
+		return bankPageErr(err)
 	}
+	bankID := b.ID
 	ctx := c.UserContext()
 	bank, slots, err := a.loadQuestionSlots(ctx, bankID)
 	if err != nil {

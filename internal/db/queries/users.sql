@@ -26,3 +26,17 @@ DELETE FROM users WHERE id = ANY($1::uuid[]);
 
 -- name: SetUserActive :exec
 UPDATE users SET is_active = $2, updated_at = now() WHERE id = $1;
+
+-- name: CountActiveAdminsIn :one
+-- Jumlah admin aktif di antara id yang diberikan.
+SELECT count(*)::bigint
+FROM users u
+JOIN roles r ON r.id = u.role_id
+WHERE r.code = 'admin' AND u.is_active AND u.id = ANY(sqlc.arg('ids')::uuid[]);
+
+-- name: CountActiveAdminsExcept :one
+-- Jumlah admin aktif selain id yang diberikan.
+SELECT count(*)::bigint
+FROM users u
+JOIN roles r ON r.id = u.role_id
+WHERE r.code = 'admin' AND u.is_active AND NOT (u.id = ANY(sqlc.arg('ids')::uuid[]));

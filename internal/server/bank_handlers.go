@@ -142,13 +142,9 @@ func (a *App) handleBankCreate(c *fiber.Ctx) error {
 }
 
 func (a *App) handleBankEdit(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
+	b, err := a.bankFor(c, service.BankRead)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
-	}
-	b, err := a.banks.Get(c.UserContext(), id)
-	if err != nil {
-		return a.bankNotFound(err)
+		return bankPageErr(err)
 	}
 	v := bankViewFromService(b)
 	v.Flash = c.Query("ok")
@@ -165,10 +161,14 @@ func (a *App) handleBankEdit(c *fiber.Ctx) error {
 }
 
 func (a *App) handleBankUpdate(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
+	b, err := a.bankFor(c, service.BankWrite)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
+		if b == nil {
+			return bankPageErr(err)
+		}
+		return c.Redirect(paths.Admin+"/banksoal?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
 	}
+	id := b.ID
 	in := bankInputFrom(c)
 	if err := a.banks.Update(c.UserContext(), id, in); err != nil {
 		return a.renderBankForm(c, bankViewFrom(in, id.String()), bankErrMsg(err))
@@ -182,6 +182,20 @@ func (a *App) handleBankDelete(c *fiber.Ctx) error {
 	if len(ids) == 0 {
 		return c.Redirect(paths.Admin+"/banksoal?err="+url.QueryEscape("Tidak ada bank soal dipilih"), fiber.StatusSeeOther)
 	}
+	actor := bankActor(c)
+	for _, id := range ids {
+		b, err := a.banks.Get(c.UserContext(), id)
+		if err == nil {
+			err = service.CheckAccess(b, actor, service.BankWrite)
+		}
+		if err != nil {
+			msg := bankErrMsg(err)
+			if b != nil {
+				msg = b.Code + ": " + msg
+			}
+			return c.Redirect(paths.Admin+"/banksoal?err="+url.QueryEscape(msg), fiber.StatusSeeOther)
+		}
+	}
 	if err := a.banks.Delete(c.UserContext(), ids); err != nil {
 		return c.Redirect(paths.Admin+"/banksoal?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
 	}
@@ -190,14 +204,14 @@ func (a *App) handleBankDelete(c *fiber.Ctx) error {
 }
 
 func (a *App) handleBankLock(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
+	b, err := a.bankFor(c, service.BankManage)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
+		if b == nil {
+			return bankPageErr(err)
+		}
+		return c.Redirect(paths.Admin+"/banksoal?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
 	}
-	b, err := a.banks.Get(c.UserContext(), id)
-	if err != nil {
-		return a.bankNotFound(err)
-	}
+	id := b.ID
 	if err := a.banks.SetLocked(c.UserContext(), id, !b.IsLocked); err != nil {
 		return c.Redirect(paths.Admin+"/banksoal?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
 	}
@@ -210,10 +224,14 @@ func (a *App) handleBankLock(c *fiber.Ctx) error {
 }
 
 func (a *App) handleBankDuplicate(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
+	b, err := a.bankFor(c, service.BankRead)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
+		if b == nil {
+			return bankPageErr(err)
+		}
+		return c.Redirect(paths.Admin+"/banksoal?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
 	}
+	id := b.ID
 	authorID, err := uuid.Parse(currentUserID(c))
 	if err != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "sesi tidak valid")
@@ -349,6 +367,46 @@ func currentUserID(c *fiber.Ctx) string {
 	return ""
 }
 
+// bankActor mengembalikan pengguna sesi sebagai pelaku akses bank soal.
+// Peran guru hanya boleh bank miliknya sendiri.
+func bankActor(c *fiber.Ctx) service.BankActor {
+	sess, _ := authmw.SessionFrom(c)
+	uid, _ := uuid.Parse(sess.UserID)
+	return service.BankActor{UserID: uid, OwnOnly: sess.RoleCode == "guru"}
+}
+
+// bankFor memuat bank dari parameter :id lalu memeriksa akses op. Bank
+// dikembalikan juga saat akses ditolak (nil bila tidak ditemukan).
+func (a *App) bankFor(c *fiber.Ctx, op service.BankOp) (*service.QuestionBank, error) {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return nil, service.ErrNotFound
+	}
+	return a.bankByID(c, id, op)
+}
+
+// bankByID seperti bankFor dengan ID bank dari tempat lain (query, form).
+func (a *App) bankByID(c *fiber.Ctx, id uuid.UUID, op service.BankOp) (*service.QuestionBank, error) {
+	b, err := a.banks.Get(c.UserContext(), id)
+	if err != nil {
+		return nil, err
+	}
+	return b, service.CheckAccess(b, bankActor(c), op)
+}
+
+// bankPageErr mengubah galat akses bank menjadi galat halaman.
+func bankPageErr(err error) error {
+	switch {
+	case errors.Is(err, service.ErrNotFound):
+		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
+	case errors.Is(err, service.ErrBankNotOwner):
+		return fiber.NewError(fiber.StatusForbidden, bankErrMsg(err))
+	case errors.Is(err, service.ErrBankLocked):
+		return fiber.NewError(fiber.StatusConflict, bankErrMsg(err))
+	}
+	return err
+}
+
 func (a *App) bankNotFound(err error) error {
 	if errors.Is(err, service.ErrNotFound) {
 		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
@@ -362,6 +420,15 @@ func bankErrMsg(err error) string {
 		return ""
 	case errors.Is(err, service.ErrNotFound):
 		return "Bank soal tidak ditemukan"
+	case errors.Is(err, service.ErrBankNotOwner):
+		return "Bank soal ini milik guru lain. Hanya pembuatnya atau admin yang bisa mengubahnya"
+	case errors.Is(err, service.ErrBankLocked):
+		return "Bank soal terkunci. Buka kuncinya dulu di daftar bank soal, lalu ubah isinya"
+	case errors.Is(err, service.ErrBankInUse):
+		_, codes, _ := strings.Cut(err.Error(), ": ")
+		return "Bank soal tidak bisa dihapus karena sudah dipakai jadwal ujian (" + codes + "). Lepaskan dari jadwal dulu, atau kunci bank ini supaya tidak berubah"
+	case errors.Is(err, service.ErrQuestionAnswered):
+		return "Soal ini sudah dijawab peserta, jadi tidak bisa dihapus karena nilai dan koreksinya ikut hilang. Ubah isinya bila perlu"
 	case errors.Is(err, service.ErrValidation):
 		// Pesan spesifik dari service ("ErrValidation: alasan") ditampilkan.
 		if msg, ok := strings.CutPrefix(err.Error(), service.ErrValidation.Error()+": "); ok && msg != "" {

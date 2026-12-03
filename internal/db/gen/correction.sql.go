@@ -106,6 +106,9 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) rv ON true
 WHERE q.question_type = ANY($1::smallint[])
+  -- Jawaban kosong tidak perlu dikoreksi (lihat ListCorrectionSchedules).
+  AND (COALESCE(ans.answer->>'text', '') ~ '[^ \t\n\v\f\r\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]'
+       OR (jsonb_typeof(ans.answer->'images') = 'array' AND jsonb_array_length(ans.answer->'images') > 0))
   AND ($2::uuid IS NULL OR ans.question_id = $2::uuid)
   AND ($3::uuid IS NULL OR ea.student_id = $3::uuid)
 ORDER BY qb.code, q.sequence, st.exam_no
@@ -192,6 +195,13 @@ WITH ans AS (
     JOIN exam_attempts ea ON ea.id = aa.attempt_id
     WHERE q.question_type = ANY($2::smallint[])
       AND ea.status IN ('submitted', 'graded')
+      -- Jawaban kosong (teks hanya spasi, tanpa gambar) tidak perlu dikoreksi;
+      -- sama dengan manualBlank di grading.go (daftar spasi = unicode.IsSpace).
+      -- Hanya jawaban terbaru yang dilihat.
+      AND aa.version = (SELECT max(v.version) FROM attempt_answers v
+                        WHERE v.attempt_id = aa.attempt_id AND v.question_id = aa.question_id)
+      AND (COALESCE(aa.answer->>'text', '') ~ '[^ \t\n\v\f\r\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]'
+           OR (jsonb_typeof(aa.answer->'images') = 'array' AND jsonb_array_length(aa.answer->'images') > 0))
 )
 SELECT sc.id, sc.name, e.name AS event_name,
        count(*)::bigint AS total,
@@ -304,6 +314,17 @@ func (q *Queries) ListEssayReviews(ctx context.Context, attemptID uuid.UUID) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockAttemptGrading = `-- name: LockAttemptGrading :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))
+`
+
+// Kunci per attempt (dilepas saat transaksi selesai) agar simpan koreksi
+// dan hitung nilai tidak saling menimpa.
+func (q *Queries) LockAttemptGrading(ctx context.Context, attemptID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockAttemptGrading, attemptID)
+	return err
 }
 
 const upsertEssayReview = `-- name: UpsertEssayReview :one

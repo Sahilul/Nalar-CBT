@@ -9,7 +9,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// LoginLimiter membatasi percobaan login per kunci (username+IP) memakai Redis.
+// LoginLimiter membatasi percobaan login gagal per kunci memakai Redis.
 type LoginLimiter struct {
 	rdb    redis.UniversalClient
 	max    int64
@@ -20,6 +20,13 @@ type LoginLimiter struct {
 // NewLoginLimiter membuat limiter dengan `max` percobaan per `window`.
 func NewLoginLimiter(rdb redis.UniversalClient, max int64, window time.Duration) *LoginLimiter {
 	return &LoginLimiter{rdb: rdb, max: max, window: window, prefix: "nalar:login:"}
+}
+
+// WithPrefix mengganti awalan key Redis, supaya dua limiter (mis. per akun
+// dan per IP) tidak memakai key yang sama.
+func (l *LoginLimiter) WithPrefix(prefix string) *LoginLimiter {
+	l.prefix = prefix
+	return l
 }
 
 // Allowed melaporkan apakah percobaan berikutnya masih diizinkan.

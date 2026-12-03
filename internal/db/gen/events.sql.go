@@ -213,6 +213,43 @@ func (q *Queries) DeleteExamSchedules(ctx context.Context, dollar_1 []uuid.UUID)
 	return err
 }
 
+const deleteIdleEvents = `-- name: DeleteIdleEvents :execrows
+DELETE FROM events
+WHERE id = ANY($1::uuid[])
+  AND NOT EXISTS (
+    SELECT 1 FROM exam_schedules s
+    JOIN exam_attempts a ON a.schedule_id = s.id
+    WHERE s.event_id = ANY($1::uuid[]) AND a.status <> 'not_started'
+  )
+`
+
+// Menghapus event hanya bila tidak ada jadwalnya yang sudah dikerjakan.
+func (q *Queries) DeleteIdleEvents(ctx context.Context, dollar_1 []uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteIdleEvents, dollar_1)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteIdleSchedules = `-- name: DeleteIdleSchedules :execrows
+DELETE FROM exam_schedules
+WHERE id = ANY($1::uuid[])
+  AND NOT EXISTS (
+    SELECT 1 FROM exam_attempts a
+    WHERE a.schedule_id = ANY($1::uuid[]) AND a.status <> 'not_started'
+  )
+`
+
+// Menghapus jadwal hanya bila tidak satu pun sudah dikerjakan peserta.
+func (q *Queries) DeleteIdleSchedules(ctx context.Context, dollar_1 []uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteIdleSchedules, dollar_1)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getEvent = `-- name: GetEvent :one
 SELECT e.id, e.code, e.name, e.description, e.starts_on, e.ends_on, e.is_active,
        e.created_at, e.updated_at,
@@ -473,6 +510,34 @@ func (q *Queries) ListEventRooms(ctx context.Context, eventID uuid.UUID) ([]List
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEventSchedulesWithWork = `-- name: ListEventSchedulesWithWork :many
+SELECT DISTINCT s.name
+FROM exam_schedules s
+JOIN exam_attempts a ON a.schedule_id = s.id
+WHERE s.event_id = ANY($1::uuid[]) AND a.status <> 'not_started'
+ORDER BY s.name
+`
+
+func (q *Queries) ListEventSchedulesWithWork(ctx context.Context, dollar_1 []uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listEventSchedulesWithWork, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -868,6 +933,45 @@ func (q *Queries) ListTodaySchedulesForOpen(ctx context.Context, today pgtype.Da
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockScheduleAttemptsForChange = `-- name: LockScheduleAttemptsForChange :exec
+SELECT a.id FROM exam_attempts a
+JOIN exam_schedules s ON s.id = a.schedule_id
+WHERE s.id = ANY($1::uuid[]) OR s.event_id = ANY($2::uuid[])
+ORDER BY a.id
+FOR UPDATE OF a
+`
+
+type LockScheduleAttemptsForChangeParams struct {
+	Ids      []uuid.UUID `json:"ids"`
+	EventIds []uuid.UUID `json:"event_ids"`
+}
+
+// Pasangan LockSchedulesForChange: attempt yang sudah ada tidak bisa
+// berganti status (mis. mulai) sampai transaksi selesai.
+func (q *Queries) LockScheduleAttemptsForChange(ctx context.Context, arg LockScheduleAttemptsForChangeParams) error {
+	_, err := q.db.Exec(ctx, lockScheduleAttemptsForChange, arg.Ids, arg.EventIds)
+	return err
+}
+
+const lockSchedulesForChange = `-- name: LockSchedulesForChange :exec
+SELECT id FROM exam_schedules
+WHERE id = ANY($1::uuid[]) OR event_id = ANY($2::uuid[])
+ORDER BY id
+FOR UPDATE
+`
+
+type LockSchedulesForChangeParams struct {
+	Ids      []uuid.UUID `json:"ids"`
+	EventIds []uuid.UUID `json:"event_ids"`
+}
+
+// Mengunci jadwal (menurut id atau event) selama cek "sudah dikerjakan"
+// lalu ubah/hapus: attempt baru menunggu kunci ini (foreign key).
+func (q *Queries) LockSchedulesForChange(ctx context.Context, arg LockSchedulesForChangeParams) error {
+	_, err := q.db.Exec(ctx, lockSchedulesForChange, arg.Ids, arg.EventIds)
+	return err
 }
 
 const openScheduleSession = `-- name: OpenScheduleSession :execrows

@@ -174,6 +174,33 @@ func (q *Queries) ListBankLimits(ctx context.Context, bankID uuid.UUID) ([]Quest
 	return items, nil
 }
 
+const listBanksInSchedules = `-- name: ListBanksInSchedules :many
+SELECT DISTINCT b.code FROM question_banks b
+JOIN exam_schedule_parts p ON p.bank_id = b.id
+WHERE b.id = ANY($1::uuid[])
+ORDER BY b.code
+`
+
+func (q *Queries) ListBanksInSchedules(ctx context.Context, dollar_1 []uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listBanksInSchedules, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		items = append(items, code)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listQuestionBanks = `-- name: ListQuestionBanks :many
 SELECT b.id, b.code, b.name, b.subject_id, s.name AS subject_name,
        b.author_id, u.name AS author_name, b.sequence, b.is_locked,

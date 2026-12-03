@@ -23,3 +23,14 @@ RETURNING id;
 
 -- name: DeleteShortcut :exec
 DELETE FROM shortcuts WHERE id = $1;
+
+-- name: SetupNeeded :one
+-- Setup awal hanya terbuka bila belum ada pengguna dan tanda setup.done
+-- belum pernah ditulis.
+SELECT (NOT EXISTS (SELECT 1 FROM users)
+   AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'setup.done'))::boolean AS needed;
+
+-- name: MarkSetupDone :exec
+INSERT INTO settings (key, value, updated_at)
+VALUES ('setup.done', 'true', now())
+ON CONFLICT (key) DO NOTHING;

@@ -26,6 +26,10 @@ var ErrInvalidTransition = errors.New("transisi status tidak valid")
 // ErrMinSubmit dikembalikan (bersama ErrInvalidTransition) bila waktu kerja minimum belum terpenuhi.
 var ErrMinSubmit = errors.New("waktu kerja minimum belum terpenuhi")
 
+// ErrLastPart dikembalikan (bersama ErrInvalidTransition) bila part_done
+// dikirim di part terakhir; part terakhir ditutup dengan submit.
+var ErrLastPart = errors.New("sudah di part terakhir")
+
 // Attempt adalah state attempt ujian.
 type Attempt struct {
 	Status        Status
@@ -41,6 +45,8 @@ type Attempt struct {
 	Duration      time.Duration
 	AutoBlock     bool
 	MaxCounterOut int
+	// PartCount adalah jumlah part jadwal; 0 berarti tidak diperiksa.
+	PartCount int
 }
 
 // Event adalah kejadian yang memicu transisi.
@@ -84,7 +90,9 @@ func Apply(a Attempt, ev Event, now time.Time) (Attempt, error) {
 		}
 		next.CurrentPart = 0
 	case EventPause:
-		if a.Status != StatusInProgress {
+		// Layar transisi dan attempt yang diblokir ikut dijeda supaya
+		// waktunya berhenti bersama peserta lain.
+		if a.Status != StatusInProgress && a.Status != StatusTransition && a.Status != StatusBlocked {
 			return a, fmt.Errorf("%w: %s -> pause", ErrInvalidTransition, a.Status)
 		}
 		next.Status = StatusPaused
@@ -98,11 +106,19 @@ func Apply(a Attempt, ev Event, now time.Time) (Attempt, error) {
 			next.PausedTotal = a.PausedTotal + paused
 			next.DeadlineAt = a.DeadlineAt.Add(paused)
 		}
+		// Attempt yang diblokir sebelum dijeda tetap diblokir. Attempt dari
+		// layar transisi langsung masuk ke part berikutnya.
 		next.Status = StatusInProgress
+		if a.Blocked {
+			next.Status = StatusBlocked
+		}
 		next.PausedAt = time.Time{}
 	case EventPartDone:
 		if a.Status != StatusInProgress {
 			return a, fmt.Errorf("%w: %s -> part_done", ErrInvalidTransition, a.Status)
+		}
+		if a.PartCount > 0 && a.CurrentPart+1 >= a.PartCount {
+			return a, fmt.Errorf("%w: %w", ErrInvalidTransition, ErrLastPart)
 		}
 		next.Status = StatusTransition
 		next.CurrentPart = a.CurrentPart + 1

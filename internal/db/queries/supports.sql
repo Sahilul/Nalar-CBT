@@ -17,11 +17,11 @@ RETURNING *;
 -- name: UpdateSupport :one
 UPDATE supports
 SET code = $2, kind = $3, name = $4, content = $5, media_id = $6, updated_at = now()
-WHERE id = $1
+WHERE id = $1 AND bank_id = $7
 RETURNING *;
 
 -- name: DeleteSupports :exec
-DELETE FROM supports WHERE id = ANY($1::uuid[]);
+DELETE FROM supports WHERE bank_id = $1 AND id = ANY(sqlc.arg('ids')::uuid[]);
 
 -- name: NextSupportCode :one
 SELECT COALESCE(max(code), '') FROM supports WHERE bank_id = $1;

@@ -114,12 +114,17 @@
     busy(f, false);
     f._done = true;
     var sec = j.ended && j.started ? Math.max(1, Math.round((new Date(j.ended) - new Date(j.started)) / 1000)) : 0;
-    var fail = j.status === "gagal" || j.failed > 0;
+    var fail = j.status === "gagal" || j.status === "putus" || j.failed > 0;
     var head = "<div class=\"imp-res " + (fail ? "is-warn" : "is-ok") + "\"><span class=\"imp-res-ic\">" + (fail ? ICON.warn : ICON.ok) + "</span><div>" +
-      "<h3 tabindex=\"-1\">" + (j.status === "gagal" ? "Import terhenti" : fail ? "Import selesai dengan catatan" : "Import selesai") + "</h3>" +
+      "<h3 tabindex=\"-1\">" + (j.status === "putus" ? "Progres import terputus" : j.status === "gagal" ? "Import terhenti" : fail ? "Import selesai dengan catatan" : "Import selesai") + "</h3>" +
       "<p>" + (j.message ? esc(j.message) : fmt(j.created) + " peserta baru tersimpan" + (sec ? " dalam " + fmt(sec) + " detik" : "") + ".") + "</p></div></div>";
-    var stats = "<div class=\"imp-stats\">" + stat(j.total, "Diproses") + stat(j.created, "Dibuat", "ok") + stat(j.failed, "Gagal", j.failed ? "bad" : "") + "</div>";
-    show(f, head + stats + issueTable(j.errors, "Baris gagal") +
+    var stats = j.status === "putus" ? "" : "<div class=\"imp-stats\">" + stat(j.total, "Diproses") + stat(j.created, "Dibuat", "ok") + stat(j.failed, "Gagal", j.failed ? "bad" : "") + "</div>";
+    // Password buatan sistem: berkas sekali unduh, berlaku 30 menit.
+    var pw = j.password_url
+      ? "<div class=\"alert alert-ok\">" + fmt(j.passwords) + " peserta mendapat password buatan sistem. Unduh daftarnya sekarang, berkas hanya bisa diunduh sekali.</div>" +
+        "<p><a class=\"btn btn-primary\" href=\"" + esc(j.password_url) + "\" download>Unduh daftar password (.xlsx)</a></p>"
+      : "";
+    show(f, head + stats + issueTable(j.errors, "Baris gagal") + pw +
       "<div class=\"imp-actions\"><button type=\"button\" class=\"btn btn-secondary\" data-imp-act=\"again\">Import lagi</button>" +
       "<button type=\"button\" class=\"btn btn-primary\" data-imp-act=\"finish\">Selesai</button></div>");
   }
@@ -156,7 +161,17 @@
       renderProgress(f, { total: j.total, done: 0, created: 0, failed: 0 });
       var es = new EventSource(base + "/progres?job=" + encodeURIComponent(j.job));
       f._es = es;
-      es.addEventListener("progress", function (e) { renderProgress(f, JSON.parse(e.data)); });
+      var errs = 0;
+      es.addEventListener("progress", function (e) { errs = 0; renderProgress(f, JSON.parse(e.data)); });
+      // Bila /progres gagal (ditolak server atau putus berulang), modal
+      // tidak boleh terkunci "sibuk".
+      es.onerror = function () {
+        errs++;
+        if (es.readyState !== EventSource.CLOSED && errs < 5) return; // browser mencoba lagi
+        es.close(); f._es = null;
+        renderDone(f, { status: "putus", total: j.total, created: 0, failed: 0,
+          message: "Progres import tidak bisa dibaca karena koneksi terputus. Import mungkin tetap berjalan di server; muat ulang halaman untuk melihat data." });
+      };
       es.addEventListener("done", function (e) { es.close(); f._es = null; renderDone(f, JSON.parse(e.data)); });
       es.addEventListener("gone", function () {
         es.close(); f._es = null;

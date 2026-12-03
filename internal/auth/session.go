@@ -44,6 +44,10 @@ func (s *SessionStore) TTL() time.Duration { return s.ttl }
 
 func (s *SessionStore) key(id string) string { return s.prefix + id }
 
+// userKey adalah set ID sesi milik satu pengguna, dipakai untuk mencabut
+// semua sesinya sekaligus (nonaktif, hapus, ganti role, ganti password).
+func (s *SessionStore) userKey(userID string) string { return "nalar:usess:" + userID }
+
 // NewID membuat ID sesi acak 32 byte.
 func NewID() (string, error) {
 	b := make([]byte, 32)
@@ -73,7 +77,13 @@ func (s *SessionStore) Create(ctx context.Context, sess Session) (string, error)
 	if err != nil {
 		return "", fmt.Errorf("encode sesi: %w", err)
 	}
-	if err := s.rdb.Set(ctx, s.key(id), data, s.ttl).Err(); err != nil {
+	pipe := s.rdb.TxPipeline()
+	pipe.Set(ctx, s.key(id), data, s.ttl)
+	if sess.UserID != "" {
+		pipe.SAdd(ctx, s.userKey(sess.UserID), id)
+		pipe.Expire(ctx, s.userKey(sess.UserID), s.ttl)
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
 		return "", fmt.Errorf("simpan sesi: %w", err)
 	}
 	return id, nil
@@ -98,12 +108,54 @@ func (s *SessionStore) Get(ctx context.Context, id string) (Session, error) {
 	return sess, nil
 }
 
-// Touch memperpanjang masa berlaku sesi (sliding expiration).
-func (s *SessionStore) Touch(ctx context.Context, id string) error {
-	return s.rdb.Expire(ctx, s.key(id), s.ttl).Err()
+// Touch memperpanjang masa berlaku sesi (sliding expiration) beserta set
+// sesi penggunanya.
+func (s *SessionStore) Touch(ctx context.Context, id, userID string) error {
+	pipe := s.rdb.Pipeline()
+	pipe.Expire(ctx, s.key(id), s.ttl)
+	if userID != "" {
+		pipe.Expire(ctx, s.userKey(userID), s.ttl)
+	}
+	_, err := pipe.Exec(ctx)
+	return err
 }
 
 // Delete menghapus sesi (logout).
 func (s *SessionStore) Delete(ctx context.Context, id string) error {
+	if id == "" {
+		return nil
+	}
+	if sess, err := s.Get(ctx, id); err == nil && sess.UserID != "" {
+		_ = s.rdb.SRem(ctx, s.userKey(sess.UserID), id).Err()
+	}
 	return s.rdb.Del(ctx, s.key(id)).Err()
+}
+
+// DeleteUser menghapus semua sesi milik satu pengguna, kecuali sesi keep
+// (boleh kosong). Mengembalikan jumlah sesi yang dihapus.
+func (s *SessionStore) DeleteUser(ctx context.Context, userID, keep string) (int, error) {
+	if userID == "" {
+		return 0, nil
+	}
+	ids, err := s.rdb.SMembers(ctx, s.userKey(userID)).Result()
+	if err != nil {
+		return 0, fmt.Errorf("baca sesi pengguna: %w", err)
+	}
+	pipe := s.rdb.TxPipeline()
+	n := 0
+	for _, id := range ids {
+		if id == keep {
+			continue
+		}
+		pipe.Del(ctx, s.key(id))
+		pipe.SRem(ctx, s.userKey(userID), id)
+		n++
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		return 0, fmt.Errorf("hapus sesi pengguna: %w", err)
+	}
+	return n, nil
 }

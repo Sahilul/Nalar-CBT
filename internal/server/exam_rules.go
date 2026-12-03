@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -28,7 +30,8 @@ func answerFilled(raw json.RawMessage) bool {
 	if s, ok := a["text"].(string); ok && strings.TrimSpace(s) != "" {
 		return true
 	}
-	for _, k := range []string{"choices", "pairs", "order", "cells", "groups", "blanks", "labels"} {
+	// images: esai yang hanya dijawab dengan foto tetap dianggap terjawab.
+	for _, k := range []string{"choices", "pairs", "order", "cells", "groups", "blanks", "labels", "images"} {
 		arr, _ := a[k].([]any)
 		for _, x := range arr {
 			switch v := x.(type) {
@@ -126,4 +129,36 @@ func (a *App) transitionLeft(c *fiber.Ctx, attemptID string, transitionSec int32
 		return 0
 	}
 	return int64(left.Seconds() + 0.999)
+}
+
+// submitOpenAt mengembalikan saat ujian boleh dikumpulkan (mulai + waktu
+// minimal), atau nil bila tidak ada waktu minimal atau ujian belum dimulai.
+func submitOpenAt(startedAt *time.Time, minSubmitMin int32) *time.Time {
+	if startedAt == nil || minSubmitMin <= 0 {
+		return nil
+	}
+	t := startedAt.Add(time.Duration(minSubmitMin) * time.Minute)
+	return &t
+}
+
+// minTimeMessage menulis jam ujian boleh dikumpulkan (zona aplikasi, TZ)
+// dan sisa menitnya, dibulatkan ke atas.
+func minTimeMessage(openAt, now time.Time) string {
+	mins := int(math.Ceil(openAt.Sub(now).Minutes()))
+	if mins < 1 {
+		mins = 1
+	}
+	return fmt.Sprintf("Ujian baru bisa dikumpulkan pukul %s (%d menit lagi).",
+		openAt.In(time.Local).Format("15.04"), mins)
+}
+
+// finishText adalah teks halaman selesai ujian: setelan admin
+// exam.finish_text, atau teks bawaan dari env bila kosong.
+func (a *App) finishText(c *fiber.Ctx) string {
+	if a.settings != nil {
+		if v, err := a.settings.Get(c.UserContext(), "exam.finish_text"); err == nil && strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return a.cfg.Exam.FinishText
 }

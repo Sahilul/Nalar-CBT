@@ -1,12 +1,14 @@
 package server
 
 import (
+	"errors"
 	"strconv"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
+	"nalar/internal/db/gen"
 	"nalar/internal/domain/attempt"
 	"nalar/internal/http/authmw"
 	"nalar/internal/paths"
@@ -67,6 +69,24 @@ func (a *App) canCorrect(c *fiber.Ctx, scheduleID uuid.UUID) bool {
 		return true
 	}
 	yes, err := a.corrections.CanCorrect(c.UserContext(), scheduleID, *uid)
+	return err == nil && yes
+}
+
+// canSeeAttempt memeriksa akses ke hasil satu attempt: guru hanya untuk
+// jadwal yang boleh ia koreksi (lihat canCorrect).
+func (a *App) canSeeAttempt(c *fiber.Ctx, attemptID uuid.UUID) bool {
+	uid, ok := correctorScope(c)
+	if !ok {
+		return false
+	}
+	if uid == nil {
+		return true
+	}
+	att, err := a.exams.GetAttempt(c.UserContext(), attemptID)
+	if err != nil {
+		return false
+	}
+	yes, err := a.corrections.CanCorrect(c.UserContext(), att.ScheduleID, *uid)
 	return err == nil && yes
 }
 
@@ -157,15 +177,28 @@ func (a *App) handleCorrectionSave(c *fiber.Ctx) error {
 	}
 	note := c.FormValue("note")
 	agreed := c.FormValue("agreed") != "false"
-	row, err := a.corrections.SaveReview(c.UserContext(), attemptID, questionID, uid, score, note, agreed)
-	if err != nil {
-		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyimpan nilai")
-	}
-	// Hitung ulang nilai akhir bila ujian sudah dikumpulkan.
-	if att.Status == attempt.StatusSubmitted || att.Status == attempt.StatusGraded {
-		if _, _, gerr := a.exams.Grade(c.UserContext(), attemptID); gerr != nil {
-			a.log.Warn("regrade gagal", "attempt_id", attemptID, "err", gerr)
+	// Simpan koreksi dan hitung ulang nilai di bawah kunci per attempt, supaya
+	// dua korektor yang menyimpan bersamaan tidak menimpa nilai akhir dengan
+	// hitungan dari koreksi lama.
+	var row service.EssayReviewRow
+	err = a.exams.WithAttemptLock(c.UserContext(), attemptID, func(ex *service.ExamService, q *gen.Queries) error {
+		var serr error
+		row, serr = a.corrections.WithQueries(q).SaveReview(c.UserContext(), attemptID, questionID, uid, score, note, agreed)
+		if serr != nil {
+			return serr
 		}
+		// Hitung ulang nilai akhir bila ujian sudah dikumpulkan.
+		if att.Status == attempt.StatusSubmitted || att.Status == attempt.StatusGraded {
+			// Attempt yang baru di-reset tidak dinilai; koreksinya tetap disimpan.
+			if _, _, gerr := ex.Grade(c.UserContext(), attemptID); gerr != nil && !errors.Is(gerr, service.ErrNotSubmitted) {
+				return gerr
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		a.log.Warn("simpan koreksi gagal", "attempt_id", attemptID, "err", err)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyimpan nilai")
 	}
 	a.forgetPendingCorrections(c)
 	a.audit(c, "koreksi.save", attemptID.String(), map[string]any{
@@ -180,6 +213,9 @@ func (a *App) handleCorrectionReviews(c *fiber.Ctx) error {
 	attemptID, err := uuid.Parse(c.Query("attempt_id"))
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Attempt tidak valid")
+	}
+	if !a.canSeeAttempt(c, attemptID) {
+		return apiErr(c, fiber.StatusForbidden, "FORBIDDEN", "Jadwal ini bukan mapel yang Anda koreksi")
 	}
 	rows, err := a.corrections.ListReviews(c.UserContext(), attemptID)
 	if err != nil {

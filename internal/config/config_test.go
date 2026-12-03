@@ -140,12 +140,15 @@ func TestWithFiles(t *testing.T) {
 		}
 		return []byte(v), nil
 	}
+	var errs []error
 	lookup := withFiles(envMap(map[string]string{
 		"DATABASE_URL_FILE":  "/run/nalar/database_url",
 		"S3_SECRET_KEY":      "dari-env",
 		"S3_SECRET_KEY_FILE": "/run/nalar/tidak-dipakai",
 		"REDIS_ADDR_FILE":    "/run/nalar/tidak-ada",
-	}), read)
+		"METRICS_TOKEN":      "",
+		"METRICS_TOKEN_FILE": "/run/nalar/database_url",
+	}), read, &errs)
 
 	if v, ok := lookup("DATABASE_URL"); !ok || v != "postgres://u:p@db:5432/n?sslmode=disable" {
 		t.Fatalf("DATABASE_URL = %q, %v; mau isi berkas tanpa baris baru", v, ok)
@@ -153,11 +156,37 @@ func TestWithFiles(t *testing.T) {
 	if v, _ := lookup("S3_SECRET_KEY"); v != "dari-env" {
 		t.Fatalf("S3_SECRET_KEY = %q; env harus menang atas _FILE", v)
 	}
+	if v, _ := lookup("METRICS_TOKEN"); v == "" {
+		t.Fatal("METRICS_TOKEN kosong di env harus diisi dari _FILE")
+	}
+	if len(errs) != 0 {
+		t.Fatalf("belum ada berkas gagal dibaca, errs = %v", errs)
+	}
 	if _, ok := lookup("REDIS_ADDR"); ok {
 		t.Fatal("REDIS_ADDR: berkas tidak ada harus dianggap tidak diisi")
 	}
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "REDIS_ADDR_FILE") {
+		t.Fatalf("berkas tidak terbaca harus dicatat sebagai galat, errs = %v", errs)
+	}
 	if _, ok := lookup("LOG_LEVEL"); ok {
 		t.Fatal("LOG_LEVEL: tanpa env dan _FILE harus tidak diisi")
+	}
+}
+
+func TestTrustedProxies(t *testing.T) {
+	cfg, err := LoadFrom(envMap(map[string]string{"TRUSTED_PROXIES": " 10.0.0.0/8, 172.16.0.0/12 ,,192.168.1.5"}))
+	if err != nil {
+		t.Fatalf("TRUSTED_PROXIES valid ditolak: %v", err)
+	}
+	want := []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.1.5"}
+	if strings.Join(cfg.HTTP.TrustedProxies, "|") != strings.Join(want, "|") {
+		t.Fatalf("TrustedProxies = %v, mau %v", cfg.HTTP.TrustedProxies, want)
+	}
+	if cfg, _ := LoadFrom(envMap(nil)); len(cfg.HTTP.TrustedProxies) != 0 {
+		t.Fatal("bawaan TRUSTED_PROXIES harus kosong")
+	}
+	if _, err := LoadFrom(envMap(map[string]string{"TRUSTED_PROXIES": "traefik"})); err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXIES") {
+		t.Fatalf("isian bukan IP/CIDR harus ditolak, err = %v", err)
 	}
 }
 

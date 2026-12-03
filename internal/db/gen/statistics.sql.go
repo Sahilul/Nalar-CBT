@@ -35,7 +35,7 @@ func (q *Queries) CountBankResultsSince(ctx context.Context, arg CountBankResult
 }
 
 const getBankStatistic = `-- name: GetBankStatistic :one
-SELECT id, bank_id, sample_size, mean, std_dev, min_score, max_score, reliability, generated_at FROM bank_statistics WHERE bank_id = $1
+SELECT id, bank_id, sample_size, mean, std_dev, min_score, max_score, reliability, generated_at, reliability_method FROM bank_statistics WHERE bank_id = $1
 `
 
 func (q *Queries) GetBankStatistic(ctx context.Context, bankID uuid.UUID) (BankStatistic, error) {
@@ -51,12 +51,13 @@ func (q *Queries) GetBankStatistic(ctx context.Context, bankID uuid.UUID) (BankS
 		&i.MaxScore,
 		&i.Reliability,
 		&i.GeneratedAt,
+		&i.ReliabilityMethod,
 	)
 	return i, err
 }
 
 const listBankAnswersForStats = `-- name: ListBankAnswersForStats :many
-SELECT DISTINCT ON (aa.attempt_id, aa.question_id) aa.question_id, aa.attempt_id, aa.answer, ea.score
+SELECT DISTINCT ON (aa.attempt_id, aa.question_id) aa.question_id, aa.attempt_id, aa.answer
 FROM attempt_answers aa
 JOIN exam_attempts ea ON ea.id = aa.attempt_id
 JOIN questions q ON q.id = aa.question_id
@@ -66,10 +67,9 @@ ORDER BY aa.attempt_id, aa.question_id, aa.version DESC, aa.created_at DESC
 `
 
 type ListBankAnswersForStatsRow struct {
-	QuestionID uuid.UUID      `json:"question_id"`
-	AttemptID  uuid.UUID      `json:"attempt_id"`
-	Answer     []byte         `json:"answer"`
-	Score      pgtype.Numeric `json:"score"`
+	QuestionID uuid.UUID `json:"question_id"`
+	AttemptID  uuid.UUID `json:"attempt_id"`
+	Answer     []byte    `json:"answer"`
 }
 
 func (q *Queries) ListBankAnswersForStats(ctx context.Context, bankID uuid.UUID) ([]ListBankAnswersForStatsRow, error) {
@@ -81,12 +81,42 @@ func (q *Queries) ListBankAnswersForStats(ctx context.Context, bankID uuid.UUID)
 	items := []ListBankAnswersForStatsRow{}
 	for rows.Next() {
 		var i ListBankAnswersForStatsRow
-		if err := rows.Scan(
-			&i.QuestionID,
-			&i.AttemptID,
-			&i.Answer,
-			&i.Score,
-		); err != nil {
+		if err := rows.Scan(&i.QuestionID, &i.AttemptID, &i.Answer); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBankGradedAttempts = `-- name: ListBankGradedAttempts :many
+SELECT DISTINCT ea.id, ea.score, ea.submitted_at
+FROM exam_attempts ea
+JOIN exam_schedule_parts p ON p.schedule_id = ea.schedule_id
+WHERE p.bank_id = $1 AND ea.status = 'graded'
+`
+
+type ListBankGradedAttemptsRow struct {
+	ID          uuid.UUID          `json:"id"`
+	Score       pgtype.Numeric     `json:"score"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
+}
+
+// Populasi analisis: semua attempt yang sudah dinilai di jadwal yang memakai
+// bank ini, termasuk yang tidak menjawab soal tertentu (dihitung salah).
+func (q *Queries) ListBankGradedAttempts(ctx context.Context, bankID uuid.UUID) ([]ListBankGradedAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, listBankGradedAttempts, bankID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBankGradedAttemptsRow{}
+	for rows.Next() {
+		var i ListBankGradedAttemptsRow
+		if err := rows.Scan(&i.ID, &i.Score, &i.SubmittedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -98,19 +128,22 @@ func (q *Queries) ListBankAnswersForStats(ctx context.Context, bankID uuid.UUID)
 }
 
 const listBankQuestionsForStats = `-- name: ListBankQuestionsForStats :many
-SELECT q.id, q.question_type, q.payload, q.answer_key, q.absolute_eval, q.sequence
+SELECT q.id, q.question_type, q.payload, q.answer_key, q.absolute_eval, q.case_sensitive,
+       q.sequence, q.created_at
 FROM questions q
 WHERE q.bank_id = $1
 ORDER BY q.sequence, q.id
 `
 
 type ListBankQuestionsForStatsRow struct {
-	ID           uuid.UUID `json:"id"`
-	QuestionType int16     `json:"question_type"`
-	Payload      []byte    `json:"payload"`
-	AnswerKey    []byte    `json:"answer_key"`
-	AbsoluteEval bool      `json:"absolute_eval"`
-	Sequence     int32     `json:"sequence"`
+	ID            uuid.UUID `json:"id"`
+	QuestionType  int16     `json:"question_type"`
+	Payload       []byte    `json:"payload"`
+	AnswerKey     []byte    `json:"answer_key"`
+	AbsoluteEval  bool      `json:"absolute_eval"`
+	CaseSensitive bool      `json:"case_sensitive"`
+	Sequence      int32     `json:"sequence"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 func (q *Queries) ListBankQuestionsForStats(ctx context.Context, bankID uuid.UUID) ([]ListBankQuestionsForStatsRow, error) {
@@ -128,8 +161,47 @@ func (q *Queries) ListBankQuestionsForStats(ctx context.Context, bankID uuid.UUI
 			&i.Payload,
 			&i.AnswerKey,
 			&i.AbsoluteEval,
+			&i.CaseSensitive,
 			&i.Sequence,
+			&i.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBankReviewsForStats = `-- name: ListBankReviewsForStats :many
+SELECT DISTINCT ON (er.attempt_id, er.question_id) er.attempt_id, er.question_id, er.score
+FROM essay_reviews er
+JOIN questions q ON q.id = er.question_id
+JOIN exam_attempts ea ON ea.id = er.attempt_id
+WHERE q.bank_id = $1
+  AND ea.status = 'graded'
+ORDER BY er.attempt_id, er.question_id, er.updated_at DESC
+`
+
+type ListBankReviewsForStatsRow struct {
+	AttemptID  uuid.UUID      `json:"attempt_id"`
+	QuestionID uuid.UUID      `json:"question_id"`
+	Score      pgtype.Numeric `json:"score"`
+}
+
+// Nilai koreksi terbaru (0-100) tiap jawaban uraian bank ini.
+func (q *Queries) ListBankReviewsForStats(ctx context.Context, bankID uuid.UUID) ([]ListBankReviewsForStatsRow, error) {
+	rows, err := q.db.Query(ctx, listBankReviewsForStats, bankID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBankReviewsForStatsRow{}
+	for rows.Next() {
+		var i ListBankReviewsForStatsRow
+		if err := rows.Scan(&i.AttemptID, &i.QuestionID, &i.Score); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -306,8 +378,8 @@ func (q *Queries) ListItemStatistics(ctx context.Context, bankID uuid.UUID) ([]L
 }
 
 const upsertBankStatistic = `-- name: UpsertBankStatistic :exec
-INSERT INTO bank_statistics (bank_id, sample_size, mean, std_dev, min_score, max_score, reliability, generated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+INSERT INTO bank_statistics (bank_id, sample_size, mean, std_dev, min_score, max_score, reliability, reliability_method, generated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
 ON CONFLICT (bank_id) DO UPDATE
 SET sample_size = EXCLUDED.sample_size,
     mean = EXCLUDED.mean,
@@ -315,17 +387,19 @@ SET sample_size = EXCLUDED.sample_size,
     min_score = EXCLUDED.min_score,
     max_score = EXCLUDED.max_score,
     reliability = EXCLUDED.reliability,
+    reliability_method = EXCLUDED.reliability_method,
     generated_at = now()
 `
 
 type UpsertBankStatisticParams struct {
-	BankID      uuid.UUID      `json:"bank_id"`
-	SampleSize  int32          `json:"sample_size"`
-	Mean        pgtype.Numeric `json:"mean"`
-	StdDev      pgtype.Numeric `json:"std_dev"`
-	MinScore    pgtype.Numeric `json:"min_score"`
-	MaxScore    pgtype.Numeric `json:"max_score"`
-	Reliability pgtype.Numeric `json:"reliability"`
+	BankID            uuid.UUID      `json:"bank_id"`
+	SampleSize        int32          `json:"sample_size"`
+	Mean              pgtype.Numeric `json:"mean"`
+	StdDev            pgtype.Numeric `json:"std_dev"`
+	MinScore          pgtype.Numeric `json:"min_score"`
+	MaxScore          pgtype.Numeric `json:"max_score"`
+	Reliability       pgtype.Numeric `json:"reliability"`
+	ReliabilityMethod string         `json:"reliability_method"`
 }
 
 func (q *Queries) UpsertBankStatistic(ctx context.Context, arg UpsertBankStatisticParams) error {
@@ -337,6 +411,7 @@ func (q *Queries) UpsertBankStatistic(ctx context.Context, arg UpsertBankStatist
 		arg.MinScore,
 		arg.MaxScore,
 		arg.Reliability,
+		arg.ReliabilityMethod,
 	)
 	return err
 }

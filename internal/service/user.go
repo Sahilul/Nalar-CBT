@@ -24,6 +24,49 @@ var ErrUsernameTaken = errors.New("username atau email sudah dipakai")
 // ErrValidation menandakan input tidak valid.
 var ErrValidation = errors.New("input tidak valid")
 
+// ErrAdminOnly menandakan role selain admin mencoba memberi role admin atau
+// mengubah akun admin.
+var ErrAdminOnly = errors.New("hanya admin yang boleh memberi role admin atau mengubah akun admin")
+
+// ErrSelfAccount menandakan pengguna mencoba menghapus atau menonaktifkan
+// akunnya sendiri.
+var ErrSelfAccount = errors.New("akun yang sedang kamu pakai tidak bisa dihapus atau dinonaktifkan")
+
+// ErrLastAdmin menandakan perubahan akan menghabiskan admin aktif.
+var ErrLastAdmin = errors.New("harus tersisa minimal satu admin aktif")
+
+// Actor adalah pengguna yang sedang melakukan perubahan.
+type Actor struct {
+	ID   uuid.UUID
+	Role string
+}
+
+// GuardAdminRole menolak role selain admin yang mengubah akun admin
+// (targetRole) atau memberi role admin (newRole).
+func GuardAdminRole(actorRole, targetRole, newRole string) error {
+	if actorRole == AdminRole {
+		return nil
+	}
+	if targetRole == AdminRole || newRole == AdminRole {
+		return ErrAdminOnly
+	}
+	return nil
+}
+
+// UserChange merangkum perubahan akun yang mengharuskan sesinya dicabut.
+type UserChange struct {
+	RoleChanged     bool
+	Deactivated     bool
+	PasswordChanged bool
+}
+
+// Revoke melaporkan apakah sesi pengguna perlu dicabut.
+func (c UserChange) Revoke() bool { return c.RoleChanged || c.Deactivated || c.PasswordChanged }
+
+// adminLock mengurutkan perubahan akun admin supaya dua permintaan bersamaan
+// tidak sama-sama lolos cek "admin terakhir".
+const adminLock = "SELECT pg_advisory_xact_lock(hashtext('nalar.users.admin'))"
+
 // UserInput adalah data form pengguna.
 type UserInput struct {
 	Username string
@@ -129,18 +172,66 @@ func (s *UserService) Create(ctx context.Context, in UserInput) (uuid.UUID, erro
 }
 
 // Update mengubah data pengguna. Password kosong berarti tidak diubah.
-func (s *UserService) Update(ctx context.Context, id uuid.UUID, in UserInput) error {
+// Role selain admin tidak boleh mengubah akun admin atau memberi role admin;
+// akun sendiri tidak bisa dinonaktifkan; admin aktif terakhir tidak bisa
+// dinonaktifkan atau diturunkan rolenya.
+func (s *UserService) Update(ctx context.Context, actor Actor, id uuid.UUID, in UserInput) (UserChange, error) {
+	var ch UserChange
 	if err := validateUser(in, false); err != nil {
-		return err
+		return ch, err
 	}
-	role, err := s.q.GetRoleByCode(ctx, in.RoleCode)
+	var hash string
+	if in.Password != "" {
+		h, err := auth.HashPassword(in.Password)
+		if err != nil {
+			return ch, err
+		}
+		hash = h
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ch, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, adminLock); err != nil {
+		return ch, err
+	}
+	q := s.q.WithTx(tx)
+	cur, err := q.GetUserByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("%w: role tidak dikenal", ErrValidation)
+			return ch, ErrUserNotFound
 		}
-		return err
+		return ch, err
 	}
-	err = s.q.UpdateUser(ctx, gen.UpdateUserParams{
+	if err := GuardAdminRole(actor.Role, cur.RoleCode, in.RoleCode); err != nil {
+		return ch, err
+	}
+	role, err := q.GetRoleByCode(ctx, in.RoleCode)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ch, fmt.Errorf("%w: role tidak dikenal", ErrValidation)
+		}
+		return ch, err
+	}
+	ch = UserChange{
+		RoleChanged:     cur.RoleCode != role.Code,
+		Deactivated:     cur.IsActive && !in.IsActive,
+		PasswordChanged: hash != "",
+	}
+	if id == actor.ID && !in.IsActive {
+		return ch, ErrSelfAccount
+	}
+	if cur.RoleCode == AdminRole && cur.IsActive && (ch.RoleChanged || ch.Deactivated) {
+		n, err := q.CountActiveAdminsExcept(ctx, []uuid.UUID{id})
+		if err != nil {
+			return ch, err
+		}
+		if n == 0 {
+			return ch, ErrLastAdmin
+		}
+	}
+	err = q.UpdateUser(ctx, gen.UpdateUserParams{
 		ID:       id,
 		Username: strings.TrimSpace(in.Username),
 		Email:    textOrNull(in.Email),
@@ -150,31 +241,66 @@ func (s *UserService) Update(ctx context.Context, id uuid.UUID, in UserInput) er
 	})
 	if err != nil {
 		if IsUniqueViolation(err) {
-			return ErrUsernameTaken
+			return ch, ErrUsernameTaken
 		}
-		return err
+		return ch, err
 	}
-	if in.Password != "" {
-		hash, herr := auth.HashPassword(in.Password)
-		if herr != nil {
-			return herr
-		}
-		if herr = s.q.UpdateUserPassword(ctx, gen.UpdateUserPasswordParams{ID: id, PasswordHash: hash}); herr != nil {
-			return herr
+	if hash != "" {
+		if err := q.UpdateUserPassword(ctx, gen.UpdateUserPasswordParams{ID: id, PasswordHash: hash}); err != nil {
+			return ch, err
 		}
 	}
-	return nil
+	return ch, tx.Commit(ctx)
 }
 
-// Delete menghapus pengguna terpilih.
-func (s *UserService) Delete(ctx context.Context, ids []uuid.UUID) (int64, error) {
+// Delete menghapus pengguna terpilih. Akun sendiri dan admin aktif terakhir
+// tidak bisa dihapus; role selain admin tidak bisa menghapus akun admin.
+func (s *UserService) Delete(ctx context.Context, actor Actor, ids []uuid.UUID) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	if err := s.q.DeleteUsers(ctx, ids); err != nil {
+	for _, id := range ids {
+		if id == actor.ID {
+			return 0, ErrSelfAccount
+		}
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
 		return 0, err
 	}
-	return int64(len(ids)), nil
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, adminLock); err != nil {
+		return 0, err
+	}
+	q := s.q.WithTx(tx)
+	if actor.Role != AdminRole {
+		// Akun admin yang nonaktif pun hanya boleh dihapus admin.
+		var hasAdmin bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u JOIN roles r ON r.id = u.role_id
+			WHERE r.code = 'admin' AND u.id = ANY($1::uuid[]))`, ids).Scan(&hasAdmin); err != nil {
+			return 0, err
+		}
+		if hasAdmin {
+			return 0, ErrAdminOnly
+		}
+	}
+	admins, err := q.CountActiveAdminsIn(ctx, ids)
+	if err != nil {
+		return 0, err
+	}
+	if admins > 0 {
+		left, err := q.CountActiveAdminsExcept(ctx, ids)
+		if err != nil {
+			return 0, err
+		}
+		if left == 0 {
+			return 0, ErrLastAdmin
+		}
+	}
+	if err := q.DeleteUsers(ctx, ids); err != nil {
+		return 0, err
+	}
+	return int64(len(ids)), tx.Commit(ctx)
 }
 
 // Get mengambil satu pengguna.
@@ -306,17 +432,18 @@ func IsUniqueViolation(err error) bool {
 // ErrSetupDone dikembalikan CreateFirstAdmin bila sudah ada pengguna.
 var ErrSetupDone = errors.New("setup awal sudah selesai")
 
-// HasUsers melaporkan apakah sudah ada akun pengguna (admin/guru/operator).
-// Selama belum ada, aplikasi menampilkan halaman setup awal.
-func (s *UserService) HasUsers(ctx context.Context) (bool, error) {
-	var exists bool
-	err := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users)").Scan(&exists)
-	return exists, err
+// SetupNeeded melaporkan apakah halaman setup awal perlu dibuka: belum ada
+// akun pengguna dan tanda setup.done di settings belum pernah ditulis. Bila
+// semua akun terhapus setelah setup, setup tidak terbuka lagi; pulihkan akun
+// admin lewat ADMIN_RESET_PASSWORD.
+func (s *UserService) SetupNeeded(ctx context.Context) (bool, error) {
+	return s.q.SetupNeeded(ctx)
 }
 
-// CreateFirstAdmin membuat akun admin pertama dari halaman setup awal. Kunci
-// advisory memastikan hanya satu permintaan yang berhasil bila dua orang
-// mengirim form bersamaan; berikutnya mendapat ErrSetupDone.
+// CreateFirstAdmin membuat akun admin pertama dari halaman setup awal dan
+// menulis tanda setup.done. Kunci advisory memastikan hanya satu permintaan
+// yang berhasil bila dua orang mengirim form bersamaan; berikutnya mendapat
+// ErrSetupDone.
 func (s *UserService) CreateFirstAdmin(ctx context.Context, in UserInput) (uuid.UUID, error) {
 	in.RoleCode, in.IsActive = "admin", true
 	if err := validateUser(in, true); err != nil {
@@ -334,14 +461,14 @@ func (s *UserService) CreateFirstAdmin(ctx context.Context, in UserInput) (uuid.
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('nalar.setup'))"); err != nil {
 		return uuid.Nil, err
 	}
-	var exists bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users)").Scan(&exists); err != nil {
+	q := gen.New(tx)
+	needed, err := q.SetupNeeded(ctx)
+	if err != nil {
 		return uuid.Nil, err
 	}
-	if exists {
+	if !needed {
 		return uuid.Nil, ErrSetupDone
 	}
-	q := gen.New(tx)
 	role, err := q.GetRoleByCode(ctx, in.RoleCode)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("cari role admin: %w", err)
@@ -355,6 +482,9 @@ func (s *UserService) CreateFirstAdmin(ctx context.Context, in UserInput) (uuid.
 		IsActive:     true,
 	})
 	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := q.MarkSetupDone(ctx); err != nil {
 		return uuid.Nil, err
 	}
 	return u.ID, tx.Commit(ctx)

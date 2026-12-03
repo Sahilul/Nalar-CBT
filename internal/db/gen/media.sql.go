@@ -31,16 +31,28 @@ WHERE ($1::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR m.folder_id = 
   AND ($3::boolean IS NULL
        OR ($3::boolean = true AND m.deleted_at IS NOT NULL)
        OR ($3::boolean = false AND m.deleted_at IS NULL))
+  AND ($4::text IS NULL OR m.kind = $4::text)
+  -- Unggahan jawaban peserta tidak ditampilkan di pemilih media guru.
+  AND (NOT $5::boolean OR m.folder_id IS NULL
+       OR m.folder_id NOT IN (SELECT f.id FROM media_folders f WHERE f.parent_id IS NULL AND f.name = 'Jawaban Peserta'))
 `
 
 type CountMediasParams struct {
-	Column1 uuid.UUID   `json:"column_1"`
-	Column2 string      `json:"column_2"`
-	Trashed pgtype.Bool `json:"trashed"`
+	Column1     uuid.UUID   `json:"column_1"`
+	Column2     string      `json:"column_2"`
+	Trashed     pgtype.Bool `json:"trashed"`
+	Kind        pgtype.Text `json:"kind"`
+	HideAnswers bool        `json:"hide_answers"`
 }
 
 func (q *Queries) CountMedias(ctx context.Context, arg CountMediasParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countMedias, arg.Column1, arg.Column2, arg.Trashed)
+	row := q.db.QueryRow(ctx, countMedias,
+		arg.Column1,
+		arg.Column2,
+		arg.Trashed,
+		arg.Kind,
+		arg.HideAnswers,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -277,16 +289,22 @@ WHERE ($1::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR m.folder_id = 
   AND ($5::boolean IS NULL
        OR ($5::boolean = true AND m.deleted_at IS NOT NULL)
        OR ($5::boolean = false AND m.deleted_at IS NULL))
+  AND ($6::text IS NULL OR m.kind = $6::text)
+  -- Unggahan jawaban peserta tidak ditampilkan di pemilih media guru.
+  AND (NOT $7::boolean OR m.folder_id IS NULL
+       OR m.folder_id NOT IN (SELECT f.id FROM media_folders f WHERE f.parent_id IS NULL AND f.name = 'Jawaban Peserta'))
 ORDER BY m.created_at DESC
 LIMIT $3 OFFSET $4
 `
 
 type ListMediasParams struct {
-	Column1 uuid.UUID   `json:"column_1"`
-	Column2 string      `json:"column_2"`
-	Limit   int32       `json:"limit"`
-	Offset  int32       `json:"offset"`
-	Trashed pgtype.Bool `json:"trashed"`
+	Column1     uuid.UUID   `json:"column_1"`
+	Column2     string      `json:"column_2"`
+	Limit       int32       `json:"limit"`
+	Offset      int32       `json:"offset"`
+	Trashed     pgtype.Bool `json:"trashed"`
+	Kind        pgtype.Text `json:"kind"`
+	HideAnswers bool        `json:"hide_answers"`
 }
 
 type ListMediasRow struct {
@@ -311,6 +329,8 @@ func (q *Queries) ListMedias(ctx context.Context, arg ListMediasParams) ([]ListM
 		arg.Limit,
 		arg.Offset,
 		arg.Trashed,
+		arg.Kind,
+		arg.HideAnswers,
 	)
 	if err != nil {
 		return nil, err

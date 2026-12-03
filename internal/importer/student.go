@@ -13,6 +13,9 @@ import (
 type StudentResult struct {
 	Created int
 	Errors  []excel.RowError
+	// Credentials berisi password yang dibuat sistem untuk baris tanpa
+	// password, supaya bisa dibagikan ke peserta.
+	Credentials []service.StudentCredential
 }
 
 // StudentImporter mengimpor peserta dari berkas Excel.
@@ -69,11 +72,15 @@ func (s *StudentImporter) Import(ctx context.Context, data []byte, cols []excel.
 			IsActive:   true,
 			SessionID:  sid,
 		}
-		if _, _, err := s.students.Create(ctx, in); err != nil {
+		_, plain, err := s.students.Create(ctx, in)
+		if err != nil {
 			res.Errors = append(res.Errors, excel.RowError{Row: row.Number, Message: err.Error()})
 			continue
 		}
 		res.Created++
+		if in.Password == "" {
+			res.Credentials = append(res.Credentials, service.StudentCredential{ExamNo: examNo, Name: name, Password: plain})
+		}
 	}
 	return res, nil
 }

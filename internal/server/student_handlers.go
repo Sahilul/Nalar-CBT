@@ -5,7 +5,6 @@ import (
 	"nalar/internal/paths"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -83,8 +82,10 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 		},
 		BulkActions: []web.TableAction{
 			{Label: "Aktifkan", Method: "post", Href: paths.Admin + "/peserta/aktif", Perm: "peserta.update"},
-			{Label: "Nonaktifkan", Method: "post", Href: paths.Admin + "/peserta/nonaktif", Perm: "peserta.update"},
-			{Label: "Regenerate password", Method: "post", Href: paths.Admin + "/peserta/regenerate", Perm: "peserta.update"},
+			{Label: "Nonaktifkan", Method: "post", Href: paths.Admin + "/peserta/nonaktif", Perm: "peserta.update",
+				Confirm: "Nonaktifkan peserta terpilih? Peserta ini tidak bisa login sampai diaktifkan lagi."},
+			{Label: "Buat password baru (.xlsx)", Method: "post", Href: paths.Admin + "/peserta/regenerate", Perm: "peserta.update",
+				Confirm: "Buat password baru untuk peserta terpilih? Password lama dan kartu yang sudah dicetak tidak berlaku lagi."},
 			{Label: "Hapus terpilih", Method: "delete", Perm: "peserta.delete", Danger: true},
 		},
 		Query:             q,
@@ -212,19 +213,21 @@ func (a *App) setStudentsActive(c *fiber.Ctx, active bool) error {
 	return c.Redirect(paths.Admin+"/peserta?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
 }
 
+// handleStudentRegenerate membuat password baru untuk peserta terpilih dan
+// langsung mengunduhkan daftarnya (No Ujian, Nama, Password) sebagai xlsx.
+// Password tidak disimpan dalam bentuk terbaca, jadi berkas ini satu-satunya
+// salinan.
 func (a *App) handleStudentRegenerate(c *fiber.Ctx) error {
 	ids := collectIDs(c)
-	pw, err := a.students.RegeneratePasswords(c.UserContext(), ids)
+	if len(ids) == 0 {
+		return c.Redirect(paths.Admin+"/peserta?err="+url.QueryEscape("Pilih peserta yang passwordnya mau dibuat ulang."), fiber.StatusSeeOther)
+	}
+	creds, err := a.students.RegeneratePasswords(c.UserContext(), ids)
 	if err != nil {
 		return err
 	}
-	a.audit(c, "student.regenerate_password", "", map[string]any{"count": len(ids)})
-	parts := make([]string, 0, len(pw))
-	for id, p := range pw {
-		parts = append(parts, id+":"+p)
-	}
-	a.setFlash(c, "Password baru: "+strings.Join(parts, ", "))
-	return c.Redirect(paths.Admin+"/peserta", fiber.StatusSeeOther)
+	a.audit(c, "student.regenerate_password", "", map[string]any{"count": len(creds)})
+	return sendCredentials(c, creds, "password-peserta")
 }
 
 func (a *App) renderStudentForm(c *fiber.Ctx, s *web.StudentFormView, errMsg string) error {

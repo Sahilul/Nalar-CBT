@@ -8,6 +8,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -73,6 +74,10 @@ type HTTP struct {
 	// MetricsToken (METRICS_TOKEN) bila diisi wajib dikirim sebagai Bearer
 	// token untuk mengakses /metrics. Kosong = hanya jaringan internal.
 	MetricsToken string
+	// TrustedProxies (TRUSTED_PROXIES) adalah daftar IP/CIDR reverse proxy
+	// (dipisah koma) yang header X-Forwarded-For-nya dipercaya. Kosong = IP
+	// klien diambil dari koneksi langsung (deploy LAN tanpa proxy).
+	TrustedProxies []string
 }
 
 // Addr mengembalikan alamat listen, mis. "0.0.0.0:9989".
@@ -154,28 +159,61 @@ func Default() Config {
 // Setiap pengaturan juga bisa diisi lewat berkas dengan akhiran _FILE (lihat
 // withFiles).
 func Load() (Config, error) {
-	return LoadFrom(withFiles(os.LookupEnv, os.ReadFile))
+	var fileErrs []error
+	cfg, err := LoadFrom(withFiles(os.LookupEnv, os.ReadFile, &fileErrs))
+	if len(fileErrs) > 0 {
+		// Galat berkas disebut lebih dulu: galat lain (mis. DATABASE_URL
+		// bawaan) biasanya hanya akibatnya.
+		return Config{}, errors.Join(append(fileErrs, err)...)
+	}
+	return cfg, err
 }
 
-// withFiles membungkus lookup: bila KEY tidak diisi tetapi KEY_FILE diisi,
-// nilai KEY dibaca dari berkas itu (spasi dan baris baru di ujung dibuang).
-// Dipakai docker-compose.yml, yang membuat password database dan MinIO
-// secara acak saat pertama kali dijalankan dan menyimpannya di berkas.
-func withFiles(lookup func(string) (string, bool), readFile func(string) ([]byte, error)) func(string) (string, bool) {
+// withFiles membungkus lookup: bila KEY kosong atau tidak diisi tetapi
+// KEY_FILE diisi, nilai KEY dibaca dari berkas itu (spasi dan baris baru di
+// ujung dibuang). Dipakai docker-compose.yml, yang membuat password database
+// dan token metrics secara acak saat pertama kali dijalankan dan menyimpannya
+// di berkas. Berkas yang tidak bisa dibaca dicatat di errs, bukan diabaikan.
+func withFiles(lookup func(string) (string, bool), readFile func(string) ([]byte, error), errs *[]error) func(string) (string, bool) {
 	return func(key string) (string, bool) {
-		if v, ok := lookup(key); ok {
+		v, ok := lookup(key)
+		if ok && v != "" {
 			return v, true
 		}
-		path, ok := lookup(key + "_FILE")
-		if !ok || strings.TrimSpace(path) == "" {
-			return "", false
+		path, fok := lookup(key + "_FILE")
+		if !fok || strings.TrimSpace(path) == "" {
+			return v, ok
 		}
 		b, err := readFile(strings.TrimSpace(path))
 		if err != nil {
+			if errs != nil {
+				*errs = append(*errs, fmt.Errorf("%s_FILE: berkas %q tidak bisa dibaca: %w", key, strings.TrimSpace(path), err))
+			}
 			return "", false
 		}
 		return strings.TrimSpace(string(b)), true
 	}
+}
+
+// parseTrustedProxies memecah TRUSTED_PROXIES (dipisah koma) dan memastikan
+// tiap isian berupa IP atau CIDR.
+func parseTrustedProxies(v string) ([]string, error) {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if strings.Contains(p, "/") {
+			if _, _, err := net.ParseCIDR(p); err != nil {
+				return nil, fmt.Errorf("TRUSTED_PROXIES: %q bukan CIDR valid (contoh 172.16.0.0/12)", p)
+			}
+		} else if net.ParseIP(p) == nil {
+			return nil, fmt.Errorf("TRUSTED_PROXIES: %q bukan IP valid", p)
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 // LoadFrom membaca konfigurasi memakai fungsi lookup tertentu (untuk test).
@@ -283,6 +321,14 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 
 	if v, ok := lookup("METRICS_TOKEN"); ok {
 		cfg.HTTP.MetricsToken = v
+	}
+	if v, ok := lookup("TRUSTED_PROXIES"); ok {
+		proxies, err := parseTrustedProxies(v)
+		if err != nil {
+			errs = append(errs, err)
+		} else {
+			cfg.HTTP.TrustedProxies = proxies
+		}
 	}
 
 	if v, ok := lookup("ADMIN_RESET_PASSWORD"); ok {

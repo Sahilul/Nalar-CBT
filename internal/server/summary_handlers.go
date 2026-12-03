@@ -1,12 +1,14 @@
 package server
 
 import (
+	"errors"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
 	"nalar/internal/http/authmw"
+	"nalar/internal/service"
 )
 
 // registerSummaryRoutes mendaftarkan rute summary bank soal.
@@ -45,6 +47,9 @@ func (a *App) handleSummaryGenerate(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Bank soal tidak valid")
 	}
+	if ok, err := a.summaryBankAccess(c, bid); !ok {
+		return err
+	}
 	stat, err := a.statistics.Generate(c.UserContext(), bid)
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menghitung statistik")
@@ -59,6 +64,9 @@ func (a *App) handleSummaryItems(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Bank soal tidak valid")
 	}
+	if ok, err := a.summaryBankAccess(c, bid); !ok {
+		return err
+	}
 	items, err := a.statistics.Items(c.UserContext(), bid)
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat statistik butir")
@@ -71,6 +79,9 @@ func (a *App) handleSummaryBank(c *fiber.Ctx) error {
 	bid, err := uuid.Parse(c.Query("bank_id"))
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Bank soal tidak valid")
+	}
+	if ok, err := a.summaryBankAccess(c, bid); !ok {
+		return err
 	}
 	ctx := c.UserContext()
 	scheds, err := a.statistics.Schedules(ctx, bid)
@@ -89,4 +100,20 @@ func (a *App) handleSummaryBank(c *fiber.Ctx) error {
 		out["new_results"] = n
 	}
 	return apiOK(c, out)
+}
+
+// summaryBankAccess menolak guru membuka statistik (berisi isi dan kunci
+// soal) bank milik guru lain. ok=false berarti respons galat sudah ditulis;
+// pemanggil wajib berhenti dan mengembalikan err.
+func (a *App) summaryBankAccess(c *fiber.Ctx, bankID uuid.UUID) (bool, error) {
+	_, err := a.bankByID(c, bankID, service.BankRead)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, service.ErrNotFound):
+		return false, apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Bank soal tidak ditemukan")
+	case errors.Is(err, service.ErrBankNotOwner):
+		return false, apiErr(c, fiber.StatusForbidden, "FORBIDDEN", bankErrMsg(err))
+	}
+	return false, apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat bank soal")
 }

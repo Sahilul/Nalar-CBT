@@ -33,6 +33,9 @@ type TableAction struct {
 	Danger bool
 	// Modal membuka tautan sebagai modal Ubah (ui.js data-edit-open).
 	Modal bool
+	// Confirm adalah pertanyaan konfirmasi aksi massal selain hapus (mis.
+	// "Regenerate password ..."). Kosong memakai pertanyaan umum dari Label.
+	Confirm string
 }
 
 // TableConfig mengatur tabel generik.
@@ -162,6 +165,9 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 							</select>
 						}
 					}
+					if cfg.PerPageChoice && cfg.PerPage > 0 {
+						<input type="hidden" name="per" value={ perValue(cfg.PerPage) }/>
+					}
 					<label class="relative block min-w-56 flex-1">
 						<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
 							@templ.Raw(iconSVG("search", "size-[18px]"))
@@ -180,6 +186,9 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 									}
 									if ba.Danger {
 										data-confirm={ "Hapus data terpilih? Tindakan ini tidak dapat dibatalkan." }
+									} else {
+										data-confirm={ bulkConfirm(ba) }
+										data-confirm-ok="Ya, lanjutkan"
 									}
 									class={ "btn btn-sm", templ.KV("btn-danger-soft", ba.Danger), templ.KV("btn-secondary", !ba.Danger) }>
 									{ ba.Label }
@@ -355,6 +364,14 @@ func badgeClass(v string) string {
 		}
 		return ""
 	}
+}
+
+// bulkConfirm adalah pertanyaan konfirmasi aksi massal selain hapus.
+func bulkConfirm(ba TableAction) string {
+	if ba.Confirm != "" {
+		return ba.Confirm
+	}
+	return ba.Label + " data terpilih?"
 }
 
 func searchPlaceholder(p string) string {

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nalar/internal/db/gen"
+	"nalar/internal/richtext"
 )
 
 // Jenis support yang didukung.
@@ -110,8 +111,8 @@ func (s *SupportService) Create(ctx context.Context, bankID uuid.UUID, in Suppor
 	return row.ID, nil
 }
 
-// Update mengubah support.
-func (s *SupportService) Update(ctx context.Context, id uuid.UUID, in SupportInput) error {
+// Update mengubah support id milik bank bankID.
+func (s *SupportService) Update(ctx context.Context, bankID, id uuid.UUID, in SupportInput) error {
 	in, err := normalizeSupportInput(in)
 	if err != nil {
 		return err
@@ -121,6 +122,7 @@ func (s *SupportService) Update(ctx context.Context, id uuid.UUID, in SupportInp
 	}
 	_, err = s.q.UpdateSupport(ctx, gen.UpdateSupportParams{
 		ID:      id,
+		BankID:  bankID,
 		Code:    in.Code,
 		Kind:    in.Kind,
 		Name:    in.Name,
@@ -139,12 +141,12 @@ func (s *SupportService) Update(ctx context.Context, id uuid.UUID, in SupportInp
 	return nil
 }
 
-// Delete menghapus support terpilih.
-func (s *SupportService) Delete(ctx context.Context, ids []uuid.UUID) error {
+// Delete menghapus support terpilih pada bank bankID.
+func (s *SupportService) Delete(ctx context.Context, bankID uuid.UUID, ids []uuid.UUID) error {
 	if len(ids) == 0 {
 		return fmt.Errorf("%w: tidak ada support dipilih", ErrValidation)
 	}
-	return s.q.DeleteSupports(ctx, ids)
+	return s.q.DeleteSupports(ctx, gen.DeleteSupportsParams{BankID: bankID, Ids: ids})
 }
 
 // UsedCount menghitung berapa soal yang merujuk sebuah support.
@@ -222,7 +224,7 @@ func normalizeSupportInput(in SupportInput) (SupportInput, error) {
 	in.Code = strings.TrimSpace(in.Code)
 	in.Kind = strings.TrimSpace(in.Kind)
 	in.Name = strings.TrimSpace(in.Name)
-	in.Content = strings.TrimSpace(in.Content)
+	in.Content = richtext.Normalize(in.Content)
 	in.MediaID = strings.TrimSpace(in.MediaID)
 	switch in.Kind {
 	case SupportKindText, SupportKindImage, SupportKindAudio:

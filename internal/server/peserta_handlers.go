@@ -429,6 +429,13 @@ func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 		// tidak bisa kembali ke layar soal.
 		return apiErr(c, fiber.StatusConflict, "ALREADY_SUBMITTED", "Kamu sudah menyelesaikan ujian ini")
 	}
+	if att.Status != attempt.StatusNotStarted {
+		// Melanjutkan ujian, mungkin di perangkat lain yang jamnya berbeda:
+		// nomor urut kiriman lama tidak boleh membuat jawaban baru ditolak.
+		if err := a.exams.ResetAnswerSeq(c.UserContext(), att.ID); err != nil {
+			a.log.Warn("reset nomor urut jawaban gagal", "err", err, "attempt", att.ID)
+		}
+	}
 	if att.Status == attempt.StatusNotStarted {
 		att, err = a.exams.StartAttempt(c.UserContext(), att.ID,
 			time.Duration(cfg.DurationMin)*time.Minute,
@@ -542,15 +549,16 @@ func (a *App) savePesertaAnswer(c *fiber.Ctx, doubtfulOnly bool) error {
 	v, err := a.exams.SaveAnswerChecked(c.UserContext(), service.AnswerInput{
 		AttemptID:  attemptID,
 		QuestionID: questionID,
-		Answer:     in.Answer,
+		Answer:     categorizeAnswerToKey(in.Answer, sess.AttemptID+questionID.String()),
 		Doubtful:   in.Doubtful,
 		ClientSeq:  in.Version,
 	})
 	switch {
 	case err == nil:
 	case errors.Is(err, service.ErrStaleAnswer):
-		// Kiriman lama tiba setelah yang baru: abaikan tanpa error.
-		return apiOK(c, fiber.Map{"version": in.Version, "stale": true, "doubtful": in.Doubtful})
+		// Kiriman ini lebih lama dari yang tersimpan. Bukan sukses: klien
+		// memuat ulang jawaban dari server.
+		return apiErr(c, fiber.StatusConflict, "STALE", "Jawaban di server lebih baru. Halaman memuat ulang jawabanmu.")
 	case errors.Is(err, service.ErrAnswerClosed), errors.Is(err, service.ErrAttemptNotFound):
 		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Ujian sudah ditutup; jawaban tidak dapat diubah")
 	case errors.Is(err, service.ErrQuestionNotInPart):
@@ -586,7 +594,7 @@ func (a *App) handlePesertaAnswers(c *fiber.Ctx) error {
 		items = append(items, fiber.Map{
 			"question_id": r.QuestionID.String(),
 			"part_index":  r.PartIndex,
-			"answer":      r.Answer,
+			"answer":      categorizeAnswerToClient(r.Answer, sess.AttemptID+r.QuestionID.String()),
 			"doubtful":    r.Doubtful,
 			"version":     r.Version,
 		})
@@ -618,6 +626,9 @@ func (a *App) handlePesertaNextPart(c *fiber.Ctx) error {
 	ev := attempt.EventPartDone
 	if c.Query("continue") == "1" {
 		ev = attempt.EventTransition
+		if a.schedulePaused(c, sess.ScheduleID) {
+			return apiErr(c, fiber.StatusConflict, "PAUSED", "Ujian sedang dijeda pengawas. Tunggu sebentar.")
+		}
 		if left := a.transitionLeft(c, sess.AttemptID, cfg.TransitionSec); left > 0 {
 			return apiErr(c, fiber.StatusConflict, "TRANSITION_WAIT",
 				fmt.Sprintf("Tunggu %d detik sebelum melanjutkan.", left))
@@ -633,6 +644,9 @@ func (a *App) handlePesertaNextPart(c *fiber.Ctx) error {
 	}
 	att, err := a.exams.ApplyEvent(c.UserContext(), attemptID, ev, 0)
 	if err != nil {
+		if errors.Is(err, attempt.ErrLastPart) {
+			return apiErr(c, fiber.StatusConflict, "LAST_PART", "Ini part terakhir. Tekan Selesai untuk mengumpulkan ujian.")
+		}
 		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Tidak dapat pindah part")
 	}
 	if ev == attempt.EventPartDone {
@@ -683,7 +697,8 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 		cur, gerr := a.exams.GetAttempt(c.UserContext(), attemptID)
 		timeUp := gerr == nil && cur.DeadlineAt != nil && cur.PausedAt == nil &&
 			!time.Now().Before(cur.DeadlineAt.Add(-5*time.Second))
-		if gerr == nil && !timeUp {
+		done := gerr == nil && (cur.Status == attempt.StatusSubmitted || cur.Status == attempt.StatusGraded)
+		if gerr == nil && !timeUp && !done {
 			if empty, uerr := a.unansweredInPart(c, scheduleID, attemptID, cur.CurrentPart); uerr == nil && empty > 0 {
 				return apiErr(c, fiber.StatusConflict, "VOID_NOT_ALLOWED",
 					fmt.Sprintf("Masih ada %d soal belum dijawab. Semua soal wajib dijawab.", empty))
@@ -694,23 +709,37 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 		time.Duration(cfg.MinSubmitMin)*time.Minute)
 	if err != nil {
 		if errors.Is(err, attempt.ErrMinSubmit) {
-			return apiErr(c, fiber.StatusConflict, "MIN_TIME", "Waktu minimum pengerjaan belum terpenuhi")
+			return a.minTimeError(c, attemptID, cfg.MinSubmitMin)
 		}
-		if errors.Is(err, attempt.ErrInvalidTransition) {
+		if !errors.Is(err, attempt.ErrInvalidTransition) {
+			a.log.Error("submit gagal", "err", err, "attempt", attemptID)
+			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyelesaikan ujian")
+		}
+		// Sudah dikumpulkan (klik ganda, atau kirim ulang setelah koneksi
+		// putus): balas seperti submit yang berhasil.
+		cur, gerr := a.exams.GetAttempt(c.UserContext(), attemptID)
+		if gerr != nil || (cur.Status != attempt.StatusSubmitted && cur.Status != attempt.StatusGraded) {
 			return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Ujian tidak dapat diselesaikan")
 		}
-		a.log.Error("submit gagal", "err", err, "attempt", attemptID)
-		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyelesaikan ujian")
+		att = cur
 	}
-	// Nilai dihitung setelah submit; kegagalan penilaian tidak membatalkan submit.
-	score, needsManual, gerr := a.exams.Grade(c.UserContext(), attemptID)
-	if gerr != nil {
-		a.log.Error("hitung nilai gagal", "err", gerr, "attempt", attemptID)
-	}
-	showScore := cfg.ShowResult && !needsManual
+	// Nilai dihitung setelah submit; kegagalan penilaian tidak membatalkan
+	// submit. Bila gagal, nilai tidak ditampilkan (bukan 0) dan worker
+	// menilai ulang nanti.
 	var scoreOut *float64
-	if showScore {
-		scoreOut = &score
+	if att.Status == attempt.StatusGraded && att.Score != nil {
+		scoreOut = att.Score
+	} else {
+		score, needsManual, gerr := a.exams.Grade(c.UserContext(), attemptID)
+		if gerr != nil {
+			a.log.Error("hitung nilai gagal", "err", gerr, "attempt", attemptID)
+		} else if !needsManual {
+			scoreOut = &score
+		}
+	}
+	showScore := cfg.ShowResult && scoreOut != nil
+	if !showScore {
+		scoreOut = nil
 	}
 	return apiOK(c, fiber.Map{
 		"status":      string(att.Status),
@@ -719,11 +748,34 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 	})
 }
 
+// minTimeError membalas penolakan MIN_TIME beserta jam ujian boleh
+// dikumpulkan (submit_open_at) dan sisa menitnya.
+func (a *App) minTimeError(c *fiber.Ctx, attemptID uuid.UUID, minSubmitMin int32) error {
+	msg := "Waktu minimum pengerjaan belum terpenuhi"
+	var openAt *time.Time
+	if cur, err := a.exams.GetAttempt(c.UserContext(), attemptID); err == nil {
+		openAt = submitOpenAt(cur.StartedAt, minSubmitMin)
+	}
+	if openAt != nil {
+		msg = minTimeMessage(*openAt, time.Now())
+	}
+	return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+		"ok":             false,
+		"code":           "MIN_TIME",
+		"error":          msg,
+		"submit_open_at": openAt,
+	})
+}
+
 // handlePesertaStatus mengembalikan status attempt.
 func (a *App) handlePesertaStatus(c *fiber.Ctx) error {
 	sess, ok := a.pesertaFromCookie(c)
 	if !ok {
 		return apiErr(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Silakan masuk dulu")
+	}
+	if sess.AttemptID == "" {
+		// Sudah login tapi belum memulai ujian.
+		return apiOK(c, fiber.Map{"status": "none", "server_time": time.Now()})
 	}
 	attemptID, err := uuid.Parse(sess.AttemptID)
 	if err != nil {
@@ -747,8 +799,10 @@ func (a *App) handlePesertaStatus(c *fiber.Ctx) error {
 	// Nilai hanya ditampilkan bila jadwal mengizinkan (view_result).
 	showResult, allowVoid := false, true
 	transitionLeft := int64(0)
+	var openAt *time.Time
 	if cfg, cerr := a.exams.GetScheduleConfig(c.UserContext(), att.ScheduleID); cerr == nil {
 		showResult, allowVoid = cfg.ShowResult, cfg.AllowVoid
+		openAt = submitOpenAt(att.StartedAt, cfg.MinSubmitMin)
 		if att.Status == attempt.StatusTransition {
 			transitionLeft = a.transitionLeft(c, sess.AttemptID, cfg.TransitionSec)
 		}
@@ -774,7 +828,8 @@ func (a *App) handlePesertaStatus(c *fiber.Ctx) error {
 		"submitted_at":    att.SubmittedAt,
 		"show_result":     showResult,
 		"score":           scoreOut,
-		"finish_text":     a.cfg.Exam.FinishText,
+		"finish_text":     a.finishText(c),
+		"submit_open_at":  openAt,
 		"allow_void":      allowVoid,
 		"transition_left": transitionLeft,
 	})

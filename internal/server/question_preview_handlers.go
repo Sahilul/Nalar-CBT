@@ -16,21 +16,21 @@ import (
 )
 
 func (a *App) handleQuestionPreview(c *fiber.Ctx) error {
-	bankID, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
-	}
 	qid, err := uuid.Parse(c.Params("qid"))
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "soal tidak ditemukan")
 	}
-	bank, err := a.banks.Get(c.UserContext(), bankID)
+	bank, err := a.bankFor(c, service.BankPreview)
 	if err != nil {
-		return a.bankNotFound(err)
+		return bankPageErr(err)
 	}
+	bankID := bank.ID
 	q, err := a.questions.Get(c.UserContext(), qid)
 	if err != nil {
 		return a.questionNotFound(err)
+	}
+	if q.BankID != bankID {
+		return fiber.NewError(fiber.StatusNotFound, "soal tidak ditemukan")
 	}
 	sess, groups, can, csrf, ok := a.masterCtx(c, "banksoal")
 	if !ok {
@@ -151,10 +151,14 @@ func answerSummary(q service.Question) string {
 }
 
 func (a *App) handleBankTransfer(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
+	b, err := a.bankFor(c, service.BankWrite)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
+		if b == nil {
+			return bankPageErr(err)
+		}
+		return c.Redirect(paths.Admin+"/banksoal/"+b.ID.String()+"/edit?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
 	}
+	id := b.ID
 	raw := strings.TrimSpace(c.FormValue("author_id"))
 	authorID, err := uuid.Parse(raw)
 	if err != nil {

@@ -1,17 +1,36 @@
 -- name: ListBankQuestionsForStats :many
-SELECT q.id, q.question_type, q.payload, q.answer_key, q.absolute_eval, q.sequence
+SELECT q.id, q.question_type, q.payload, q.answer_key, q.absolute_eval, q.case_sensitive,
+       q.sequence, q.created_at
 FROM questions q
 WHERE q.bank_id = $1
 ORDER BY q.sequence, q.id;
 
+-- name: ListBankGradedAttempts :many
+-- Populasi analisis: semua attempt yang sudah dinilai di jadwal yang memakai
+-- bank ini, termasuk yang tidak menjawab soal tertentu (dihitung salah).
+SELECT DISTINCT ea.id, ea.score, ea.submitted_at
+FROM exam_attempts ea
+JOIN exam_schedule_parts p ON p.schedule_id = ea.schedule_id
+WHERE p.bank_id = $1 AND ea.status = 'graded';
+
 -- name: ListBankAnswersForStats :many
-SELECT DISTINCT ON (aa.attempt_id, aa.question_id) aa.question_id, aa.attempt_id, aa.answer, ea.score
+SELECT DISTINCT ON (aa.attempt_id, aa.question_id) aa.question_id, aa.attempt_id, aa.answer
 FROM attempt_answers aa
 JOIN exam_attempts ea ON ea.id = aa.attempt_id
 JOIN questions q ON q.id = aa.question_id
 WHERE q.bank_id = $1
   AND ea.status = 'graded'
 ORDER BY aa.attempt_id, aa.question_id, aa.version DESC, aa.created_at DESC;
+
+-- name: ListBankReviewsForStats :many
+-- Nilai koreksi terbaru (0-100) tiap jawaban uraian bank ini.
+SELECT DISTINCT ON (er.attempt_id, er.question_id) er.attempt_id, er.question_id, er.score
+FROM essay_reviews er
+JOIN questions q ON q.id = er.question_id
+JOIN exam_attempts ea ON ea.id = er.attempt_id
+WHERE q.bank_id = $1
+  AND ea.status = 'graded'
+ORDER BY er.attempt_id, er.question_id, er.updated_at DESC;
 
 -- name: UpsertItemStatistic :exec
 INSERT INTO item_statistics (question_id, bank_id, sample_size, correct_count, p_value, discrimination, distractors, generated_at)
@@ -25,8 +44,8 @@ SET sample_size = EXCLUDED.sample_size,
     generated_at = now();
 
 -- name: UpsertBankStatistic :exec
-INSERT INTO bank_statistics (bank_id, sample_size, mean, std_dev, min_score, max_score, reliability, generated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+INSERT INTO bank_statistics (bank_id, sample_size, mean, std_dev, min_score, max_score, reliability, reliability_method, generated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
 ON CONFLICT (bank_id) DO UPDATE
 SET sample_size = EXCLUDED.sample_size,
     mean = EXCLUDED.mean,
@@ -34,6 +53,7 @@ SET sample_size = EXCLUDED.sample_size,
     min_score = EXCLUDED.min_score,
     max_score = EXCLUDED.max_score,
     reliability = EXCLUDED.reliability,
+    reliability_method = EXCLUDED.reliability_method,
     generated_at = now();
 
 -- name: ListItemStatistics :many

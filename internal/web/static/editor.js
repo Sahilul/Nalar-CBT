@@ -76,7 +76,7 @@
       file.setAttribute("data-media-file", "");
       drop.appendChild(file);
       drop.appendChild(el("span", "text-sm font-medium text-slate-700", "Klik untuk memilih " + label + " atau seret ke sini"));
-      drop.appendChild(el("span", "text-xs text-slate-500", kind === "audio" ? "MP3, WAV, OGG" : "JPG, PNG, GIF, WEBP, SVG"));
+      drop.appendChild(el("span", "text-xs text-slate-500", kind === "audio" ? "MP3, WAV, OGG, M4A" : "JPG, PNG, GIF, WEBP"));
       paneUp.appendChild(drop);
       var status = el("p", "mt-2 hidden text-xs");
       paneUp.appendChild(status);

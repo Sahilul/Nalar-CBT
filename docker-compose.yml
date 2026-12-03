@@ -17,6 +17,11 @@
 #   ADMIN_RESET_PASSWORD  lupa password admin: isi, deploy, login dengan
 #                         username "admin", lalu kosongkan lagi.
 #   POSTGRES_PASSWORD     hanya berlaku saat deploy pertama.
+#   METRICS_TOKEN         token Bearer untuk /metrics. Bila kosong, service
+#                         "secrets" membuat token acak di volume "secrets"
+#                         (lihat: docker compose exec app cat /run/nalar/metrics_token).
+#   TRUSTED_PROXIES       IP/CIDR proxy yang X-Forwarded-For-nya dipercaya.
+#                         Bawaan: jaringan privat Docker (Traefik Dokploy).
 #   TZ, LOG_LEVEL
 #
 # Postgres dan Redis tidak membuka port ke host; hanya app yang dijangkau
@@ -38,6 +43,10 @@ x-nalar-env: &nalar-env
   STORAGE_DRIVER: local
   STORAGE_DIR: /data/media
   METRICS_TOKEN: ${METRICS_TOKEN:-}
+  METRICS_TOKEN_FILE: /run/nalar/metrics_token
+  # App hanya dijangkau Traefik lewat jaringan Docker, jadi IP klien diambil
+  # dari X-Forwarded-For yang dikirim Traefik.
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12}
   ADMIN_RESET_PASSWORD: ${ADMIN_RESET_PASSWORD:-}
 
 services:
@@ -61,7 +70,10 @@ services:
           fi
         fi
         printf 'postgres://nalar:%s@postgres:5432/nalar?sslmode=disable' "$$(cat db_password)" > database_url
-        chmod 644 db_password database_url
+        if [ ! -s metrics_token ]; then
+          tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 40 > metrics_token
+        fi
+        chmod 644 db_password database_url metrics_token
         echo "rahasia siap"
     volumes:
       - secrets:/run/nalar

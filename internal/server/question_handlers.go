@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/google/uuid"
 
 	"nalar/internal/domain/question"
 	"nalar/internal/http/authmw"
@@ -34,19 +33,23 @@ func (a *App) handleQuestionNewRedirect(c *fiber.Ctx) error {
 }
 
 func (a *App) handleQuestionDelete(c *fiber.Ctx) error {
-	bankID, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
-	}
 	n, _ := strconv.Atoi(c.FormValue("n"))
 	if n < 1 {
 		n = 1
 	}
+	bank, err := a.bankFor(c, service.BankWrite)
+	if err != nil {
+		if bank == nil {
+			return bankPageErr(err)
+		}
+		return c.Redirect(fillURL(bank.ID, n, "err", bankErrMsg(err)), fiber.StatusSeeOther)
+	}
+	bankID := bank.ID
 	ids := collectIDs(c)
 	if len(ids) == 0 {
 		return c.Redirect(fillURL(bankID, n, "err", "Tidak ada soal dipilih"), fiber.StatusSeeOther)
 	}
-	if err := a.questions.Delete(c.UserContext(), ids); err != nil {
+	if err := a.questions.Delete(c.UserContext(), bankID, ids); err != nil {
 		return c.Redirect(fillURL(bankID, n, "err", questionErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.invalidatePaket(c, bankID)
@@ -433,6 +436,9 @@ func questionErrMsg(err error) string {
 	}
 	if errors.Is(err, service.ErrNotFound) {
 		return "Soal tidak ditemukan"
+	}
+	if errors.Is(err, service.ErrQuestionAnswered) || errors.Is(err, service.ErrBankLocked) || errors.Is(err, service.ErrBankNotOwner) {
+		return bankErrMsg(err)
 	}
 	if msg, ok := strings.CutPrefix(err.Error(), service.ErrValidation.Error()+": "); ok {
 		return msg

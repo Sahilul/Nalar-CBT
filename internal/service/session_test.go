@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func TestSessionInput(t *testing.T) {
@@ -34,6 +35,19 @@ func TestDateOutsideEvent(t *testing.T) {
 	}
 	if msg := dateOutsideEvent(*day(1), nil, nil); msg != "" {
 		t.Error("event tanpa tanggal menerima tanggal apa pun")
+	}
+}
+
+func TestEventDateOrder(t *testing.T) {
+	d := func(v string) pgtype.Date { x, _ := optionalDate(v); return x }
+	if err := eventDateOrder(d("2026-12-10"), d("2026-12-01")); !errors.Is(err, ErrValidation) {
+		t.Errorf("selesai sebelum mulai harus ditolak, dapat %v", err)
+	}
+	if err := eventDateOrder(d("2026-12-01"), d("2026-12-01")); err != nil {
+		t.Errorf("event satu hari harus diterima: %v", err)
+	}
+	if err := eventDateOrder(d(""), d("2026-12-01")); err != nil {
+		t.Errorf("tanggal mulai kosong harus diterima: %v", err)
 	}
 }
 

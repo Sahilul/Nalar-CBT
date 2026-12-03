@@ -122,6 +122,8 @@ type QuestionFillView struct {
 	Form           *QuestionFormView
 	Flash          string
 	Err            string
+	// Locked: bank terkunci, soal tidak bisa disimpan sampai kuncinya dibuka.
+	Locked bool
 }
 
 templ QuestionFillPage(sess SessionView, groups []NavGroup, can CanFunc, v QuestionFillView, csrf string) {
@@ -187,6 +189,9 @@ templ questionFillBody(can CanFunc, v QuestionFillView, csrf string) {
 		if v.Err != "" {
 			<div class="alert alert-err">{ v.Err }</div>
 		}
+		if v.Locked && v.Err == "" {
+			<div class="alert alert-warn">Bank soal ini terkunci. Soal bisa dilihat, tetapi perubahan tidak disimpan sampai kuncinya dibuka di daftar bank soal.</div>
+		}
 		if len(v.Slots) > 0 {
 			@questionNavModal(v)
 		}
@@ -231,7 +236,7 @@ templ questionFillForm(can CanFunc, v QuestionFillView, csrf string) {
 				<div class="alert alert-warn">Soal ini belum lengkap: { strings.Join(v.Form.Incomplete, ", ") }. Lengkapi di bawah sebelum bank soal dipakai ujian; cek kesiapan jadwal akan menolaknya.</div>
 			}
 			if v.Form.HasAnswers {
-				<div class="alert alert-warn">Soal ini sudah dijawab peserta. Mengubah kunci atau opsi dapat mengubah nilai; lakukan regrade di halaman Koreksi setelah menyimpan.</div>
+				<div class="alert alert-warn">Soal ini sudah dijawab peserta. Nilai yang sudah ada tidak berubah sendiri setelah kunci atau opsi diubah. Setelah menyimpan, buka Hasil ujian lalu pilih Nilai ulang untuk jadwal yang memakai bank ini.</div>
 			}
 			<form method="post" action={ templ.SafeURL(paths.Admin + "/banksoal/" + v.BankID + "/soal/isi") } class="space-y-4">
 				@csrfField(csrf)

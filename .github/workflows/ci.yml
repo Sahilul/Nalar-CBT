@@ -66,7 +66,9 @@ jobs:
           NALAR_TEST_INTEGRATION: "1"
           TEST_DATABASE_URL: postgres://nalar:nalar@localhost:5432/nalar_test?sslmode=disable
           TEST_REDIS_ADDR: localhost:6379
-        run: go test ./... -count=1
+        # -p 1: test integrasi tiap paket mengosongkan database dan Redis
+        # test yang sama, jadi paket dijalankan bergantian.
+        run: go test ./... -count=1 -p 1
 
   e2e:
     name: E2E Playwright
@@ -122,6 +124,11 @@ jobs:
           REDIS_ADDR: localhost:6379
           HTTP_HOST: 127.0.0.1
           HTTP_PORT: "9989"
+          # Tanpa MinIO: berkas disimpan di folder lokal.
+          STORAGE_DRIVER: local
+          STORAGE_DIR: /tmp/nalar-media
+          # Database kosong: akun admin dibuat dari sini (bukan halaman setup).
+          ADMIN_RESET_PASSWORD: e2e-admin-ci-123
         run: |
           /tmp/nalar &
           for i in $(seq 1 30); do
@@ -143,7 +150,8 @@ jobs:
       - name: Jalankan E2E
         env:
           BASE_URL: http://127.0.0.1:9989
-          ADMIN_PASS: ${{ secrets.E2E_ADMIN_PASS }}
+          ADMIN_USER: admin
+          ADMIN_PASS: e2e-admin-ci-123
           EXAM_NO: ${{ secrets.E2E_EXAM_NO }}
           EXAM_PASS: ${{ secrets.E2E_EXAM_PASS }}
           SCHEDULE_ID: ${{ secrets.E2E_SCHEDULE_ID }}

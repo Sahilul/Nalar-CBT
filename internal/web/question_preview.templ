@@ -5,7 +5,13 @@ import (
 	"fmt"
 
 	"nalar/internal/domain/question"
+	"nalar/internal/richtext"
 )
+
+// safeRich menyaring HTML isian soal sebelum dirender mentah. Soal baru sudah
+// disaring saat simpan; ini menutup data lama dan hasil impor yang belum
+// disimpan.
+func safeRich(s string) string { return richtext.Field(s) }
 
 // QuestionPreviewOption adalah satu opsi pada pratinjau soal.
 type QuestionPreviewOption struct {
@@ -95,7 +101,7 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 	<div class="space-y-4">
 		if v.Text != "" {
 			<div class="prose prose-sm max-w-none text-slate-800">
-				@templ.Raw(v.Text)
+				@templ.Raw(safeRich(v.Text))
 			</div>
 		}
 		if v.MediaID != "" {
@@ -118,7 +124,7 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 				for _, o := range v.Options {
 					<li class="flex items-start gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
 						<span class="font-medium text-slate-600">{ o.Key }.</span>
-						<span class="rte-view flex-1 text-slate-800">@templ.Raw(o.Text)</span>
+						<span class="rte-view flex-1 text-slate-800">@templ.Raw(safeRich(o.Text))</span>
 						if o.Correct {
 							<span class="badge badge-ok">Kunci</span>
 						}
@@ -138,8 +144,8 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 				<tbody class="divide-y divide-slate-100">
 					for _, p := range v.Pairs {
 						<tr>
-							<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(p.Left)</td>
-							<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(p.Right)</td>
+							<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(safeRich(p.Left))</td>
+							<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(safeRich(p.Right))</td>
 						</tr>
 					}
 				</tbody>
@@ -153,14 +159,14 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 					if i > 0 {
 						<span>, </span>
 					}
-					<span class="rte-view inline-block align-top">@templ.Raw(d)</span>
+					<span class="rte-view inline-block align-top">@templ.Raw(safeRich(d))</span>
 				}
 			</div>
 		}
 		if len(v.Items) > 0 {
 			<ol class="list-decimal space-y-1 pl-5 text-sm text-slate-800">
 				for _, it := range v.Items {
-					<li class="rte-view">@templ.Raw(it)</li>
+					<li class="rte-view">@templ.Raw(safeRich(it))</li>
 				}
 			</ol>
 		}
@@ -176,7 +182,7 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 				<tbody class="divide-y divide-slate-100">
 					for _, s := range v.Statements {
 						<tr>
-							<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(s.Text)</td>
+							<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(safeRich(s.Text))</td>
 							<td class="px-3 py-2 text-slate-600">{ s.Key }</td>
 						</tr>
 					}
@@ -191,14 +197,14 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 						<tr>
 							<th class="px-3 py-2"></th>
 							for _, col := range v.Columns {
-								<th class="rte-view px-3 py-2 normal-case">@templ.Raw(col)</th>
+								<th class="rte-view px-3 py-2 normal-case">@templ.Raw(safeRich(col))</th>
 							}
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-slate-100">
 						for _, r := range v.Rows {
 							<tr>
-								<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(r.Label)</td>
+								<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(safeRich(r.Label))</td>
 								for _, c := range r.Cells {
 									<td class="px-3 py-2 text-slate-600">{ c }</td>
 								}
@@ -212,10 +218,10 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 			<div class="grid grid-cols-1 gap-3 text-sm text-slate-700 sm:grid-cols-2">
 				for _, c := range v.Categories {
 					<div class="rounded-lg border border-slate-200 p-3">
-						<div class="rte-view mb-2 font-medium text-slate-900">@templ.Raw(c.Name)</div>
+						<div class="rte-view mb-2 font-medium text-slate-900">@templ.Raw(safeRich(c.Name))</div>
 						<ul class="list-disc space-y-1 pl-5">
 							for _, it := range c.Items {
-								<li class="rte-view">@templ.Raw(it)</li>
+								<li class="rte-view">@templ.Raw(safeRich(it))</li>
 							}
 						</ul>
 					</div>

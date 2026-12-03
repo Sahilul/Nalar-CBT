@@ -20,7 +20,11 @@ func (a *App) registerAuthRoutes(f *fiber.App) {
 	f.Get(authmw.LoginPath, a.handleLoginForm)
 	f.Post(authmw.LoginPath, a.handleLoginSubmit)
 	f.Post("/logout", a.handleLogout)
-	f.Get("/logout", a.handleLogout)
+	// GET /logout tidak mengeluarkan siapa pun (bisa dipicu <img> dari situs
+	// lain); keluar hanya lewat tombol Keluar (POST dengan token CSRF).
+	f.Get("/logout", func(c *fiber.Ctx) error {
+		return c.Redirect(authmw.LoginPath, fiber.StatusFound)
+	})
 }
 
 func (a *App) handleLoginForm(c *fiber.Ctx) error {
@@ -136,9 +140,22 @@ func (a *App) renderLoginError(c *fiber.Ctx, username, msg string) error {
 	return renderHTML(c, web.LoginPage(a.loginBrand(c), username, msg, csrf))
 }
 
+// handleLogout mengakhiri sesi. Token CSRF sesi wajib cocok supaya halaman
+// lain tidak bisa mengeluarkan admin.
 func (a *App) handleLogout(c *fiber.Ctx) error {
 	id := c.Cookies(authmw.CookieName)
 	if id != "" {
+		sess, err := a.auth.SessionStore().Get(c.UserContext(), id)
+		if err == nil {
+			token := c.Get(authmw.CSRFHeader)
+			if token == "" {
+				token = c.FormValue(authmw.CSRFFormField)
+			}
+			if token == "" || token != sess.CSRFToken {
+				return fiber.NewError(fiber.StatusForbidden, "token CSRF tidak valid")
+			}
+			authmw.WithSession(c, sess)
+		}
 		if err := a.auth.Logout(c.UserContext(), id); err != nil {
 			a.log.Error("logout gagal", "err", err)
 		}

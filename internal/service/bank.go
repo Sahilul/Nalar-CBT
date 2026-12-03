@@ -27,6 +27,13 @@ type BankLimit struct {
 	OptionCount int16 `json:"option_count"`
 }
 
+// Batas komposisi bank soal. Halaman isi soal menyiapkan satu nomor untuk
+// setiap soal di komposisi, jadi angka tanpa batas bisa menghabiskan memori.
+const (
+	MaxQuestionsPerType = 500
+	MaxQuestionsPerBank = 1000
+)
+
 // Batas jumlah pilihan jawaban bawaan PG/PGX.
 const (
 	MinOptionCount     = 2
@@ -246,12 +253,70 @@ func (s *BankService) TransferOwner(ctx context.Context, id, authorID uuid.UUID)
 	return nil
 }
 
-// Delete menghapus bank soal.
+// ErrBankInUse menandai bank yang masih dipakai jadwal ujian.
+var ErrBankInUse = errors.New("bank soal dipakai jadwal ujian")
+
+// Delete menghapus bank soal. Bank yang dipakai jadwal ujian ditolak dengan
+// ErrBankInUse (pesan menyebut kode bank), karena menghapusnya ikut
+// menghapus part jadwal dan mengubah nilai peserta.
 func (s *BankService) Delete(ctx context.Context, ids []uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return s.q.DeleteQuestionBanks(ctx, ids)
+	used, err := s.q.ListBanksInSchedules(ctx, ids)
+	if err != nil {
+		return err
+	}
+	if len(used) > 0 {
+		return fmt.Errorf("%w: %s", ErrBankInUse, strings.Join(used, ", "))
+	}
+	if err := s.q.DeleteQuestionBanks(ctx, ids); err != nil {
+		if IsForeignKeyViolation(err) {
+			return fmt.Errorf("%w: soalnya sudah dikoreksi", ErrBankInUse)
+		}
+		return err
+	}
+	return nil
+}
+
+// BankOp adalah jenis akses ke bank soal untuk CheckAccess.
+type BankOp int
+
+// Jenis akses bank soal.
+const (
+	// BankRead: membuka isi bank (daftar soal, cetak, kunci, statistik).
+	BankRead BankOp = iota
+	// BankPreview: pratinjau satu soal; guru lain boleh bila bank tidak terkunci.
+	BankPreview
+	// BankWrite: mengubah isi bank (soal, referensi, import, ubah, hapus).
+	// Ditolak selama bank terkunci, juga untuk admin.
+	BankWrite
+	// BankManage: kunci/buka kunci; pemilik atau peran selain guru.
+	BankManage
+)
+
+// ErrBankNotOwner menandai guru yang membuka bank milik guru lain.
+var ErrBankNotOwner = errors.New("bank soal milik guru lain")
+
+// BankActor adalah pengguna yang mengakses bank soal.
+type BankActor struct {
+	UserID uuid.UUID
+	// OwnOnly: hanya boleh bank miliknya sendiri (peran guru).
+	OwnOnly bool
+}
+
+// CheckAccess memeriksa akses actor ke bank b untuk op. Guru (OwnOnly) hanya
+// boleh bank miliknya, kecuali pratinjau bank yang tidak terkunci. Perubahan
+// isi bank terkunci ditolak untuk semua peran; buka kuncinya dulu.
+func CheckAccess(b *QuestionBank, actor BankActor, op BankOp) error {
+	owner := b.AuthorID == actor.UserID
+	if actor.OwnOnly && !owner && !(op == BankPreview && !b.IsLocked) {
+		return ErrBankNotOwner
+	}
+	if op == BankWrite && b.IsLocked {
+		return ErrBankLocked
+	}
+	return nil
 }
 
 // Duplicate menyalin bank soal beserta komposisinya.
@@ -342,9 +407,16 @@ func validateBank(in BankInput) error {
 	}
 	total := int32(0)
 	for _, l := range in.Limits {
-		if question.Type(l.QuestionType).Valid() && l.MaxQuestions > 0 {
-			total += l.MaxQuestions
+		if !question.Type(l.QuestionType).Valid() || l.MaxQuestions <= 0 {
+			continue
 		}
+		if l.MaxQuestions > MaxQuestionsPerType {
+			return fmt.Errorf("%w: jumlah soal %s paling banyak %d", ErrValidation, question.Type(l.QuestionType).String(), MaxQuestionsPerType)
+		}
+		total += l.MaxQuestions
+	}
+	if total > MaxQuestionsPerBank {
+		return fmt.Errorf("%w: total soal dalam satu bank paling banyak %d (sekarang %d)", ErrValidation, MaxQuestionsPerBank, total)
 	}
 	if total == 0 {
 		return fmt.Errorf("%w: komposisi soal wajib diisi, minimal satu tipe dengan jumlah soal lebih dari 0", ErrValidation)
@@ -362,4 +434,13 @@ func clampOptionCount(n int16) int16 {
 		return MaxOptionCount
 	}
 	return n
+}
+
+// IsForeignKeyViolation melaporkan galat Postgres 23503 (baris masih dirujuk).
+func IsForeignKeyViolation(err error) bool {
+	var pgErr interface{ SQLState() string }
+	if errors.As(err, &pgErr) {
+		return pgErr.SQLState() == "23503"
+	}
+	return false
 }

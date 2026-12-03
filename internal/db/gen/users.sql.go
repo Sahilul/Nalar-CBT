@@ -13,6 +13,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActiveAdminsExcept = `-- name: CountActiveAdminsExcept :one
+SELECT count(*)::bigint
+FROM users u
+JOIN roles r ON r.id = u.role_id
+WHERE r.code = 'admin' AND u.is_active AND NOT (u.id = ANY($1::uuid[]))
+`
+
+// Jumlah admin aktif selain id yang diberikan.
+func (q *Queries) CountActiveAdminsExcept(ctx context.Context, ids []uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveAdminsExcept, ids)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countActiveAdminsIn = `-- name: CountActiveAdminsIn :one
+SELECT count(*)::bigint
+FROM users u
+JOIN roles r ON r.id = u.role_id
+WHERE r.code = 'admin' AND u.is_active AND u.id = ANY($1::uuid[])
+`
+
+// Jumlah admin aktif di antara id yang diberikan.
+func (q *Queries) CountActiveAdminsIn(ctx context.Context, ids []uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveAdminsIn, ids)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countUsers = `-- name: CountUsers :one
 SELECT count(*)::bigint
 FROM users u

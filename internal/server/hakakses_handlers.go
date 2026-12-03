@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 
 	"nalar/internal/http/authmw"
+	"nalar/internal/service"
 	"nalar/internal/web"
 )
 
@@ -32,8 +33,12 @@ func (a *App) handleHakAkses(c *fiber.Ctx) error {
 		return err
 	}
 	cols := make([]web.RoleCol, 0, len(roles))
+	var adminID int16
 	for _, r := range roles {
 		cols = append(cols, web.RoleCol{ID: r.ID, Code: r.Code, Name: r.Name})
+		if r.Code == service.AdminRole {
+			adminID = r.ID
+		}
 	}
 	perms, err := a.perms.Matrix(c.UserContext())
 	if err != nil {
@@ -44,9 +49,14 @@ func (a *App) handleHakAkses(c *fiber.Ctx) error {
 		if p.Module == "kompetensi" {
 			continue // fitur kompetensi tidak lagi ditampilkan
 		}
+		// Role admin selalu memegang semua izin (lihat AuthService.Permissions).
+		ids := p.RoleIDs
+		if adminID != 0 && !hasRoleID(ids, adminID) {
+			ids = append(ids, adminID)
+		}
 		rows = append(rows, web.PermRowView{
 			ID: p.ID, Code: p.Code, Module: p.Module, Action: p.Action,
-			Description: p.Description, RoleIDs: p.RoleIDs,
+			Description: p.Description, RoleIDs: ids,
 		})
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
@@ -74,10 +84,11 @@ func (a *App) handleHakAksesSave(c *fiber.Ctx) error {
 			byRole[key] = append(byRole[key], int32(n)) //nolint:gosec // id izin kecil
 		}
 	})
-	// Role yang tidak ditandai di body tidak diubah (form parsial).
+	// Role yang tidak ditandai di body tidak diubah (form parsial). Izin role
+	// admin tidak bisa diubah: admin selalu memegang semua izin.
 	for _, r := range roles {
 		key := "perm_" + strconv.Itoa(int(r.ID))
-		if !present["role_"+strconv.Itoa(int(r.ID))] {
+		if r.Code == service.AdminRole || !present["role_"+strconv.Itoa(int(r.ID))] {
 			continue
 		}
 		if err := a.perms.SaveRolePermissions(c.UserContext(), r.ID, byRole[key]); err != nil {
@@ -86,4 +97,13 @@ func (a *App) handleHakAksesSave(c *fiber.Ctx) error {
 	}
 	a.audit(c, "setting.hak_akses", "", nil)
 	return c.Redirect(paths.Admin+"/hak-akses?ok="+url.QueryEscape("Hak akses disimpan"), fiber.StatusSeeOther)
+}
+
+func hasRoleID(ids []int16, id int16) bool {
+	for _, v := range ids {
+		if v == id {
+			return true
+		}
+	}
+	return false
 }

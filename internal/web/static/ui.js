@@ -263,17 +263,34 @@
       row.appendChild(yes);
       card.appendChild(row);
       ov.appendChild(card);
+      var opener = document.activeElement;
       document.body.appendChild(ov);
       function done(v) {
         document.removeEventListener("keydown", onKey, true);
         ov.remove();
+        // Fokus kembali ke elemen pembuka dialog.
+        if (opener && opener.focus && document.contains(opener)) opener.focus();
         resolve(v);
       }
       function ok() { done(opts.prompt ? input.value : true); }
       function cancel() { done(opts.prompt ? null : false); }
+      // Enter hanya menjalankan aksi bila fokus di tombol Ya (atau kotak
+      // isian prompt); Enter di Batal membatalkan. Tab berputar di dalam dialog.
       function onKey(e) {
-        if (e.key === "Escape") { e.preventDefault(); cancel(); }
-        else if (e.key === "Enter" && (input ? document.activeElement === input : true)) { e.preventDefault(); ok(); }
+        var a = document.activeElement;
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); }
+        else if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          if (a === yes || (input && a === input)) ok();
+          else if (a === no) cancel();
+        } else if (e.key === "Tab") {
+          var f = Array.prototype.slice.call(card.querySelectorAll("input,button"));
+          var i = f.indexOf(a);
+          e.preventDefault();
+          if (e.shiftKey) f[i <= 0 ? f.length - 1 : i - 1].focus();
+          else f[i < 0 || i === f.length - 1 ? 0 : i + 1].focus();
+        }
       }
       document.addEventListener("keydown", onKey, true);
       yes.addEventListener("click", ok);
@@ -309,15 +326,17 @@
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("button[data-confirm]");
     if (!b || b._confirmed) return;
+    // data-confirm-ok mengganti teks tombol Ya untuk aksi selain hapus.
+    var okText = b.getAttribute("data-confirm-ok") || "Ya, hapus";
     // Tombol contoh (Acuan UI) tanpa form: cukup tampilkan dialognya.
     if (b.type !== "submit") {
-      window.NalarUI.confirm(b.getAttribute("data-confirm"), { danger: true, okText: "Ya, hapus" });
+      window.NalarUI.confirm(b.getAttribute("data-confirm"), { danger: true, okText: okText });
       return;
     }
     var f = b.form;
     if (!f) return;
     e.preventDefault();
-    window.NalarUI.confirm(b.getAttribute("data-confirm"), { danger: true, okText: "Ya, hapus" }).then(function (ok) {
+    window.NalarUI.confirm(b.getAttribute("data-confirm"), { danger: true, okText: okText }).then(function (ok) {
       if (!ok) return;
       if (f.requestSubmit) f.requestSubmit(b); else { b._confirmed = true; b.click(); }
     });
@@ -387,6 +406,14 @@
     var start = (st.page - 1) * st.per, end = start + st.per;
     rows.forEach(function (r) { r.hidden = true; });
     hits.slice(start, end).forEach(function (r) { r.hidden = false; });
+    // Centang di baris yang tersembunyi (saringan atau halaman lain) dilepas
+    // supaya aksi massal hanya mengenai baris yang terlihat.
+    var unchecked = 0;
+    rows.forEach(function (r) {
+      if (!r.hidden) return;
+      r.querySelectorAll("input[type=checkbox][name=ids]:checked").forEach(function (c) { c.checked = false; unchecked++; });
+    });
+    if (unchecked) syncSelection(card);
     var bar = card.querySelector("[data-pager-bar]");
     if (bar) {
       var info = bar.querySelector("[data-role=info]");
@@ -412,6 +439,12 @@
   });
   // Pilih banyak: [data-select-all] mencentang baris yang tampil; [data-selcount]
   // di kartu yang sama menghitung input[name=ids] yang tercentang.
+  function syncSelection(card) {
+    var n = card.querySelectorAll("input[type=checkbox][name=ids]:checked").length;
+    card.querySelectorAll("[data-selcount]").forEach(function (el) { el.textContent = n; });
+    card.querySelectorAll("[data-needs-selection]").forEach(function (b) { b.disabled = n === 0; });
+    card.querySelectorAll("[data-select-all]").forEach(function (a) { if (!n) a.checked = false; });
+  }
   document.addEventListener("change", function (e) {
     var t = e.target;
     if (!t.matches || !t.matches("[data-select-all], input[type=checkbox][name=ids]")) return;
@@ -420,9 +453,7 @@
     if (t.matches("[data-select-all]")) {
       card.querySelectorAll("tbody tr:not([hidden]) input[type=checkbox][name=ids]").forEach(function (c) { c.checked = t.checked; });
     }
-    var n = card.querySelectorAll("input[type=checkbox][name=ids]:checked").length;
-    card.querySelectorAll("[data-selcount]").forEach(function (el) { el.textContent = n; });
-    card.querySelectorAll("[data-needs-selection]").forEach(function (b) { b.disabled = n === 0; });
+    syncSelection(card);
   });
 
   // Kirim berkas (multipart, field "file") lalu tampilkan respons JSON {ok, summary, errors[], error} lewat dialog kustom.
@@ -705,6 +736,8 @@
   document.addEventListener("input", function (e) {
     var f = e.target.form;
     if (!f || !f.hasAttribute("data-autosearch") || e.target.tagName === "SELECT") return;
+    // Kotak "Cari..." di dalam dropdown filter hanya menyaring pilihannya.
+    if (e.target.classList.contains("dd-search")) return;
     clearTimeout(asTimer);
     asTimer = setTimeout(function () { autoSearch(f); }, 350);
   });
@@ -797,9 +830,18 @@
     var s = e.target;
     if (s.matches && s.matches("select[data-nav]") && s.value) location.href = s.value;
     // Pilihan yang menentukan isi form lain (mis. event jadwal menentukan
-    // pilihan ruang): muat ulang halaman dengan parameter itu.
+    // pilihan ruang): muat ulang halaman dengan parameter itu. Dengan
+    // data-nav-keep, isian form yang sudah diisi ikut dibawa (keep=1) agar
+    // handler bisa mengisinya kembali.
     if (s.matches && s.matches("select[data-nav-param]")) {
       var u = new URL(location.href);
+      if (s.hasAttribute("data-nav-keep") && s.form) {
+        u.search = "";
+        new FormData(s.form).forEach(function (v, k) {
+          if (k !== "_csrf" && typeof v === "string") u.searchParams.append(k, v);
+        });
+        u.searchParams.set("keep", "1");
+      }
       u.searchParams.set(s.getAttribute("data-nav-param"), s.value);
       location.href = u.toString();
     }
@@ -838,6 +880,8 @@
       document.querySelectorAll("details[data-menu-float][open]").forEach(placeFloat);
     }, true);
   });
+  // Fase capture: berjalan sebelum handler Escape modal (ui.js, pages.js,
+  // members.js), yang melihat defaultPrevented dan tidak ikut menutup.
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape") return;
     var d = document.querySelector("details[data-menu][open]");
@@ -845,7 +889,7 @@
     e.preventDefault(); // modal di sekitarnya tidak ikut tertutup
     d.open = false;
     d.querySelector("summary").focus();
-  });
+  }, true);
 
   function init() {
     scan(document);

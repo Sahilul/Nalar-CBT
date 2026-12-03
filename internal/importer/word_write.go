@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/uuid"
 	xhtml "golang.org/x/net/html"
 
 	"nalar/internal/domain/question"
@@ -633,16 +634,31 @@ func extForMime(m string) string {
 // MediaRefFromDesc membaca penanda Media dari alt text gambar Word.
 // Dipakai importer: gambar yang tidak diganti memakai ID Media lama.
 func mediaRefFromDesc(desc string, data []byte) (string, bool) {
+	return mediaRefFromSum(desc, imageSum(data))
+}
+
+// imageSum adalah sidik isi gambar yang ditulis di alt text templat.
+func imageSum(data []byte) string {
+	h := sha256.Sum256(data)
+	return hex.EncodeToString(h[:4])
+}
+
+// mediaRefFromSum seperti mediaRefFromDesc dengan sidik yang sudah dihitung.
+func mediaRefFromSum(desc, sum string) (string, bool) {
 	rest, ok := strings.CutPrefix(desc, mediaDescPrefix)
 	if !ok {
 		return "", false
 	}
-	id, sum, ok := strings.Cut(rest, ":")
-	if !ok || len(id) != 36 {
+	id, want, ok := strings.Cut(rest, ":")
+	if !ok {
 		return "", false
 	}
-	h := sha256.Sum256(data)
-	return id, hex.EncodeToString(h[:4]) == sum
+	// ID wajib UUID: nilainya ditulis ke HTML soal.
+	u, err := uuid.Parse(id)
+	if err != nil {
+		return "", false
+	}
+	return u.String(), want == sum
 }
 
 // Paket .docx.

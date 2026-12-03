@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"nalar/internal/paths"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // Type adalah kode tipe soal 1..16 sesuai PLAN.md §1.4.
@@ -116,12 +118,14 @@ func UpgradeLegacyPayload(t Type, payload json.RawMessage) (Type, json.RawMessag
 
 // ImageHTML adalah tag gambar Media untuk disisipkan di teks soal atau opsi,
 // sama dengan yang disisipkan editor. Opsi bergambar ditulis begini (bukan
-// lewat Option.MediaID) supaya bisa disunting di editor PG/PGX.
+// lewat Option.MediaID) supaya bisa disunting di editor PG/PGX. ID yang
+// bukan UUID diabaikan supaya tidak bisa menyisipkan atribut/tag.
 func ImageHTML(mediaID string) string {
-	id := strings.TrimSpace(mediaID)
-	if id == "" {
+	u, err := uuid.Parse(strings.TrimSpace(mediaID))
+	if err != nil {
 		return ""
 	}
+	id := u.String()
 	return `<img src="` + paths.Admin + `/media/` + id + `/file" alt="" data-media-id="` + id + `">`
 }
 

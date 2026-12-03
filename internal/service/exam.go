@@ -154,30 +154,7 @@ func (s *ExamService) GetAttempt(ctx context.Context, id uuid.UUID) (Attempt, er
 
 // StartAttempt memulai attempt dan menyimpan state ke DB.
 func (s *ExamService) StartAttempt(ctx context.Context, id uuid.UUID, duration, minSubmit time.Duration) (Attempt, error) {
-	cur, err := s.GetAttempt(ctx, id)
-	if err != nil {
-		return Attempt{}, err
-	}
-	state := attempt.Attempt{
-		Status:    cur.Status,
-		MinSubmit: minSubmit,
-		Duration:  duration,
-	}
-	if cur.StartedAt != nil {
-		state.StartedAt = *cur.StartedAt
-	}
-	if cur.DeadlineAt != nil {
-		state.DeadlineAt = *cur.DeadlineAt
-	}
-	next, err := attempt.Apply(state, attempt.EventStart, time.Now())
-	if err != nil {
-		return Attempt{}, err
-	}
-	if err := s.saveState(ctx, id, next); err != nil {
-		return Attempt{}, err
-	}
-	s.changed(id)
-	return s.GetAttempt(ctx, id)
+	return s.applyEvent(ctx, id, attempt.EventStart, attempt.Attempt{MinSubmit: minSubmit, Duration: duration})
 }
 
 // ApplyEvent menerapkan event state machine ke attempt.
@@ -191,7 +168,30 @@ func (s *ExamService) ApplyBlur(ctx context.Context, id uuid.UUID, autoBlock boo
 	return s.applyEvent(ctx, id, attempt.EventBlur, attempt.Attempt{AutoBlock: autoBlock, MaxCounterOut: maxBlur})
 }
 
+// ErrAttemptBusy dikembalikan bila attempt terus diubah proses lain sehingga
+// event tidak bisa diterapkan setelah beberapa kali mencoba.
+var ErrAttemptBusy = errors.New("attempt sedang diubah, coba lagi")
+
+// errVersionConflict menandai versi attempt berubah sejak dibaca.
+var errVersionConflict = errors.New("versi attempt berubah")
+
+// maxStateRetries membatasi pengulangan saat versi attempt bentrok.
+const maxStateRetries = 5
+
+// applyEvent membaca attempt, menerapkan event, lalu menyimpan hasilnya
+// hanya bila versi attempt belum berubah. Bila berubah (misalnya pengawas
+// menambah waktu di saat yang sama), event dihitung ulang dari data terbaru.
 func (s *ExamService) applyEvent(ctx context.Context, id uuid.UUID, ev attempt.Event, opts attempt.Attempt) (Attempt, error) {
+	for i := 0; i < maxStateRetries; i++ {
+		att, err := s.tryApplyEvent(ctx, id, ev, opts)
+		if !errors.Is(err, errVersionConflict) {
+			return att, err
+		}
+	}
+	return Attempt{}, ErrAttemptBusy
+}
+
+func (s *ExamService) tryApplyEvent(ctx context.Context, id uuid.UUID, ev attempt.Event, opts attempt.Attempt) (Attempt, error) {
 	cur, err := s.GetAttempt(ctx, id)
 	if err != nil {
 		return Attempt{}, err
@@ -199,12 +199,20 @@ func (s *ExamService) applyEvent(ctx context.Context, id uuid.UUID, ev attempt.E
 	state := attempt.Attempt{
 		Status:        cur.Status,
 		MinSubmit:     opts.MinSubmit,
+		Duration:      opts.Duration,
 		AutoBlock:     opts.AutoBlock,
 		MaxCounterOut: opts.MaxCounterOut,
 		BlurCount:     int(cur.BlurCount),
 		Blocked:       cur.Blocked,
 		CurrentPart:   int(cur.CurrentPart),
 		PausedTotal:   cur.PausedTotal,
+	}
+	if ev == attempt.EventPartDone {
+		n, cerr := s.q.CountScheduleParts(ctx, cur.ScheduleID)
+		if cerr != nil {
+			return Attempt{}, cerr
+		}
+		state.PartCount = int(n)
 	}
 	if cur.PausedAt != nil {
 		state.PausedAt = *cur.PausedAt
@@ -222,40 +230,98 @@ func (s *ExamService) applyEvent(ctx context.Context, id uuid.UUID, ev attempt.E
 	if err != nil {
 		return Attempt{}, err
 	}
-	if err := s.saveState(ctx, id, next); err != nil {
-		return Attempt{}, err
-	}
-	if next.Status == attempt.StatusSubmitted {
-		// Kunci jawaban agar kiriman yang masih di jalan ditolak secara
-		// atomik; penilaian sesudah ini membaca keadaan final.
-		if err := s.store.LockAnswers(ctx, id.String()); err != nil {
-			return Attempt{}, err
-		}
-	}
-	if err := s.q.InsertAttemptEvent(ctx, gen.InsertAttemptEventParams{
-		AttemptID: id,
-		Kind:      string(ev),
-		Payload:   []byte("{}"),
-	}); err != nil {
+	if err := s.commitState(ctx, cur, next, ev); err != nil {
 		return Attempt{}, err
 	}
 	s.changed(id)
-	return s.GetAttempt(ctx, id)
+	if got, gerr := s.GetAttempt(ctx, id); gerr == nil {
+		return got, nil
+	}
+	// Status sudah tersimpan; jangan laporkan gagal hanya karena baca ulang gagal.
+	return withState(cur, next), nil
 }
 
-func (s *ExamService) saveState(ctx context.Context, id uuid.UUID, st attempt.Attempt) error {
-	return s.q.UpdateAttemptState(ctx, gen.UpdateAttemptStateParams{
-		ID:            id,
-		Status:        string(st.Status),
-		CurrentPart:   int32(st.CurrentPart), //nolint:gosec // part kecil
-		StartedAt:     tsPtr(st.StartedAt),
-		DeadlineAt:    tsPtr(st.DeadlineAt),
-		PausedTotalMs: st.PausedTotal.Milliseconds(),
-		PausedAt:      tsPtr(st.PausedAt),
-		SubmittedAt:   tsPtr(st.SubmittedAt),
-		BlurCount:     int32(st.BlurCount), //nolint:gosec // counter kecil
-		Blocked:       st.Blocked,
-	})
+// commitState menyimpan state baru dan event-nya dalam satu transaksi. Saat
+// attempt diserahkan, jawaban di Redis dikunci sebelum commit; bila commit
+// gagal, kunci dilepas lagi sehingga attempt tetap bisa dikerjakan dan
+// diserahkan ulang.
+func (s *ExamService) commitState(ctx context.Context, cur Attempt, next attempt.Attempt, ev attempt.Event) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.q.WithTx(tx)
+	n, err := q.UpdateAttemptState(ctx, stateParams(cur.ID, cur.Version, next))
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return errVersionConflict
+	}
+	if err := q.InsertAttemptEvent(ctx, gen.InsertAttemptEventParams{
+		AttemptID: cur.ID,
+		Kind:      string(ev),
+		Payload:   []byte("{}"),
+	}); err != nil {
+		return err
+	}
+	locked := false
+	if next.Status == attempt.StatusSubmitted && cur.Status != attempt.StatusSubmitted {
+		// Kunci jawaban agar kiriman yang masih di jalan ditolak secara
+		// atomik; penilaian sesudah ini membaca keadaan final.
+		if err := s.store.LockAnswers(ctx, cur.ID.String()); err != nil {
+			return err
+		}
+		locked = true
+	}
+	if err := tx.Commit(ctx); err != nil {
+		if locked {
+			_ = s.store.UnlockAnswers(context.WithoutCancel(ctx), cur.ID.String())
+		}
+		return err
+	}
+	return nil
+}
+
+// withState menyalin state hasil event ke Attempt lama (cadangan bila baca
+// ulang setelah commit gagal).
+func withState(cur Attempt, st attempt.Attempt) Attempt {
+	out := cur
+	out.Status = st.Status
+	out.CurrentPart = int32(st.CurrentPart) //nolint:gosec // part kecil
+	out.BlurCount = int32(st.BlurCount)     //nolint:gosec // counter kecil
+	out.Blocked = st.Blocked
+	out.PausedTotal = st.PausedTotal
+	out.StartedAt = optTime(st.StartedAt)
+	out.DeadlineAt = optTime(st.DeadlineAt)
+	out.PausedAt = optTime(st.PausedAt)
+	out.SubmittedAt = optTime(st.SubmittedAt)
+	out.Version = cur.Version + 1
+	return out
+}
+
+func optTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
+func stateParams(id uuid.UUID, version int64, st attempt.Attempt) gen.UpdateAttemptStateParams {
+	return gen.UpdateAttemptStateParams{
+		ID:              id,
+		Status:          string(st.Status),
+		CurrentPart:     int32(st.CurrentPart), //nolint:gosec // part kecil
+		StartedAt:       tsPtr(st.StartedAt),
+		DeadlineAt:      tsPtr(st.DeadlineAt),
+		PausedTotalMs:   st.PausedTotal.Milliseconds(),
+		PausedAt:        tsPtr(st.PausedAt),
+		SubmittedAt:     tsPtr(st.SubmittedAt),
+		BlurCount:       int32(st.BlurCount), //nolint:gosec // counter kecil
+		Blocked:         st.Blocked,
+		ExpectedVersion: version,
+	}
 }
 
 func tsPtr(t time.Time) pgtype.Timestamptz {
@@ -282,46 +348,59 @@ func RandomSeed() int64 {
 	return int64(binary.BigEndian.Uint64(b[:])) //nolint:gosec // seed acak
 }
 
-// FlushAnswers menulis entri autosave ke Postgres (dipakai worker).
+// FlushAnswers menulis entri autosave ke Postgres (dipakai worker). Hasilnya
+// sejajar dengan entries: nil berarti entri selesai (tersimpan atau sengaja
+// dibuang) dan boleh di-ack; selain nil berarti entri harus dicoba lagi.
 //
 // Entri yang dibuat sebelum attempt dimulai (misalnya sisa antrean sebelum
 // pengawas mereset attempt) dibuang agar jawaban lama tidak hidup kembali.
-func (s *ExamService) FlushAnswers(ctx context.Context, entries []exam.AutosaveEntry) error {
-	started := make(map[uuid.UUID]*time.Time)
-	for _, e := range entries {
+// Entri milik attempt yang sudah dihapus juga dibuang.
+func (s *ExamService) FlushAnswers(ctx context.Context, entries []exam.AutosaveEntry) []error {
+	type attemptInfo struct {
+		started *time.Time
+		err     error
+	}
+	infos := make(map[uuid.UUID]attemptInfo)
+	errs := make([]error, len(entries))
+	for i, e := range entries {
 		attemptID, err := uuid.Parse(e.AttemptID)
 		if err != nil {
 			continue
 		}
-		st, seen := started[attemptID]
+		info, seen := infos[attemptID]
 		if !seen {
 			att, gerr := s.GetAttempt(ctx, attemptID)
-			if gerr != nil {
-				started[attemptID] = nil
-				continue
+			switch {
+			case gerr == nil:
+				info.started = att.StartedAt
+			case errors.Is(gerr, pgx.ErrNoRows):
+				// Attempt sudah dihapus: entri dibuang.
+			default:
+				info.err = gerr
 			}
-			st = att.StartedAt
-			started[attemptID] = st
+			infos[attemptID] = info
 		}
-		if st == nil || e.At.Before(*st) {
+		if info.err != nil {
+			errs[i] = info.err
+			continue
+		}
+		if info.started == nil || e.At.Before(*info.started) {
 			continue
 		}
 		questionID, err := uuid.Parse(e.QuestionID)
 		if err != nil {
 			continue
 		}
-		if err := s.q.UpsertAnswer(ctx, gen.UpsertAnswerParams{
+		errs[i] = s.q.UpsertAnswer(ctx, gen.UpsertAnswerParams{
 			AttemptID:  attemptID,
 			QuestionID: questionID,
 			PartIndex:  int32(e.PartIndex), //nolint:gosec // part kecil
 			Answer:     e.Answer,
 			IsDoubtful: e.Doubtful,
 			Version:    e.Version,
-		}); err != nil {
-			return err
-		}
+		})
 	}
-	return nil
+	return errs
 }
 
 // Answer adalah jawaban peserta.
@@ -692,15 +771,42 @@ func (s *ExamService) Grade(ctx context.Context, attemptID uuid.UUID) (float64, 
 	}
 	score, needsManual := res.Score, res.NeedsManual
 	if !needsManual {
-		if err := s.q.SetAttemptScore(ctx, gen.SetAttemptScoreParams{
+		n, err := s.q.SetAttemptScore(ctx, gen.SetAttemptScoreParams{
 			ID:    attemptID,
 			Score: numericFromFloat(score),
-		}); err != nil {
+		})
+		if err != nil {
 			return 0, false, err
+		}
+		if n == 0 {
+			// Attempt di-reset atau belum dikumpulkan saat dinilai.
+			return 0, false, ErrNotSubmitted
 		}
 		s.changed(attemptID)
 	}
 	return score, needsManual, nil
+}
+
+// ErrNotSubmitted dikembalikan Grade bila attempt tidak berstatus dikumpulkan.
+var ErrNotSubmitted = errors.New("attempt belum dikumpulkan")
+
+// eventGradeManual menandai attempt yang menunggu koreksi esai, supaya
+// worker tidak menilainya ulang terus-menerus.
+const eventGradeManual = "grade_manual"
+
+// ListUngradedSubmitted mengambil attempt yang sudah dikumpulkan tapi belum
+// bernilai dan belum ditandai menunggu koreksi esai.
+func (s *ExamService) ListUngradedSubmitted(ctx context.Context, limit int32) ([]uuid.UUID, error) {
+	return s.q.ListUngradedSubmitted(ctx, limit)
+}
+
+// MarkManualGrading mencatat bahwa attempt menunggu koreksi esai.
+func (s *ExamService) MarkManualGrading(ctx context.Context, attemptID uuid.UUID) error {
+	return s.q.InsertAttemptEvent(ctx, gen.InsertAttemptEventParams{
+		AttemptID: attemptID,
+		Kind:      eventGradeManual,
+		Payload:   []byte("{}"),
+	})
 }
 
 // Evaluate menilai attempt tanpa menyimpan: nilai akhir, nilai per part, dan
@@ -727,9 +833,9 @@ func (s *ExamService) Evaluate(ctx context.Context, attemptID uuid.UUID) (GradeR
 			}
 		}
 	}
-	questions := map[uuid.UUID]gen.ListQuestionsForGradingRow{}
+	questions := map[uuid.UUID]gen.ListQuestionsForEvaluateRow{}
 	if len(ids) > 0 {
-		rows, qerr := s.q.ListQuestionsForGrading(ctx, ids)
+		rows, qerr := s.q.ListQuestionsForEvaluate(ctx, ids)
 		if qerr != nil {
 			return GradeResult{}, qerr
 		}
@@ -763,13 +869,22 @@ func (s *ExamService) Evaluate(ctx context.Context, attemptID uuid.UUID) (GradeR
 			}
 			q := question.Question{Type: question.Type(pq.Type)}
 			if row, ok := questions[id]; ok {
+				// Soal yang ditambahkan setelah attempt dikumpulkan tidak
+				// pernah dilihat peserta, jadi tidak ikut dinilai (Nilai ulang).
+				if att.SubmittedAt != nil && row.CreatedAt.After(*att.SubmittedAt) {
+					continue
+				}
 				// Payload tidak diperlukan untuk penilaian, jadi kunci
-				// jawaban di-unmarshal langsung tanpa validasi payload.
+				// jawaban di-unmarshal langsung tanpa validasi payload;
+				// hanya kolom matriks yang dipakai (nilai per baris).
 				q.Type = question.Type(row.QuestionType)
 				q.AbsoluteEval = row.AbsoluteEval
 				q.CaseSensitive = row.CaseSensitive
 				if len(row.AnswerKey) > 0 {
 					_ = json.Unmarshal(row.AnswerKey, &q.AnswerKey)
+				}
+				if len(row.Columns) > 0 {
+					_ = json.Unmarshal(row.Columns, &q.Payload.Columns)
 				}
 			}
 			gp.Questions = append(gp.Questions, GradeQuestion{ID: id, Question: q})

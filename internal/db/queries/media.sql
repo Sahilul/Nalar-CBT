@@ -35,6 +35,10 @@ WHERE ($1::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR m.folder_id = 
   AND (sqlc.narg('trashed')::boolean IS NULL
        OR (sqlc.narg('trashed')::boolean = true AND m.deleted_at IS NOT NULL)
        OR (sqlc.narg('trashed')::boolean = false AND m.deleted_at IS NULL))
+  AND (sqlc.narg('kind')::text IS NULL OR m.kind = sqlc.narg('kind')::text)
+  -- Unggahan jawaban peserta tidak ditampilkan di pemilih media guru.
+  AND (NOT sqlc.arg('hide_answers')::boolean OR m.folder_id IS NULL
+       OR m.folder_id NOT IN (SELECT f.id FROM media_folders f WHERE f.parent_id IS NULL AND f.name = 'Jawaban Peserta'))
 ORDER BY m.created_at DESC
 LIMIT $3 OFFSET $4;
 
@@ -44,7 +48,11 @@ WHERE ($1::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR m.folder_id = 
   AND ($2::text = '' OR m.name ILIKE '%' || $2 || '%')
   AND (sqlc.narg('trashed')::boolean IS NULL
        OR (sqlc.narg('trashed')::boolean = true AND m.deleted_at IS NOT NULL)
-       OR (sqlc.narg('trashed')::boolean = false AND m.deleted_at IS NULL));
+       OR (sqlc.narg('trashed')::boolean = false AND m.deleted_at IS NULL))
+  AND (sqlc.narg('kind')::text IS NULL OR m.kind = sqlc.narg('kind')::text)
+  -- Unggahan jawaban peserta tidak ditampilkan di pemilih media guru.
+  AND (NOT sqlc.arg('hide_answers')::boolean OR m.folder_id IS NULL
+       OR m.folder_id NOT IN (SELECT f.id FROM media_folders f WHERE f.parent_id IS NULL AND f.name = 'Jawaban Peserta'));
 
 -- name: GetMedia :one
 SELECT m.id, m.folder_id, m.name, m.storage_key, m.mime, m.size_bytes, m.kind,

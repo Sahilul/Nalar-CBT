@@ -29,9 +29,9 @@ func (a *App) handleSupportList(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
 	}
-	bank, err := a.banks.Get(c.UserContext(), bankID)
+	bank, err := a.bankByID(c, bankID, service.BankRead)
 	if err != nil {
-		return a.bankNotFound(err)
+		return bankPageErr(err)
 	}
 	sess, groups, can, csrf, ok := a.masterCtx(c, "banksoal")
 	if !ok {
@@ -70,9 +70,9 @@ func (a *App) handleSupportNew(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
 	}
-	bank, err := a.banks.Get(c.UserContext(), bankID)
+	bank, err := a.bankByID(c, bankID, service.BankRead)
 	if err != nil {
-		return a.bankNotFound(err)
+		return bankPageErr(err)
 	}
 	view := &web.SupportFormView{
 		BankID:   bankID.String(),
@@ -87,13 +87,16 @@ func (a *App) handleSupportCreate(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
 	}
-	bank, err := a.banks.Get(c.UserContext(), bankID)
-	if err != nil {
-		return a.bankNotFound(err)
+	bank, accErr := a.bankByID(c, bankID, service.BankWrite)
+	if bank == nil {
+		return bankPageErr(accErr)
 	}
 	in, view := supportInputFrom(c)
 	view.BankID = bankID.String()
 	view.BankName = bank.Name
+	if accErr != nil {
+		return a.renderSupportForm(c, view, bankErrMsg(accErr))
+	}
 	id, err := a.supports.Create(c.UserContext(), bankID, in)
 	if err != nil {
 		return a.renderSupportForm(c, view, supportErrMsg(err))
@@ -111,13 +114,16 @@ func (a *App) handleSupportEdit(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "referensi tidak ditemukan")
 	}
-	bank, err := a.banks.Get(c.UserContext(), bankID)
+	bank, err := a.bankByID(c, bankID, service.BankRead)
 	if err != nil {
-		return a.bankNotFound(err)
+		return bankPageErr(err)
 	}
 	sp, err := a.supports.Get(c.UserContext(), sid)
 	if err != nil {
 		return a.supportNotFound(err)
+	}
+	if sp.BankID != bankID {
+		return fiber.NewError(fiber.StatusNotFound, "referensi tidak ditemukan")
 	}
 	view := &web.SupportFormView{
 		ID:       sp.ID.String(),
@@ -141,15 +147,18 @@ func (a *App) handleSupportUpdate(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "referensi tidak ditemukan")
 	}
-	bank, err := a.banks.Get(c.UserContext(), bankID)
-	if err != nil {
-		return a.bankNotFound(err)
+	bank, accErr := a.bankByID(c, bankID, service.BankWrite)
+	if bank == nil {
+		return bankPageErr(accErr)
 	}
 	in, view := supportInputFrom(c)
 	view.ID = sid.String()
 	view.BankID = bankID.String()
 	view.BankName = bank.Name
-	if err := a.supports.Update(c.UserContext(), sid, in); err != nil {
+	if accErr != nil {
+		return a.renderSupportForm(c, view, bankErrMsg(accErr))
+	}
+	if err := a.supports.Update(c.UserContext(), bankID, sid, in); err != nil {
 		return a.renderSupportForm(c, view, supportErrMsg(err))
 	}
 	a.audit(c, "support.update", sid.String(), map[string]any{"bank": bankID.String()})
@@ -161,11 +170,17 @@ func (a *App) handleSupportDelete(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
 	}
+	if _, err := a.bankByID(c, bankID, service.BankWrite); err != nil {
+		if errors.Is(err, service.ErrNotFound) {
+			return bankPageErr(err)
+		}
+		return c.Redirect(paths.Admin+"/banksoal/"+bankID.String()+"/referensi?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
+	}
 	ids := collectIDs(c)
 	if len(ids) == 0 {
 		return c.Redirect(paths.Admin+"/banksoal/"+bankID.String()+"/referensi?err="+url.QueryEscape("Tidak ada referensi dipilih"), fiber.StatusSeeOther)
 	}
-	if err := a.supports.Delete(c.UserContext(), ids); err != nil {
+	if err := a.supports.Delete(c.UserContext(), bankID, ids); err != nil {
 		return c.Redirect(paths.Admin+"/banksoal/"+bankID.String()+"/referensi?err="+url.QueryEscape(supportErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "support.delete", "", map[string]any{"bank": bankID.String(), "count": len(ids)})

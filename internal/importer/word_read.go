@@ -19,6 +19,10 @@ import (
 const (
 	maxDocxPart  = 50 << 20 // document.xml
 	maxDocxImage = 10 << 20 // satu gambar
+	// maxDocxTotal adalah anggaran total isi berkas yang dibaca setelah
+	// dekompresi (dokumen + semua gambar).
+	maxDocxTotal  = 60 << 20
+	maxDocxImages = 300 // jumlah gambar berbeda per berkas
 )
 
 // WordImage adalah gambar dari berkas Word yang belum diunggah ke Media.
@@ -37,6 +41,8 @@ type docxPackage struct {
 	body     *xnode
 	images   []WordImage
 	imageIdx map[string]int // target -> indeks images
+	used     int64          // total byte yang sudah dibaca (anggaran maxDocxTotal)
+	sums     map[string]string
 }
 
 func openDocx(data []byte) (*docxPackage, error) {
@@ -70,6 +76,9 @@ func (p *docxPackage) read(name string, limit int64) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s tidak ada", name)
 	}
+	if rest := maxDocxTotal - p.used; limit > rest {
+		limit = rest
+	}
 	if limit < 0 || f.UncompressedSize64 > uint64(limit) { //nolint:gosec // limit sudah dipastikan tidak negatif
 		return nil, fmt.Errorf("%s terlalu besar", name)
 	}
@@ -78,7 +87,16 @@ func (p *docxPackage) read(name string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = rc.Close() }()
-	return io.ReadAll(io.LimitReader(rc, limit))
+	// Baca satu byte lebih untuk mendeteksi ukuran yang dipalsukan di header zip.
+	data, err := io.ReadAll(io.LimitReader(rc, limit+1))
+	p.used += int64(len(data))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s terlalu besar", name)
+	}
+	return data, nil
 }
 
 func (p *docxPackage) loadRels() {
@@ -156,17 +174,44 @@ func (p *docxPackage) image(rid string) (int, error) {
 	if i, ok := p.imageIdx[name]; ok {
 		return i, nil
 	}
+	if len(p.images) >= maxDocxImages {
+		return 0, fmt.Errorf("gambar di berkas terlalu banyak (maksimal %d). Pecah soal ke beberapa berkas", maxDocxImages)
+	}
 	mime := imageMime(name)
 	if mime == "" {
 		return 0, fmt.Errorf("format gambar %s tidak didukung. Gunakan PNG atau JPG", strings.ToUpper(strings.TrimPrefix(path.Ext(name), ".")))
 	}
 	data, err := p.read(name, maxDocxImage)
 	if err != nil {
-		return 0, errors.New("gambar terlalu besar (maksimal 10 MB) atau rusak")
+		return 0, errors.New("gambar terlalu besar (maksimal 10 MB per gambar, 60 MB per berkas) atau rusak")
 	}
 	p.images = append(p.images, WordImage{Name: path.Base(name), Mime: mime, Data: data})
 	p.imageIdx[name] = len(p.images) - 1
 	return len(p.images) - 1, nil
+}
+
+// imageSum mengembalikan sidik isi gambar rId (lihat mediaRefFromSum),
+// dihitung sekali per berkas gambar.
+func (p *docxPackage) imageSum(rid string) (string, error) {
+	name := p.relPath(rid)
+	if sum, ok := p.sums[name]; ok {
+		return sum, nil
+	}
+	var data []byte
+	if i, ok := p.imageIdx[name]; ok {
+		data = p.images[i].Data
+	} else {
+		d, err := p.read(name, maxDocxImage)
+		if err != nil {
+			return "", err
+		}
+		data = d
+	}
+	if p.sums == nil {
+		p.sums = map[string]string{}
+	}
+	p.sums[name] = imageSum(data)
+	return p.sums[name], nil
 }
 
 func imageMime(name string) string {
@@ -430,8 +475,8 @@ func (r *cellReader) drawing(d *xnode) string {
 	// Gambar dari templat unduhan yang tidak diganti: pakai Media lama.
 	if dp := inline.child("docPr"); dp != nil {
 		if desc, _ := dp.attr("descr"); desc != "" {
-			if data, err := r.pkg.read(r.pkg.relPath(rid), maxDocxImage); err == nil {
-				if id, same := mediaRefFromDesc(desc, data); same {
+			if sum, err := r.pkg.imageSum(rid); err == nil {
+				if id, same := mediaRefFromSum(desc, sum); same {
 					r.out.MediaRefs = append(r.out.MediaRefs, id)
 					return question.ImageHTML(id)
 				}

@@ -67,3 +67,18 @@ LEFT JOIN event_rooms r ON r.id = COALESCE(
      ORDER BY er.name LIMIT 1),
     sch.room_id)
 ORDER BY st.exam_no;
+
+-- name: ListQuestionsForEvaluate :many
+-- Kunci jawaban untuk penilaian, plus kolom matriks (penilaian per baris)
+-- dan waktu dibuat (soal yang ditambah setelah attempt dikumpulkan diabaikan).
+SELECT id, question_type, answer_key, absolute_eval, case_sensitive,
+       COALESCE(payload->'columns', '[]'::jsonb)::jsonb AS columns,
+       created_at
+FROM questions
+WHERE id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: ListRegradeAttempts :many
+-- Attempt satu jadwal yang sudah dikumpulkan, untuk Nilai ulang.
+SELECT id FROM exam_attempts
+WHERE schedule_id = $1 AND status IN ('submitted', 'graded')
+ORDER BY id;

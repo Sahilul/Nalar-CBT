@@ -60,6 +60,13 @@ func (a *App) handleProfileSave(c *fiber.Ctx) error {
 		}
 		return a.renderProfile(c, sess, u, profileErrMsg(err), "")
 	}
+	if in.NewPassword != "" {
+		// Password diganti: sesi lain akun ini (mis. milik orang yang
+		// mencuri password lama) berakhir, sesi ini tetap.
+		if err := a.auth.RevokeUser(c.UserContext(), id, c.Cookies(authmw.CookieName)); err != nil {
+			a.log.Error("cabut sesi lain", "err", err, "user", id)
+		}
+	}
 	a.audit(c, "user.profile", sess.UserID, nil)
 	if fromModal(c) {
 		// Profil dibuka dari header di halaman mana pun; nama di header ikut

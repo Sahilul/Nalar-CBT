@@ -8,8 +8,8 @@
 # Pakai:
 #   cp .env.example .env
 #   docker compose -f deploy/compose.prod.yml --profile single up -d
-#   docker compose -f deploy/compose.prod.yml --profile medium up -d --scale app=2
-#   docker compose -f deploy/compose.prod.yml --profile large up -d --scale app=4
+#   docker compose -f deploy/compose.prod.yml --profile medium up -d --scale app-lb=2
+#   docker compose -f deploy/compose.prod.yml --profile large up -d --scale app-lb-large=4
 #
 # Traefik hanya aktif pada profil medium/large dan menjadi satu-satunya port
 # publik (80). App tidak lagi memetakan port host pada profil tersebut.
@@ -61,22 +61,40 @@ services:
 
   app-lb:
     <<: *app
-    profiles: ["medium", "large"]
-    environment:
+    profiles: ["medium"]
+    environment: &app-lb-env
       APP_ENV: production
       HTTP_PORT: "9989"
       DATABASE_URL: postgres://${POSTGRES_USER:-nalar}:${POSTGRES_PASSWORD:-nalar}@pgbouncer:6432/${POSTGRES_DB:-nalar}?sslmode=disable
       DATABASE_REPLICA_URL: ${DATABASE_REPLICA_URL:-}
+      # IP klien diambil dari X-Forwarded-For yang dikirim Traefik.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12}
     depends_on:
       pgbouncer:
         condition: service_started
-    labels:
+      redis:
+        condition: service_healthy
+    labels: &app-lb-labels
       - "traefik.enable=true"
       - "traefik.http.routers.nalar.rule=PathPrefix(`/`)"
       - "traefik.http.routers.nalar.entrypoints=web"
       - "traefik.http.services.nalar.loadbalancer.server.port=9989"
       - "traefik.http.services.nalar.loadbalancer.healthcheck.path=/healthz"
       - "traefik.http.services.nalar.loadbalancer.healthcheck.interval=10s"
+
+  # Profil large tidak punya service "redis"; app memakai redis-primary.
+  app-lb-large:
+    <<: *app
+    profiles: ["large"]
+    environment:
+      <<: *app-lb-env
+      REDIS_ADDR: redis-primary:6379
+    depends_on:
+      pgbouncer:
+        condition: service_started
+      redis-primary:
+        condition: service_healthy
+    labels: *app-lb-labels
 
   worker:
     <<: *worker

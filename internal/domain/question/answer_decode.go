@@ -97,7 +97,12 @@ func (a Answer) checkLimits() error {
 	if len(a.Pairs) > MaxAnswerItems || len(a.Booleans) > MaxAnswerItems || len(a.Checks) > MaxAnswerItems {
 		return fmt.Errorf("%w: terlalu banyak isian", ErrBadAnswer)
 	}
+	lefts := make(map[string]bool, len(a.Pairs))
 	for _, p := range a.Pairs {
+		if lefts[p.Left] {
+			return fmt.Errorf("%w: sisi kiri pasangan ganda", ErrBadAnswer)
+		}
+		lefts[p.Left] = true
 		n += utf8.RuneCountInString(p.Left) + utf8.RuneCountInString(p.Right)
 	}
 	if n > MaxAnswerText {

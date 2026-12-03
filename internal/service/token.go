@@ -240,7 +240,14 @@ func (s *TokenService) Create(ctx context.Context, by uuid.UUID) (*ExamToken, er
 		avoid := ""
 		if act != nil {
 			avoid = act.Value
-			if err := store.markReplaced(ctx, act.ID, now); err != nil {
+			// Token yang sudah lewat akhirnya (belum sempat diganti otomatis)
+			// diganti pada akhir aslinya, bukan sekarang, supaya tidak hidup
+			// lagi dengan masa tenggang baru.
+			at := now
+			if end := effectiveEnd(act, iv); end != nil && end.Before(now) {
+				at = *end
+			}
+			if err := store.markReplaced(ctx, act.ID, at); err != nil {
 				return err
 			}
 		}

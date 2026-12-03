@@ -1,12 +1,16 @@
 package server
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
 	"nalar/internal/http/authmw"
+	"nalar/internal/service"
 )
 
 // registerBackupRoutes mendaftarkan rute backup/restore bank soal.
@@ -20,6 +24,12 @@ func (a *App) handleBankBackupExport(c *fiber.Ctx) error {
 	bid, err := uuid.Parse(c.Query("bank_id"))
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Bank soal tidak valid")
+	}
+	if _, err := a.bankByID(c, bid, service.BankRead); err != nil {
+		if errors.Is(err, service.ErrNotFound) {
+			return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", bankErrMsg(err))
+		}
+		return apiErr(c, fiber.StatusForbidden, "FORBIDDEN", bankErrMsg(err))
 	}
 	data, filename, err := a.backups.ExportBank(c.UserContext(), bid)
 	if err != nil {
@@ -50,8 +60,9 @@ func (a *App) handleBankBackupRestore(c *fiber.Ctx) error {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Berkas tidak dapat dibaca")
 	}
 	defer f.Close()
+	// io.ReadFull: Read sekali bisa berhenti sebelum berkas besar habis.
 	data := make([]byte, fh.Size)
-	if _, err := f.Read(data); err != nil {
+	if _, err := io.ReadFull(f, data); err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Berkas tidak dapat dibaca")
 	}
 	bankID, err := a.backups.ImportBank(c.UserContext(), data, authorID)
@@ -91,11 +102,16 @@ func (a *App) handleSystemBackupRestore(c *fiber.Ctx) error {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Berkas tidak dapat dibaca")
 	}
 	defer f.Close()
+	// io.ReadFull: Read sekali bisa berhenti sebelum berkas besar habis.
 	data := make([]byte, fh.Size)
-	if _, err := f.Read(data); err != nil {
+	if _, err := io.ReadFull(f, data); err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Berkas tidak dapat dibaca")
 	}
 	if err := a.sysbackups.Import(c.UserContext(), data); err != nil {
+		if errors.Is(err, service.ErrSystemBackupVersion) {
+			return apiErr(c, fiber.StatusConflict, "VERSION", "Restore ditolak: "+strings.TrimPrefix(err.Error(), service.ErrSystemBackupVersion.Error()+": "))
+		}
+		a.log.Error("restore backup sistem gagal", "err", err)
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Restore gagal: "+err.Error())
 	}
 	a.audit(c, "backup.system.restore", "", nil)

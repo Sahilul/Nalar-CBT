@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"hash/fnv"
 	"math/rand"
@@ -58,7 +59,7 @@ func sanitizePayload(raw json.RawMessage, seed string, shuffleOpt bool) clientPa
 	out := clientPayload{
 		Text: pesertaMediaURLs(richtext.Normalize(p.Text)), MediaID: p.MediaID, AudioID: p.AudioID, MaxPlay: p.MaxPlay,
 		Layout: p.Layout, ImageID: p.ImageID, ClozeText: p.ClozeText,
-		Columns: p.Columns, BlankCount: len(p.Blanks),
+		Columns: fieldAll(p.Columns), BlankCount: len(p.Blanks),
 	}
 	for _, o := range p.Options {
 		out.Options = append(out.Options, clientOption{Key: o.Key, Text: pesertaMediaURLs(richtext.Normalize(o.Text)), MediaID: o.MediaID})
@@ -66,32 +67,40 @@ func sanitizePayload(raw json.RawMessage, seed string, shuffleOpt bool) clientPa
 	if shuffleOpt {
 		rng.Shuffle(len(out.Options), func(i, j int) { out.Options[i], out.Options[j] = out.Options[j], out.Options[i] })
 	}
+	// Teks pasangan, item, dan kategori disaring (data lama bisa berisi HTML
+	// berbahaya). richtext.Field tidak mengubah teks yang aman, jadi tetap
+	// cocok dengan kunci.
 	for _, pr := range p.Pairs {
-		out.Lefts = append(out.Lefts, pr.Left)
-		out.Rights = append(out.Rights, pr.Right)
+		out.Lefts = append(out.Lefts, richtext.Field(pr.Left))
+		out.Rights = append(out.Rights, richtext.Field(pr.Right))
 	}
-	out.Rights = append(out.Rights, p.Distractors...)
+	out.Rights = append(out.Rights, fieldAll(p.Distractors)...)
 	out.Rights = uniqueStrings(out.Rights)
 	shuffle(out.Rights)
 	if len(p.Items) > 0 {
-		out.Items = append([]string(nil), p.Items...)
+		out.Items = fieldAll(p.Items)
 		shuffle(out.Items)
 	}
 	for _, s := range p.Statements {
 		out.Statements = append(out.Statements, richtext.Normalize(s.Text))
 	}
 	for _, r := range p.Rows {
-		out.Rows = append(out.Rows, r.Label)
+		out.Rows = append(out.Rows, richtext.Field(r.Label))
 	}
 	for _, c := range p.Categories {
-		out.Categories = append(out.Categories, c.Name)
+		out.Categories = append(out.Categories, richtext.Field(c.Name))
 	}
-	// Item kelompok dikirim dalam urutan asli karena jawaban groups[i] mengikuti
-	// indeks item; klien mengacak urutan tampil saja.
+	// Item kelompok: urutan asli tersusun per kategori sehingga membocorkan
+	// kunci. Item dikirim dalam urutan acak berseed; jawaban groups[i] dari
+	// klien dipetakan kembali ke urutan asli oleh categorizeAnswerToKey.
 	if len(p.Categories) > 0 {
-		out.Items = nil
+		var flat []string
 		for _, c := range p.Categories {
-			out.Items = append(out.Items, c.Items...)
+			flat = append(flat, fieldAll(c.Items)...)
+		}
+		out.Items = make([]string, len(flat))
+		for i, src := range categorizeOrder(seed, len(flat)) {
+			out.Items[i] = flat[src]
 		}
 	}
 	for _, l := range p.Labels {
@@ -101,6 +110,84 @@ func sanitizePayload(raw json.RawMessage, seed string, shuffleOpt bool) clientPa
 	out.LabelKeys = uniqueStrings(out.LabelKeys)
 	shuffle(out.LabelKeys)
 	return out
+}
+
+// fieldAll menyalin xs dengan setiap isian disaring richtext.Field.
+func fieldAll(xs []string) []string {
+	if len(xs) == 0 {
+		return nil
+	}
+	out := make([]string, len(xs))
+	for i, x := range xs {
+		out[i] = richtext.Field(x)
+	}
+	return out
+}
+
+// categorizeShuffle menyalakan pengacakan item mengelompokkan di server
+// (N8). Hanya boleh true bila simpan jawaban memanggil
+// categorizeAnswerToKey dan muat jawaban memanggil categorizeAnswerToClient;
+// tanpa itu groups[i] dari klien tidak lagi sejajar dengan kunci.
+const categorizeShuffle = true
+
+// categorizeOrder mengembalikan urutan item mengelompokkan untuk peserta:
+// item ke-i di klien adalah item asli ke-order[i]. Hanya bergantung pada
+// seed (attempt + soal) dan jumlah item, sehingga server bisa memetakan
+// jawaban tanpa memuat soal.
+func categorizeOrder(seed string, n int) []int {
+	order := make([]int, n)
+	for i := range order {
+		order[i] = i
+	}
+	if categorizeShuffle && n > 1 {
+		seededRand(seed+"|kelompok").Shuffle(n, func(i, j int) { order[i], order[j] = order[j], order[i] })
+	}
+	return order
+}
+
+// categorizeAnswerToKey mengubah groups jawaban dari urutan klien ke urutan
+// asli item (urutan kunci). Jawaban tanpa groups dikembalikan apa adanya.
+// seed sama dengan seed sanitizePayload: attemptID + questionID.
+func categorizeAnswerToKey(raw json.RawMessage, seed string) json.RawMessage {
+	return remapGroups(raw, seed, true)
+}
+
+// categorizeAnswerToClient kebalikan categorizeAnswerToKey, untuk jawaban
+// tersimpan yang dikirim kembali ke peserta.
+func categorizeAnswerToClient(raw json.RawMessage, seed string) json.RawMessage {
+	return remapGroups(raw, seed, false)
+}
+
+func remapGroups(raw json.RawMessage, seed string, toKey bool) json.RawMessage {
+	if !categorizeShuffle || !bytes.Contains(raw, []byte(`"groups"`)) {
+		return raw
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return raw
+	}
+	var groups []string
+	if json.Unmarshal(obj["groups"], &groups) != nil || len(groups) < 2 {
+		return raw
+	}
+	out := make([]string, len(groups))
+	for i, src := range categorizeOrder(seed, len(groups)) {
+		if toKey {
+			out[src] = groups[i]
+		} else {
+			out[i] = groups[src]
+		}
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return raw
+	}
+	obj["groups"] = b
+	res, err := json.Marshal(obj)
+	if err != nil {
+		return raw
+	}
+	return res
 }
 
 var adminMediaURL = regexp.MustCompile(`/(?:adm|dapur)/media/([0-9a-fA-F-]{36})/file`)

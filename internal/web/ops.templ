@@ -592,6 +592,9 @@ templ hasilBody(p OpsPage) {
 				@templ.Raw(iconSVG("download", "size-[18px]"))
 				Unduh Excel
 			</a>
+			if p.can("koreksi.save") {
+				@FormDialog("Nilai ulang", "rotate", "Nilai ulang jadwal", paths.Admin+"/hasil/nilai-ulang", p.CSRF, regradeFields(p))
+			}
 		</div>
 	</div>
 	<div class="card stat-strip" data-role="summary" hidden></div>
@@ -651,6 +654,20 @@ templ hasilBody(p OpsPage) {
 		<div class="border-t border-slate-100 px-5 py-3.5">
 			@pagerBar()
 		</div>
+	</div>
+}
+
+// regradeFields: isi modal Nilai ulang (pilih jadwal + penjelasan akibatnya).
+templ regradeFields(p OpsPage) {
+	<p class="text-sm text-slate-600">Nilai semua peserta yang sudah mengumpulkan dihitung ulang dengan kunci jawaban terbaru. Pakai ini setelah membetulkan kunci. Soal yang ditambahkan setelah peserta mengumpulkan tidak ikut dinilai, dan nilai koreksi uraian tetap dipakai.</p>
+	<div>
+		<label class="label" for="regrade-schedule">Jadwal</label>
+		<select id="regrade-schedule" name="schedule_id" class="field w-full" required>
+			<option value="">Pilih jadwal...</option>
+			for _, o := range p.Schedules {
+				<option value={ o.Value }>{ o.Label }</option>
+			}
+		</select>
 	</div>
 }
 

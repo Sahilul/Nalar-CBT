@@ -31,7 +31,7 @@ SET question_type = $2, payload = $3, answer_key = $4,
 WHERE id = $1;
 
 -- name: DeleteQuestions :exec
-DELETE FROM questions WHERE id = ANY($1::uuid[]);
+DELETE FROM questions WHERE bank_id = $1 AND id = ANY(sqlc.arg('ids')::uuid[]);
 
 -- name: CountQuestionsByType :many
 SELECT question_type, count(*)::bigint AS total
@@ -66,3 +66,6 @@ ORDER BY b.code, bi.part, bi.sequence, bi.code;
 
 -- name: QuestionHasAnswers :one
 SELECT EXISTS (SELECT 1 FROM attempt_answers WHERE question_id = $1)::bool;
+
+-- name: CountAnsweredQuestions :one
+SELECT count(DISTINCT question_id) FROM attempt_answers WHERE question_id = ANY($1::uuid[]);

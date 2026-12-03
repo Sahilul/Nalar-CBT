@@ -198,6 +198,9 @@ func (s *EventService) CreateEvent(ctx context.Context, in EventInput) (uuid.UUI
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("%w: tanggal selesai tidak valid", ErrValidation)
 	}
+	if err := eventDateOrder(starts, ends); err != nil {
+		return uuid.Nil, err
+	}
 	r, err := s.q.CreateEvent(ctx, gen.CreateEventParams{
 		Code:        strings.TrimSpace(in.Code),
 		Name:        strings.TrimSpace(in.Name),
@@ -225,6 +228,9 @@ func (s *EventService) UpdateEvent(ctx context.Context, id uuid.UUID, in EventIn
 	if err != nil {
 		return fmt.Errorf("%w: tanggal selesai tidak valid", ErrValidation)
 	}
+	if err := eventDateOrder(starts, ends); err != nil {
+		return err
+	}
 	return s.q.UpdateEvent(ctx, gen.UpdateEventParams{
 		ID:          id,
 		Code:        strings.TrimSpace(in.Code),
@@ -236,12 +242,46 @@ func (s *EventService) UpdateEvent(ctx context.Context, id uuid.UUID, in EventIn
 	})
 }
 
-// DeleteEvents menghapus event beserta isinya.
+// eventDateOrder menolak tanggal selesai sebelum tanggal mulai; kalau
+// diterima, semua tanggal jadwal kemudian ditolak "di luar rentang".
+func eventDateOrder(starts, ends pgtype.Date) error {
+	if starts.Valid && ends.Valid && ends.Time.Before(starts.Time) {
+		return fmt.Errorf("%w: tanggal selesai tidak boleh sebelum tanggal mulai", ErrValidation)
+	}
+	return nil
+}
+
+// DeleteEvents menghapus event beserta isinya. Ditolak bila ada jadwalnya
+// yang sudah dikerjakan peserta (sama dengan hapus jadwal): hasil ujian dan
+// koreksi esai ikut terhapus bila event dihapus.
 func (s *EventService) DeleteEvents(ctx context.Context, ids []uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return s.q.DeleteEvents(ctx, ids)
+	return s.withTx(ctx, func(q *gen.Queries) error {
+		if err := lockSchedules(ctx, q, nil, ids); err != nil {
+			return err
+		}
+		busy, err := q.ListEventSchedulesWithWork(ctx, ids)
+		if err != nil {
+			return err
+		}
+		if len(busy) > 0 {
+			return fmt.Errorf("%w: event punya jadwal yang sudah dikerjakan peserta sehingga tidak dapat dihapus: %s", ErrValidation, strings.Join(busy, ", "))
+		}
+		_, err = q.DeleteIdleEvents(ctx, ids)
+		return err
+	})
+}
+
+// lockSchedules mengunci jadwal (menurut id atau event) dan attempt-nya
+// sampai transaksi selesai, supaya cek "sudah dikerjakan" tetap benar
+// sampai perubahan disimpan.
+func lockSchedules(ctx context.Context, q *gen.Queries, ids, eventIDs []uuid.UUID) error {
+	if err := q.LockSchedulesForChange(ctx, gen.LockSchedulesForChangeParams{Ids: ids, EventIds: eventIDs}); err != nil {
+		return err
+	}
+	return q.LockScheduleAttemptsForChange(ctx, gen.LockScheduleAttemptsForChangeParams{Ids: ids, EventIds: eventIDs})
 }
 
 // ListRooms mengembalikan ruang milik event.
@@ -603,7 +643,26 @@ func (s *EventService) UpdateSchedule(ctx context.Context, id uuid.UUID, in Sche
 	if err != nil {
 		return err
 	}
+	parts, err := s.ListParts(ctx, id)
+	if err != nil {
+		return err
+	}
+	// Bank sama dengan bank pertama: part lama (termasuk bank ke-2 dst. pada
+	// jadwal lama) dipertahankan. Bank lain: semua part diganti satu bank.
+	bankChanged := len(parts) == 0 || parts[0].BankID != bankID
 	return s.withTx(ctx, func(q *gen.Queries) error {
+		if bankChanged && len(parts) > 0 {
+			if err := lockSchedules(ctx, q, []uuid.UUID{id}, nil); err != nil {
+				return err
+			}
+			busy, err := q.ListSchedulesWithWork(ctx, []uuid.UUID{id})
+			if err != nil {
+				return err
+			}
+			if len(busy) > 0 {
+				return fmt.Errorf("%w: bank soal tidak bisa diganti karena jadwal sudah dikerjakan peserta. Buat jadwal baru untuk bank soal lain", ErrValidation)
+			}
+		}
 		if err := q.UpdateExamSchedule(ctx, gen.UpdateExamScheduleParams{
 			ID:               id,
 			ExamDate:         examDate,
@@ -621,23 +680,37 @@ func (s *EventService) UpdateSchedule(ctx context.Context, id uuid.UUID, in Sche
 		}); err != nil {
 			return err
 		}
-		return replaceTargets(ctx, q, id, bankID, groupIDs)
+		if bankChanged {
+			if err := replaceParts(ctx, q, id, bankID); err != nil {
+				return err
+			}
+		}
+		return replaceGroups(ctx, q, id, groupIDs)
 	})
 }
 
-// DeleteSchedules menghapus jadwal.
+// DeleteSchedules menghapus jadwal. Bila satu saja sudah dikerjakan peserta,
+// tidak ada yang dihapus. Cek dan hapus berjalan dalam satu transaksi dengan
+// jadwal terkunci, jadi peserta yang menekan Mulai di sela-selanya tidak
+// kehilangan attempt-nya.
 func (s *EventService) DeleteSchedules(ctx context.Context, ids []uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	busy, err := s.q.ListSchedulesWithWork(ctx, ids)
-	if err != nil {
+	return s.withTx(ctx, func(q *gen.Queries) error {
+		if err := lockSchedules(ctx, q, ids, nil); err != nil {
+			return err
+		}
+		busy, err := q.ListSchedulesWithWork(ctx, ids)
+		if err != nil {
+			return err
+		}
+		if len(busy) > 0 {
+			return fmt.Errorf("%w: jadwal sudah dikerjakan peserta sehingga tidak dapat dihapus: %s", ErrValidation, strings.Join(busy, ", "))
+		}
+		_, err = q.DeleteIdleSchedules(ctx, ids)
 		return err
-	}
-	if len(busy) > 0 {
-		return fmt.Errorf("%w: jadwal sudah dikerjakan peserta sehingga tidak dapat dihapus: %s", ErrValidation, strings.Join(busy, ", "))
-	}
-	return s.q.DeleteExamSchedules(ctx, ids)
+	})
 }
 
 // TransferSchedules memindahkan jadwal ke event lain. Ruang dikosongkan
@@ -856,17 +929,28 @@ func scheduleTargets(in ScheduleInput) (pgtype.Time, uuid.UUID, []uuid.UUID, err
 
 // replaceTargets mengganti bank soal dan group target jadwal.
 func replaceTargets(ctx context.Context, q *gen.Queries, scheduleID, bankID uuid.UUID, groupIDs []uuid.UUID) error {
+	if err := replaceParts(ctx, q, scheduleID, bankID); err != nil {
+		return err
+	}
+	return replaceGroups(ctx, q, scheduleID, groupIDs)
+}
+
+// replaceParts mengganti semua part jadwal dengan satu bank soal.
+func replaceParts(ctx context.Context, q *gen.Queries, scheduleID, bankID uuid.UUID) error {
 	if err := q.ReplaceScheduleParts(ctx, scheduleID); err != nil {
 		return err
 	}
-	if err := q.AddSchedulePart(ctx, gen.AddSchedulePartParams{
+	err := q.AddSchedulePart(ctx, gen.AddSchedulePartParams{
 		ScheduleID: scheduleID, BankID: bankID, Position: 1, Weight: numericFromFloat(1),
-	}); err != nil {
-		if isForeignKeyViolation(err) {
-			return fmt.Errorf("%w: bank soal tidak ditemukan", ErrValidation)
-		}
-		return err
+	})
+	if isForeignKeyViolation(err) {
+		return fmt.Errorf("%w: bank soal tidak ditemukan", ErrValidation)
 	}
+	return err
+}
+
+// replaceGroups mengganti group target jadwal.
+func replaceGroups(ctx context.Context, q *gen.Queries, scheduleID uuid.UUID, groupIDs []uuid.UUID) error {
 	if err := q.ReplaceScheduleGroups(ctx, scheduleID); err != nil {
 		return err
 	}

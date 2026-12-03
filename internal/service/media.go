@@ -1,10 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path"
 	"strings"
 
@@ -61,8 +63,12 @@ type MediaFilter struct {
 	Q        string
 	// Trashed nil = semua, true = hanya tempat sampah, false = hanya aktif.
 	Trashed *bool
-	Page    int
-	PerPage int
+	// Kind membatasi jenis (image, audio, video); kosong = semua.
+	Kind string
+	// HideAnswers menyembunyikan unggahan jawaban peserta.
+	HideAnswers bool
+	Page        int
+	PerPage     int
 }
 
 // MediaService mengelola folder dan file media library.
@@ -150,18 +156,22 @@ func (s *MediaService) List(ctx context.Context, f MediaFilter) ([]Media, int64,
 	if f.Trashed != nil {
 		trashed = pgtype.Bool{Bool: *f.Trashed, Valid: true}
 	}
+	kind := pgtype.Text{String: f.Kind, Valid: f.Kind != ""}
 	total, err := s.q.CountMedias(ctx, gen.CountMediasParams{
 		Column1: folderID, Column2: strings.TrimSpace(f.Q), Trashed: trashed,
+		Kind: kind, HideAnswers: f.HideAnswers,
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 	rows, err := s.q.ListMedias(ctx, gen.ListMediasParams{
-		Column1: folderID,
-		Column2: strings.TrimSpace(f.Q),
-		Limit:   int32(perPage),              //nolint:gosec
-		Offset:  int32((page - 1) * perPage), //nolint:gosec
-		Trashed: trashed,
+		Column1:     folderID,
+		Column2:     strings.TrimSpace(f.Q),
+		Limit:       int32(perPage),              //nolint:gosec
+		Offset:      int32((page - 1) * perPage), //nolint:gosec
+		Trashed:     trashed,
+		Kind:        kind,
+		HideAnswers: f.HideAnswers,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -186,11 +196,20 @@ func (s *MediaService) Get(ctx context.Context, id uuid.UUID) (*Media, error) {
 	return &m, nil
 }
 
-// Upload menyimpan file ke storage dan mencatatnya di database.
-func (s *MediaService) Upload(ctx context.Context, folderID, name, mime string, r io.Reader, size int64, uploadedBy uuid.UUID) (uuid.UUID, error) {
+// Upload menyimpan file ke storage dan mencatatnya di database. MIME
+// ditentukan dari isi berkas (DetectMedia); hint dari pemanggil hanya
+// dipakai untuk menolak jenis yang berbeda (mis. diminta audio, isinya gambar).
+func (s *MediaService) Upload(ctx context.Context, folderID, name, hint string, r io.Reader, size int64, uploadedBy uuid.UUID) (uuid.UUID, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return uuid.Nil, fmt.Errorf("%w: nama file wajib diisi", ErrValidation)
+	}
+	mime, r, err := sniffMedia(r, name)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if want, _, ok := strings.Cut(hint, "/"); ok && (want == "image" || want == "audio" || want == "video") && want != mediaKinds[mime] {
+		return uuid.Nil, ErrMediaType
 	}
 	kind, limit, err := classifyMedia(mime)
 	if err != nil {
@@ -203,8 +222,7 @@ func (s *MediaService) Upload(ctx context.Context, folderID, name, mime string, 
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("%w: folder tidak valid", ErrValidation)
 	}
-	ext := strings.ToLower(path.Ext(name))
-	key := fmt.Sprintf("media/%s%s", uuid.NewString(), ext)
+	key := mediaStorageKey(mime)
 	if err := s.store.Put(ctx, key, r, size, mime); err != nil {
 		return uuid.Nil, err
 	}
@@ -293,24 +311,114 @@ func (s *MediaService) EmptyTrash(ctx context.Context) (int, error) {
 	return len(keys), nil
 }
 
+// mediaKinds adalah MIME yang boleh disimpan dan disajikan inline, beserta
+// jenisnya. SVG, HTML, dan dokumen tidak termasuk: berkas seperti itu bisa
+// menjalankan script bila dibuka langsung dari alamat media.
+var mediaKinds = map[string]string{
+	"image/png":  "image",
+	"image/jpeg": "image",
+	"image/gif":  "image",
+	"image/webp": "image",
+	"image/bmp":  "image", // gambar dari berkas Word lama
+	"audio/mpeg": "audio",
+	"audio/wav":  "audio",
+	"audio/ogg":  "audio",
+	"audio/mp4":  "audio",
+	"audio/aac":  "audio",
+	"audio/webm": "audio",
+	"video/mp4":  "video",
+	"video/webm": "video",
+	"video/ogg":  "video",
+}
+
+// InlineMediaMime melaporkan apakah MIME tersimpan aman disajikan inline.
+func InlineMediaMime(mime string) bool {
+	_, ok := mediaKinds[mime]
+	return ok
+}
+
+// DetectMedia menentukan MIME berkas dari isinya (head: minimal 512 byte
+// pertama bila ada) dan ekstensi nama berkas. Header Content-Type dari klien
+// tidak dipakai. Tipe di luar mediaKinds ditolak dengan ErrMediaType.
+func DetectMedia(head []byte, name string) (string, error) {
+	ext := strings.ToLower(path.Ext(name))
+	sniff := http.DetectContentType(head)
+	switch sniff {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "audio/mpeg":
+		return sniff, nil
+	case "audio/wave":
+		return "audio/wav", nil
+	case "application/ogg":
+		if ext == ".ogv" {
+			return "video/ogg", nil
+		}
+		return "audio/ogg", nil
+	case "video/mp4":
+		if ext == ".m4a" {
+			return "audio/mp4", nil
+		}
+		return "video/mp4", nil
+	case "video/webm":
+		if ext == ".weba" {
+			return "audio/webm", nil
+		}
+		return "video/webm", nil
+	case "application/octet-stream":
+		// MP3 tanpa tag ID3, AAC ADTS, dan M4A ber-brand "M4A " tidak
+		// dikenali DetectContentType; cocokkan tanda tangan dengan ekstensi.
+		frameSync := len(head) >= 2 && head[0] == 0xFF && head[1]&0xE0 == 0xE0
+		switch {
+		case frameSync && ext == ".mp3":
+			return "audio/mpeg", nil
+		case frameSync && ext == ".aac":
+			return "audio/aac", nil
+		case ext == ".m4a" && len(head) >= 8 && string(head[4:8]) == "ftyp":
+			return "audio/mp4", nil
+		}
+	}
+	return "", ErrMediaType
+}
+
 // classifyMedia menentukan kind dan batas ukuran dari MIME.
 func classifyMedia(mime string) (string, int64, error) {
-	switch {
-	case strings.HasPrefix(mime, "image/"):
+	switch mediaKinds[mime] {
+	case "image":
 		return "image", MaxImageBytes, nil
-	case strings.HasPrefix(mime, "audio/"):
+	case "audio":
 		return "audio", MaxAudioBytes, nil
-	case strings.HasPrefix(mime, "video/"):
+	case "video":
 		return "video", MaxVideoBytes, nil
-	case mime == "application/pdf",
-		mime == "application/msword",
-		mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-		mime == "application/vnd.ms-excel",
-		mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-		mime == "text/plain":
-		return "document", MaxDocBytes, nil
 	}
 	return "", 0, ErrMediaType
+}
+
+// mediaStorageKey membuat key storage baru; ekstensi diturunkan dari MIME,
+// bukan dari nama berkas kiriman.
+func mediaStorageKey(mime string) string {
+	ext := ""
+	if _, sub, ok := strings.Cut(mime, "/"); ok {
+		ext = "." + map[string]string{"jpeg": "jpg", "mpeg": "mp3"}[sub]
+		if ext == "." {
+			ext = "." + sub
+		}
+	}
+	return "media/" + uuid.NewString() + ext
+}
+
+// sniffMedia membaca awal r untuk DetectMedia lalu mengembalikan reader yang
+// tetap berisi seluruh isi berkas.
+func sniffMedia(r io.Reader, name string) (string, io.Reader, error) {
+	head := make([]byte, 512)
+	n, err := io.ReadFull(r, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return "", nil, err
+	}
+	head = head[:n]
+	mime, err := DetectMedia(head, name)
+	if err != nil {
+		return "", nil, err
+	}
+	return mime, io.MultiReader(bytes.NewReader(head), r), nil
 }
 
 func mediaFromListRow(r gen.ListMediasRow) Media {

@@ -38,6 +38,12 @@ UPDATE question_banks SET is_locked = $2, updated_at = now() WHERE id = $1;
 -- name: DeleteQuestionBanks :exec
 DELETE FROM question_banks WHERE id = ANY($1::uuid[]);
 
+-- name: ListBanksInSchedules :many
+SELECT DISTINCT b.code FROM question_banks b
+JOIN exam_schedule_parts p ON p.bank_id = b.id
+WHERE b.id = ANY($1::uuid[])
+ORDER BY b.code;
+
 -- name: ListBankLimits :many
 SELECT * FROM question_bank_blueprint_limits WHERE bank_id = $1 ORDER BY question_type;
 

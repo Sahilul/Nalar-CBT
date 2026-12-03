@@ -137,6 +137,81 @@ func (q *Queries) ListAttemptAnswerDetails(ctx context.Context, attemptID uuid.U
 	return items, nil
 }
 
+const listQuestionsForEvaluate = `-- name: ListQuestionsForEvaluate :many
+SELECT id, question_type, answer_key, absolute_eval, case_sensitive,
+       COALESCE(payload->'columns', '[]'::jsonb)::jsonb AS columns,
+       created_at
+FROM questions
+WHERE id = ANY($1::uuid[])
+`
+
+type ListQuestionsForEvaluateRow struct {
+	ID            uuid.UUID `json:"id"`
+	QuestionType  int16     `json:"question_type"`
+	AnswerKey     []byte    `json:"answer_key"`
+	AbsoluteEval  bool      `json:"absolute_eval"`
+	CaseSensitive bool      `json:"case_sensitive"`
+	Columns       []byte    `json:"columns"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// Kunci jawaban untuk penilaian, plus kolom matriks (penilaian per baris)
+// dan waktu dibuat (soal yang ditambah setelah attempt dikumpulkan diabaikan).
+func (q *Queries) ListQuestionsForEvaluate(ctx context.Context, ids []uuid.UUID) ([]ListQuestionsForEvaluateRow, error) {
+	rows, err := q.db.Query(ctx, listQuestionsForEvaluate, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListQuestionsForEvaluateRow{}
+	for rows.Next() {
+		var i ListQuestionsForEvaluateRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.QuestionType,
+			&i.AnswerKey,
+			&i.AbsoluteEval,
+			&i.CaseSensitive,
+			&i.Columns,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRegradeAttempts = `-- name: ListRegradeAttempts :many
+SELECT id FROM exam_attempts
+WHERE schedule_id = $1 AND status IN ('submitted', 'graded')
+ORDER BY id
+`
+
+// Attempt satu jadwal yang sudah dikumpulkan, untuk Nilai ulang.
+func (q *Queries) ListRegradeAttempts(ctx context.Context, scheduleID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRegradeAttempts, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listScheduleResults = `-- name: ListScheduleResults :many
 SELECT ea.id AS attempt_id, ea.student_id, st.exam_no, st.name AS student_name,
        m.name AS major_name, ea.status, ea.score, ea.started_at, ea.submitted_at,

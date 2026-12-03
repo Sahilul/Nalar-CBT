@@ -75,10 +75,13 @@ CREATE INDEX event_sessions_event_idx ON event_sessions (event_id, position);
 CREATE UNIQUE INDEX event_sessions_one_default ON event_sessions (event_id) WHERE is_default;
 
 -- Setiap event mendapat salinan semua sesi master; sesi pertama menjadi utama.
+-- Nama sesi master boleh kembar (kode yang unik), sedangkan nama sesi event
+-- unik per event, jadi sesi bernama sama digabung menjadi satu.
 INSERT INTO event_sessions (event_id, name, position, is_default)
 SELECT e.id, xs.name, xs.position,
-       xs.id = (SELECT id FROM exam_sessions ORDER BY position, code LIMIT 1)
-FROM events e CROSS JOIN exam_sessions xs;
+       xs.name = (SELECT name FROM exam_sessions ORDER BY position, code LIMIT 1)
+FROM events e
+CROSS JOIN (SELECT name, min(position) AS position FROM exam_sessions GROUP BY name) xs;
 
 CREATE TABLE event_session_members (
     event_id   uuid NOT NULL REFERENCES events (id) ON DELETE CASCADE,

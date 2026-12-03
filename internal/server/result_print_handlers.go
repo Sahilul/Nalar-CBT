@@ -46,6 +46,9 @@ func (a *App) handleResultPrint(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, "Attempt tidak valid")
 	}
+	if !a.canSeeAttempt(c, aid) {
+		return fiber.NewError(fiber.StatusForbidden, "Jadwal ini bukan mapel yang Anda koreksi")
+	}
 	d, err := a.results.Detail(c.UserContext(), aid)
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "Hasil tidak ditemukan")
@@ -105,7 +108,7 @@ func (a *App) handleLedgerPrint(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	set, err := a.studentSetFromQuery(c, true)
+	set, err := a.studentSetFromQuery(c)
 	if err != nil {
 		return err
 	}

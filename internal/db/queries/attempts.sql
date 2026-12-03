@@ -20,7 +20,9 @@ RETURNING id, schedule_id, student_id, room_id, session_id, status, seed, curren
           started_at, deadline_at, paused_total_ms, paused_at, submitted_at, graded_at,
           blur_count, blocked, score, version, created_at, updated_at;
 
--- name: UpdateAttemptState :exec
+-- name: UpdateAttemptState :execrows
+-- Hanya menimpa bila versi belum berubah sejak dibaca (expected_version);
+-- 0 baris berarti ada perubahan lain di antaranya dan pemanggil mengulang.
 UPDATE exam_attempts
 SET status = $2,
     current_part = $3,
@@ -33,15 +35,30 @@ SET status = $2,
     blocked = $10,
     version = version + 1,
     updated_at = now()
-WHERE id = $1;
+WHERE id = $1 AND version = sqlc.arg(expected_version);
 
 -- name: ListExpiredAttempts :many
+-- Attempt 'paused' sengaja tidak ikut: waktunya berhenti selama dijeda.
 SELECT id, schedule_id, student_id, status, deadline_at
 FROM exam_attempts
-WHERE status IN ('in_progress','transition')
+WHERE status IN ('in_progress','transition','blocked')
   AND deadline_at IS NOT NULL
   AND deadline_at <= now()
 ORDER BY deadline_at
+LIMIT $1;
+
+-- name: ListUngradedSubmitted :many
+-- Attempt yang sudah dikumpulkan tapi belum bernilai (penilaian gagal atau
+-- terputus). Yang sudah ditandai menunggu koreksi esai dilewati.
+SELECT a.id
+FROM exam_attempts a
+WHERE a.status = 'submitted'
+  AND a.score IS NULL
+  AND a.submitted_at <= now() - interval '30 seconds'
+  AND NOT EXISTS (SELECT 1 FROM attempt_events e
+                  WHERE e.attempt_id = a.id AND e.kind = 'grade_manual'
+                    AND e.created_at >= a.submitted_at)
+ORDER BY a.submitted_at
 LIMIT $1;
 
 -- name: UpsertAnswer :exec
@@ -142,10 +159,12 @@ SELECT id, question_type, answer_key, absolute_eval, case_sensitive
 FROM questions
 WHERE id = ANY($1::uuid[]);
 
--- name: SetAttemptScore :exec
+-- name: SetAttemptScore :execrows
+-- Hanya attempt yang sudah dikumpulkan; attempt yang baru di-reset tidak
+-- boleh menjadi 'graded'. Nilai ulang (koreksi esai) tetap boleh.
 UPDATE exam_attempts
-SET score = $2, status = 'graded', graded_at = now(), updated_at = now()
-WHERE id = $1;
+SET score = $2, status = 'graded', graded_at = now(), updated_at = now(), version = version + 1
+WHERE id = $1 AND status IN ('submitted', 'graded');
 
 -- name: ListAttemptsBySchedule :many
 SELECT a.id, a.student_id, s.exam_no, s.name AS student_name,

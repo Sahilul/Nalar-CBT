@@ -12,6 +12,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countAnsweredQuestions = `-- name: CountAnsweredQuestions :one
+SELECT count(DISTINCT question_id) FROM attempt_answers WHERE question_id = ANY($1::uuid[])
+`
+
+func (q *Queries) CountAnsweredQuestions(ctx context.Context, dollar_1 []uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countAnsweredQuestions, dollar_1)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countQuestions = `-- name: CountQuestions :one
 SELECT count(*)::bigint
 FROM questions q
@@ -110,11 +121,16 @@ func (q *Queries) CreateQuestion(ctx context.Context, arg CreateQuestionParams) 
 }
 
 const deleteQuestions = `-- name: DeleteQuestions :exec
-DELETE FROM questions WHERE id = ANY($1::uuid[])
+DELETE FROM questions WHERE bank_id = $1 AND id = ANY($2::uuid[])
 `
 
-func (q *Queries) DeleteQuestions(ctx context.Context, dollar_1 []uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteQuestions, dollar_1)
+type DeleteQuestionsParams struct {
+	BankID uuid.UUID   `json:"bank_id"`
+	Ids    []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) DeleteQuestions(ctx context.Context, arg DeleteQuestionsParams) error {
+	_, err := q.db.Exec(ctx, deleteQuestions, arg.BankID, arg.Ids)
 	return err
 }
 

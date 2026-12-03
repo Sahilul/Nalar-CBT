@@ -1,6 +1,9 @@
 package question
 
 import (
+	"math"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -64,7 +67,25 @@ type Scorer struct {
 //   - selain itu: Point × benar/total.
 //   - jawaban kosong tidak dianggap salah: skor 0 tanpa WrongPoint.
 //   - tipe manual (2, 9) mengembalikan Manual=true dan skor 0.
+//   - skor dibatasi ke rentang [min(WrongPoint, 0), Point].
 func (s Scorer) Score(q Question, a Answer) Result {
+	res := s.score(q, a)
+	res.Score = s.clamp(res.Score)
+	return res
+}
+
+func (s Scorer) clamp(v float64) float64 {
+	lo, hi := math.Min(s.WrongPoint, 0), s.Point
+	if hi < lo {
+		hi = lo
+	}
+	if math.IsNaN(v) {
+		return 0
+	}
+	return math.Min(math.Max(v, lo), hi)
+}
+
+func (s Scorer) score(q Question, a Answer) Result {
 	if q.Type.IsManual() {
 		return Result{Manual: true}
 	}
@@ -113,7 +134,13 @@ func (a Answer) isBlank(t Type) bool {
 	case TypeMatrixText:
 		return len(a.Cells) == 0
 	case TypeMatrixCheck:
-		return len(a.Checks) == 0
+		// Semua sel tidak dicentang (mis. dicentang lalu dibatalkan) = kosong.
+		for _, c := range a.Checks {
+			if c {
+				return false
+			}
+		}
+		return true
 	case TypeCategorize:
 		return len(a.Groups) == 0
 	case TypeCloze:
@@ -129,11 +156,11 @@ func compare(q Question, a Answer) (correct, total int) {
 	case TypeSingleChoice, TypeListening:
 		return boolInt(a.Choice == q.AnswerKey.Choice), 1
 	case TypeMultipleChoice:
-		return compareSet(q.AnswerKey.Choices, a.Choices), len(q.AnswerKey.Choices)
+		return compareChoices(q.AnswerKey.Choices, a.Choices)
 	case TypeShortAnswer:
 		return compareTexts(q.AnswerKey.Texts, a.Text, q.CaseSensitive), 1
 	case TypeMatching, TypeMatchingMany:
-		return comparePairs(q.AnswerKey.Pairs, a.Pairs), len(q.AnswerKey.Pairs)
+		return comparePairs(q.AnswerKey.Pairs, a.Pairs)
 	case TypeOrdering:
 		return compareOrder(q.AnswerKey.Order, a.Order), len(q.AnswerKey.Order)
 	case TypeTrueFalseMulti:
@@ -141,7 +168,7 @@ func compare(q Question, a Answer) (correct, total int) {
 	case TypeMatrixText:
 		return compareCells(q.AnswerKey.Cells, a.Cells, q.CaseSensitive), len(q.AnswerKey.Cells)
 	case TypeMatrixCheck:
-		return compareBools(q.AnswerKey.Checks, a.Checks), len(q.AnswerKey.Checks)
+		return compareCheckRows(q.AnswerKey.Checks, a.Checks, len(q.Payload.Columns))
 	case TypeCategorize:
 		return compareStrings(q.AnswerKey.Groups, a.Groups), len(q.AnswerKey.Groups)
 	case TypeCloze:
@@ -159,21 +186,28 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// compareSet menghitung irisan himpunan (tanpa memperhatikan urutan).
-func compareSet(key, ans []string) int {
+// compareChoices menilai PG kompleks: benar dikurangi salah (minimal 0)
+// dari jumlah kunci. Nilai penuh hanya bila pilihan sama persis dengan kunci,
+// jadi mode mutlak otomatis menuntut kecocokan persis.
+func compareChoices(key, ans []string) (correct, total int) {
 	want := make(map[string]bool, len(key))
 	for _, k := range key {
 		want[k] = true
 	}
-	n := 0
 	seen := make(map[string]bool, len(ans))
+	right, wrong := 0, 0
 	for _, a := range ans {
-		if want[a] && !seen[a] {
-			seen[a] = true
-			n++
+		if seen[a] {
+			continue
+		}
+		seen[a] = true
+		if want[a] {
+			right++
+		} else {
+			wrong++
 		}
 	}
-	return n
+	return max(0, right-wrong), len(want)
 }
 
 // compareTexts mencocokkan teks dengan salah satu kunci.
@@ -188,27 +222,69 @@ func compareTexts(keys []string, ans string, caseSensitive bool) int {
 }
 
 func equalText(a, b string, caseSensitive bool) bool {
-	a = strings.TrimSpace(a)
-	b = strings.TrimSpace(b)
+	a, b = normText(a), normText(b)
+	if x, ok := parseNumber(a); ok {
+		if y, ok := parseNumber(b); ok {
+			return x == y
+		}
+	}
 	if caseSensitive {
 		return a == b
 	}
 	return strings.EqualFold(a, b)
 }
 
-// comparePairs menghitung pasangan yang tepat (kiri→kanan).
-func comparePairs(key, ans []Pair) int {
-	want := make(map[string]string, len(key))
-	for _, p := range key {
-		want[p.Left] = p.Right
+// normText merapikan jawaban teks: NBSP dan spasi ganda jadi satu spasi,
+// lalu tanda baca di akhir (. , ; : ! ?) dibuang.
+func normText(s string) string {
+	s = strings.Join(strings.FieldsFunc(s, isSpace), " ")
+	if t := strings.TrimRight(s, ".,;:!?… "); t != "" {
+		return t
 	}
-	n := 0
+	return s
+}
+
+func isSpace(r rune) bool {
+	switch r {
+	case ' ', '\t', '\n', '\r', '\v', '\f', 0x85, 0xA0, 0x2007, 0x202F, 0xFEFF, 0x200B:
+		return true
+	}
+	return r >= 0x2000 && r <= 0x200A || r == 0x3000 || r == 0x1680 || r == 0x2028 || r == 0x2029 || r == 0x205F
+}
+
+var numberRe = regexp.MustCompile(`^[+-]?([0-9]+([.,][0-9]+)?|[.,][0-9]+)$`)
+
+// parseNumber membaca bilangan desimal dengan titik atau koma ("3,5" = 3.5).
+func parseNumber(s string) (float64, bool) {
+	s = strings.ReplaceAll(s, " ", "")
+	if !numberRe.MatchString(s) {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(strings.Replace(s, ",", ".", 1), 64)
+	return v, err == nil
+}
+
+// comparePairs menghitung pasangan yang tepat (kiri→kanan). Tiap sisi kiri
+// dinilai sekali (pasangan pertama) dan tiap pasangan kunci dihitung sekali,
+// jadi mengirim semua kombinasi atau pasangan berulang tidak menaikkan nilai.
+func comparePairs(key, ans []Pair) (correct, total int) {
+	want := make(map[Pair]bool, len(key))
+	for _, p := range key {
+		want[p] = true
+	}
+	usedLeft := make(map[string]bool, len(ans))
+	hit := make(map[Pair]bool, len(ans))
 	for _, p := range ans {
-		if r, ok := want[p.Left]; ok && r == p.Right {
-			n++
+		if usedLeft[p.Left] {
+			continue
+		}
+		usedLeft[p.Left] = true
+		if want[p] && !hit[p] {
+			hit[p] = true
+			correct++
 		}
 	}
-	return n
+	return correct, len(want)
 }
 
 // compareOrder menghitung posisi yang tepat.
@@ -230,6 +306,33 @@ func compareBools(key, ans []bool) int {
 		}
 	}
 	return n
+}
+
+// compareCheckRows menilai matriks centang per baris: baris benar bila sel
+// yang dicentang sama persis dengan kunci baris itu. Total = jumlah baris.
+// Bila jumlah kolom tidak diketahui, seluruh matriks dianggap satu baris.
+func compareCheckRows(key, ans []bool, cols int) (correct, total int) {
+	if len(key) == 0 {
+		return 0, 0
+	}
+	if cols <= 0 || len(key)%cols != 0 {
+		cols = len(key)
+	}
+	for start := 0; start < len(key); start += cols {
+		ok := true
+		for i := start; i < start+cols; i++ {
+			got := i < len(ans) && ans[i]
+			if got != key[i] {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			correct++
+		}
+		total++
+	}
+	return correct, total
 }
 
 // compareBoolsSet seperti compareBools, tetapi elemen yang tidak dijawab

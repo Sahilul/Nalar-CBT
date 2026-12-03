@@ -211,12 +211,24 @@ func (s *QuestionService) HasAnswers(ctx context.Context, id uuid.UUID) (bool, e
 	return s.q.QuestionHasAnswers(ctx, id)
 }
 
-// Delete menghapus soal.
-func (s *QuestionService) Delete(ctx context.Context, ids []uuid.UUID) error {
+// ErrQuestionAnswered menandai soal yang sudah dijawab peserta sehingga
+// tidak boleh dihapus (nilai dan koreksi esai ikut hilang).
+var ErrQuestionAnswered = errors.New("soal sudah dijawab peserta")
+
+// Delete menghapus soal pada bank bankID. Soal bank lain diabaikan. Soal yang
+// sudah punya jawaban peserta ditolak dengan ErrQuestionAnswered.
+func (s *QuestionService) Delete(ctx context.Context, bankID uuid.UUID, ids []uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return s.q.DeleteQuestions(ctx, ids)
+	n, err := s.q.CountAnsweredQuestions(ctx, ids)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return ErrQuestionAnswered
+	}
+	return s.q.DeleteQuestions(ctx, gen.DeleteQuestionsParams{BankID: bankID, Ids: ids})
 }
 
 // CountByType mengembalikan jumlah soal per tipe pada sebuah bank.
@@ -286,14 +298,47 @@ func validateQuestionInput(in QuestionInput) error {
 
 // normalizeQuestionHTML memperbaiki HTML ter-escape ganda dan menyaring tag
 // berbahaya pada teks tampilan soal. Field yang dicocokkan dengan kunci
-// jawaban lewat teksnya (pasangan, urutan, kategori) sengaja tidak diubah.
+// jawaban lewat teksnya (pasangan, urutan, kategori) disaring dengan
+// richtext.Field, dan kunci yang cocok disaring dengan fungsi yang sama
+// supaya tetap sama persis.
 func normalizeQuestionHTML(in *QuestionInput) {
-	p := &in.Payload
+	NormalizeQuestion(&in.Payload, &in.AnswerKey)
+}
+
+// NormalizeQuestion menyaring semua teks soal yang dirender sebagai HTML di
+// halaman peserta dan admin. Dipakai saat simpan, import, dan restore.
+func NormalizeQuestion(p *question.Payload, k *question.AnswerKey) {
 	p.Text = richtext.Normalize(p.Text)
 	for i := range p.Options {
 		p.Options[i].Text = richtext.Normalize(p.Options[i].Text)
 	}
 	for i := range p.Statements {
 		p.Statements[i].Text = richtext.Normalize(p.Statements[i].Text)
+	}
+	for i := range p.Pairs {
+		p.Pairs[i].Left = richtext.Field(p.Pairs[i].Left)
+		p.Pairs[i].Right = richtext.Field(p.Pairs[i].Right)
+	}
+	fieldAll(p.Distractors)
+	fieldAll(p.Items)
+	fieldAll(p.Columns)
+	for i := range p.Rows {
+		p.Rows[i].Label = richtext.Field(p.Rows[i].Label)
+	}
+	for i := range p.Categories {
+		p.Categories[i].Name = richtext.Field(p.Categories[i].Name)
+		fieldAll(p.Categories[i].Items)
+	}
+	for i := range k.Pairs {
+		k.Pairs[i].Left = richtext.Field(k.Pairs[i].Left)
+		k.Pairs[i].Right = richtext.Field(k.Pairs[i].Right)
+	}
+	fieldAll(k.Order)
+	fieldAll(k.Groups)
+}
+
+func fieldAll(xs []string) {
+	for i := range xs {
+		xs[i] = richtext.Field(xs[i])
 	}
 }

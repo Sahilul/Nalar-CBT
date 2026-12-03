@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +18,7 @@ import (
 
 	"nalar/internal/db/gen"
 	"nalar/internal/domain/question"
+	"nalar/internal/richtext"
 	"nalar/internal/storage"
 )
 
@@ -131,8 +134,9 @@ func (s *BackupService) ExportBank(ctx context.Context, bankID uuid.UUID) ([]byt
 			return nil, "", err
 		}
 		if sup.MediaID != "" {
-			mediaIDs[sup.MediaID] = true
+			mediaIDs[strings.ToLower(sup.MediaID)] = true
 		}
+		collectMediaIDs([]byte(sup.Content), mediaIDs)
 		backup.Supports = append(backup.Supports, sup)
 	}
 	supRows.Close()
@@ -164,6 +168,7 @@ func (s *BackupService) ExportBank(ctx context.Context, bankID uuid.UUID) ([]byt
 			qRows.Close()
 			return nil, "", err
 		}
+		collectMediaIDs(item.Payload, mediaIDs)
 		backup.Questions = append(backup.Questions, item)
 	}
 	qRows.Close()
@@ -171,7 +176,7 @@ func (s *BackupService) ExportBank(ctx context.Context, bankID uuid.UUID) ([]byt
 		return nil, "", err
 	}
 
-	// Media yang dirujuk support.
+	// Media yang dirujuk support dan soal (gambar di teks, audio, gambar label).
 	if len(mediaIDs) > 0 {
 		ids := make([]string, 0, len(mediaIDs))
 		for id := range mediaIDs {
@@ -256,7 +261,7 @@ func (s *BackupService) ImportBank(ctx context.Context, data []byte, authorID uu
 	if err != nil {
 		return uuid.Nil, ErrBackupInvalid
 	}
-	if err := json.NewDecoder(rc).Decode(&backup); err != nil {
+	if err := json.NewDecoder(io.LimitReader(rc, maxBackupManifest)).Decode(&backup); err != nil {
 		rc.Close()
 		return uuid.Nil, ErrBackupInvalid
 	}
@@ -270,6 +275,7 @@ func (s *BackupService) ImportBank(ctx context.Context, data []byte, authorID uu
 		return uuid.Nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	committed := false
 
 	var subjectID uuid.UUID
 	if err := tx.QueryRow(ctx, `SELECT id FROM subjects WHERE code = $1`, backup.Bank.SubjectCode).Scan(&subjectID); err != nil {
@@ -296,31 +302,34 @@ func (s *BackupService) ImportBank(ctx context.Context, data []byte, authorID uu
 		return uuid.Nil, err
 	}
 
-	// Media: simpan ulang ke storage dengan key baru.
+	// Media: simpan ulang ke storage dengan key dan ID baru. ID dari manifest
+	// tidak pernah dipakai sebagai key (bisa berisi "../"), dan tipe berkas
+	// ditentukan dari isinya; tipe yang tidak diizinkan (mis. SVG) dilewati.
 	mediaMap := map[string]uuid.UUID{}
+	var putKeys []string
+	defer func() {
+		if !committed {
+			for _, k := range putKeys {
+				_ = s.store.Delete(context.WithoutCancel(ctx), k)
+			}
+		}
+	}()
 	for _, m := range backup.Media {
 		f, ok := files[m.File]
-		if !ok {
+		if !ok || f.UncompressedSize64 > MaxVideoBytes {
 			continue
 		}
-		fr, err := f.Open()
+		newID, key, err := s.restoreMedia(ctx, tx, f, m.Name, authorID)
+		if key != "" {
+			putKeys = append(putKeys, key)
+		}
+		if errors.Is(err, ErrMediaType) || errors.Is(err, ErrMediaTooLarge) {
+			continue
+		}
 		if err != nil {
 			return uuid.Nil, err
 		}
-		key := fmt.Sprintf("media/%s/%s", time.Now().Format("2006/01"), m.ID)
-		if err := s.store.Put(ctx, key, fr, m.SizeBytes, m.Mime); err != nil {
-			fr.Close()
-			return uuid.Nil, err
-		}
-		fr.Close()
-		var newID uuid.UUID
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO medias (name, storage_key, mime, size_bytes, kind, uploaded_by)
-			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-			m.Name, key, m.Mime, m.SizeBytes, m.Kind, authorID).Scan(&newID); err != nil {
-			return uuid.Nil, err
-		}
-		mediaMap[m.ID] = newID
+		mediaMap[strings.ToLower(m.ID)] = newID
 	}
 
 	// Supports.
@@ -328,10 +337,11 @@ func (s *BackupService) ImportBank(ctx context.Context, data []byte, authorID uu
 	for _, sup := range backup.Supports {
 		var mediaID any
 		if sup.MediaID != "" {
-			if nid, ok := mediaMap[sup.MediaID]; ok {
+			if nid, ok := mediaMap[strings.ToLower(sup.MediaID)]; ok {
 				mediaID = nid
 			}
 		}
+		sup.Content = richtext.Normalize(string(remapMediaIDs([]byte(sup.Content), mediaMap)))
 		var sid uuid.UUID
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO supports (bank_id, code, kind, name, content, media_id)
@@ -350,7 +360,13 @@ func (s *BackupService) ImportBank(ctx context.Context, data []byte, authorID uu
 		if err != nil {
 			return uuid.Nil, err
 		}
-		item.QuestionType, item.Payload = int16(qt), payload
+		// Rujukan media diganti ke ID baru, lalu isi soal disaring sama seperti
+		// soal yang disimpan dari editor.
+		item.QuestionType = int16(qt)
+		item.Payload, item.AnswerKey, err = normalizeRestored(remapMediaIDs(payload, mediaMap), item.AnswerKey)
+		if err != nil {
+			return uuid.Nil, err
+		}
 		var qid uuid.UUID
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO questions (bank_id, question_type, payload, answer_key, absolute_eval, case_sensitive, sequence)
@@ -373,5 +389,99 @@ func (s *BackupService) ImportBank(ctx context.Context, data []byte, authorID uu
 	if err := tx.Commit(ctx); err != nil {
 		return uuid.Nil, err
 	}
+	committed = true
 	return bankID, nil
+}
+
+// maxBackupManifest adalah batas ukuran manifest.json backup bank.
+const maxBackupManifest = 64 << 20
+
+// restoreMedia menyimpan satu berkas media dari arsip dengan ID dan key baru.
+// key dikembalikan bila berkas sudah tersimpan di storage.
+func (s *BackupService) restoreMedia(ctx context.Context, tx pgx.Tx, f *zip.File, name string, authorID uuid.UUID) (uuid.UUID, string, error) {
+	fr, err := f.Open()
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	defer fr.Close()
+	mime, r, err := sniffMedia(fr, name)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	kind, limit, err := classifyMedia(mime)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	size := int64(f.UncompressedSize64) //nolint:gosec // dibatasi MaxVideoBytes oleh pemanggil
+	if size > limit {
+		return uuid.Nil, "", ErrMediaTooLarge
+	}
+	key := mediaStorageKey(mime)
+	if err := s.store.Put(ctx, key, io.LimitReader(r, size), size, mime); err != nil {
+		return uuid.Nil, "", err
+	}
+	if strings.TrimSpace(name) == "" {
+		name = "media"
+	}
+	var id uuid.UUID
+	err = tx.QueryRow(ctx, `
+		INSERT INTO medias (name, storage_key, mime, size_bytes, kind, uploaded_by)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+		name, key, mime, size, kind, authorID).Scan(&id)
+	return id, key, err
+}
+
+// mediaRefRe menangkap ID media di payload soal dan isi referensi: URL media
+// di HTML serta field media_id/audio_id/image_id.
+var mediaRefRe = regexp.MustCompile(`(?i)(?:/(?:adm|dapur)/media/|data-media-id=\\?"|"(?:media_id|audio_id|image_id)"\s*:\s*")([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`)
+
+// collectMediaIDs menambahkan ID media yang dirujuk raw ke ids.
+func collectMediaIDs(raw []byte, ids map[string]bool) {
+	for _, m := range mediaRefRe.FindAllSubmatch(raw, -1) {
+		ids[strings.ToLower(string(m[1]))] = true
+	}
+}
+
+// remapMediaIDs mengganti ID media lama di raw dengan ID baru hasil restore.
+func remapMediaIDs(raw []byte, ids map[string]uuid.UUID) []byte {
+	if len(ids) == 0 {
+		return raw
+	}
+	return mediaRefRe.ReplaceAllFunc(raw, func(m []byte) []byte {
+		sub := mediaRefRe.FindSubmatchIndex(m)
+		old := strings.ToLower(string(m[sub[2]:sub[3]]))
+		nid, ok := ids[old]
+		if !ok {
+			return m
+		}
+		out := append([]byte(nil), m[:sub[2]]...)
+		return append(out, nid.String()...)
+	})
+}
+
+// normalizeRestored menyaring payload dan kunci soal dari arsip dengan
+// aturan yang sama seperti soal dari editor.
+func normalizeRestored(payload, answerKey []byte) ([]byte, []byte, error) {
+	var p question.Payload
+	var k question.AnswerKey
+	if len(payload) > 0 {
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, nil, ErrBackupInvalid
+		}
+	}
+	if len(answerKey) > 0 {
+		if err := json.Unmarshal(answerKey, &k); err != nil {
+			return nil, nil, ErrBackupInvalid
+		}
+	}
+	NormalizeQuestion(&p, &k)
+	pb, err := json.Marshal(p)
+	if err != nil {
+		return nil, nil, err
+	}
+	kb, err := json.Marshal(k)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pb, kb, nil
 }

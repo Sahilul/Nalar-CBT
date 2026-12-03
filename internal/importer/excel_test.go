@@ -16,8 +16,9 @@ func TestExcelTemplateAndParse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse template: %v", err)
 	}
-	if len(rep.Rows) != 1 {
-		t.Fatalf("baris contoh = %d, ingin 1", len(rep.Rows))
+	// Baris contoh di templat tidak ikut diimpor bila belum diubah.
+	if len(rep.Rows) != 0 {
+		t.Fatalf("baris contoh ikut terbaca: %d baris, ingin 0", len(rep.Rows))
 	}
 }
 

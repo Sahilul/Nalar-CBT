@@ -33,7 +33,12 @@ func buildQuestionSlots(limits []service.BankLimit, qs []service.Question) []que
 		if !t.Valid() {
 			continue
 		}
-		for i := int32(0); i < l.MaxQuestions; i++ {
+		// Batas jaga-jaga untuk data lama (lihat service.MaxQuestionsPerType).
+		n := l.MaxQuestions
+		if n > service.MaxQuestionsPerType {
+			n = service.MaxQuestionsPerType
+		}
+		for i := int32(0); i < n; i++ {
 			slots = append(slots, questionSlot{Type: t})
 		}
 	}
@@ -114,10 +119,10 @@ func fillURL(bankID uuid.UUID, n int, key, msg string) string {
 }
 
 func (a *App) handleQuestionFill(c *fiber.Ctx) error {
-	bankID, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
+	if _, err := a.bankFor(c, service.BankRead); err != nil {
+		return bankPageErr(err)
 	}
+	bankID := uuid.MustParse(c.Params("id"))
 	bank, slots, err := a.loadQuestionSlots(c.UserContext(), bankID)
 	if err != nil {
 		return err
@@ -163,6 +168,7 @@ func (a *App) renderQuestionFill(c *fiber.Ctx, bank *service.QuestionBank, slots
 		Form:     form,
 		Flash:    flash,
 		Err:      errMsg,
+		Locked:   bank.IsLocked,
 	}
 	for i, s := range slots {
 		sv := web.QuestionSlotView{Number: i + 1, Type: int16(s.Type), TypeName: s.Type.String(), Extra: s.Extra}
@@ -187,15 +193,18 @@ func (a *App) renderQuestionFill(c *fiber.Ctx, bank *service.QuestionBank, slots
 }
 
 func (a *App) handleQuestionFillSave(c *fiber.Ctx) error {
-	bankID, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
+	n, _ := strconv.Atoi(c.FormValue("n"))
+	if b, err := a.bankFor(c, service.BankWrite); err != nil {
+		if b == nil {
+			return bankPageErr(err)
+		}
+		return c.Redirect(fillURL(b.ID, max(n, 1), "err", bankErrMsg(err)), fiber.StatusSeeOther)
 	}
+	bankID := uuid.MustParse(c.Params("id"))
 	bank, slots, err := a.loadQuestionSlots(c.UserContext(), bankID)
 	if err != nil {
 		return err
 	}
-	n, _ := strconv.Atoi(c.FormValue("n"))
 	if n < 1 || n > len(slots) {
 		return c.Redirect(fillURL(bankID, 1, "err", "Nomor soal tidak valid"), fiber.StatusSeeOther)
 	}
@@ -237,10 +246,11 @@ func (a *App) handleQuestionFillSave(c *fiber.Ctx) error {
 
 // handleQuestionEditRedirect mengarahkan tautan lama /:qid/edit ke nomor soalnya.
 func (a *App) handleQuestionEditRedirect(c *fiber.Ctx) error {
-	bankID, err := uuid.Parse(c.Params("id"))
+	b, err := a.bankFor(c, service.BankRead)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
+		return bankPageErr(err)
 	}
+	bankID := b.ID
 	_, slots, err := a.loadQuestionSlots(c.UserContext(), bankID)
 	if err != nil {
 		return err

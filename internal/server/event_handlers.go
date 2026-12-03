@@ -260,7 +260,7 @@ func (a *App) handleEventPrintCards(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	set, err := a.studentSetFromQuery(c, true)
+	set, err := a.studentSetFromQuery(c)
 	if err != nil {
 		return err
 	}
@@ -690,7 +690,14 @@ func scheduleRoomName(s service.Schedule) string {
 }
 
 func (a *App) handleScheduleNew(c *fiber.Ctx) error {
-	return a.renderScheduleForm(c, &web.ScheduleFormView{EventID: c.Query("event_id"), StartTime: "07:30", DurationMin: 90, UseToken: true, AllowVoid: true}, "")
+	v := &web.ScheduleFormView{EventID: c.Query("event_id"), StartTime: "07:30", DurationMin: 90, UseToken: true, AllowVoid: true}
+	// Event diganti di form baru: ui.js (data-nav-keep) membawa isian yang
+	// sudah ada lewat query keep=1. Ruang dikosongkan karena milik event lama.
+	if c.Query("keep") == "1" {
+		v = scheduleViewFrom(scheduleInputFrom(c), "")
+		v.RoomID = ""
+	}
+	return a.renderScheduleForm(c, v, "")
 }
 
 func (a *App) handleScheduleCreate(c *fiber.Ctx) error {
@@ -721,6 +728,7 @@ func (a *App) handleScheduleEdit(c *fiber.Ctx) error {
 	if len(parts) > 0 {
 		v.BankID = parts[0].BankID.String()
 	}
+	v.PartBanks = partBankCodes(parts)
 	grps, err := a.events.ListScheduleGroups(c.UserContext(), id)
 	if err != nil {
 		return err
@@ -738,8 +746,15 @@ func (a *App) handleScheduleUpdate(c *fiber.Ctx) error {
 	}
 	in := scheduleInputFrom(c)
 	if err := a.events.UpdateSchedule(c.UserContext(), id, in); err != nil {
-		return a.renderScheduleForm(c, scheduleViewFrom(in, id.String()), eventErrMsg(err))
+		v := scheduleViewFrom(in, id.String())
+		if parts, perr := a.events.ListParts(c.UserContext(), id); perr == nil {
+			v.PartBanks = partBankCodes(parts)
+		}
+		return a.renderScheduleForm(c, v, eventErrMsg(err))
 	}
+	// Paket soal tersimpan di Redis sampai 6 jam; bank atau pengaturan jadwal
+	// yang berubah harus langsung dipakai.
+	a.invalidateSchedulePaket(c, id)
 	a.audit(c, "jadwal.update", id.String(), map[string]any{"name": in.Name})
 	return c.Redirect(paths.Admin+"/jadwal?ok="+url.QueryEscape("Jadwal diperbarui"), fiber.StatusSeeOther)
 }
@@ -796,6 +811,7 @@ func (a *App) handleScheduleTransfer(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Redirect(paths.Admin+"/jadwal?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
+	a.invalidateSchedulePaket(c, ids...)
 	a.audit(c, "jadwal.transfer", eventID.String(), map[string]any{"count": n})
 	return c.Redirect(paths.Admin+"/jadwal?event_id="+eventID.String()+"&ok="+url.QueryEscape(strconv.FormatInt(n, 10)+" jadwal dipindahkan"), fiber.StatusSeeOther)
 }
@@ -880,6 +896,26 @@ func (a *App) renderScheduleForm(c *fiber.Ctx, s *web.ScheduleFormView, errMsg s
 	return renderHTML(c, web.ScheduleFormPage(sess, groups, can, s, eventOpts, roomOpts, groupOpts, bankOpts, errMsg, csrf))
 }
 
+// invalidateSchedulePaket menghapus cache paket soal jadwal yang berubah.
+func (a *App) invalidateSchedulePaket(c *fiber.Ctx, ids ...uuid.UUID) {
+	if err := a.exams.InvalidatePaket(c.UserContext(), ids...); err != nil {
+		a.log.Warn("invalidasi paket jadwal gagal", "err", err)
+	}
+}
+
+// partBankCodes mengembalikan kode bank jadwal yang memakai lebih dari satu
+// bank (jadwal lama), untuk catatan di form Ubah jadwal.
+func partBankCodes(parts []service.SchedulePart) []string {
+	if len(parts) < 2 {
+		return nil
+	}
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		out = append(out, p.BankCode)
+	}
+	return out
+}
+
 // dateInput menulis tanggal untuk input type=date (kosong bila nil).
 func dateInput(t *time.Time) string {
 	if t == nil {
@@ -891,6 +927,7 @@ func dateInput(t *time.Time) string {
 func scheduleInputFrom(c *fiber.Ctx) service.ScheduleInput {
 	duration, _ := strconv.ParseInt(c.FormValue("duration_min"), 10, 32)
 	minSubmit, _ := strconv.ParseInt(c.FormValue("min_submit_min"), 10, 32)
+	transition, _ := strconv.ParseInt(c.FormValue("transition_sec"), 10, 32)
 	in := service.ScheduleInput{
 		AllowVoid:        c.FormValue("allow_void") == "1",
 		UseToken:         c.FormValue("use_token") == "1",
@@ -905,8 +942,13 @@ func scheduleInputFrom(c *fiber.Ctx) service.ScheduleInput {
 		ShuffleQuestions: c.FormValue("shuffle_questions") == "1",
 		ShuffleOptions:   c.FormValue("shuffle_options") == "1",
 		ShowResult:       c.FormValue("show_result") == "1",
+		TransitionSec:    int32(transition), //nolint:gosec // dibatasi ParseInt 32 bit
 	}
-	for _, raw := range c.Context().PostArgs().PeekMulti("group_ids") {
+	args := c.Context().PostArgs()
+	if c.Method() == fiber.MethodGet {
+		args = c.Context().QueryArgs() // form baru yang dimuat ulang (keep=1)
+	}
+	for _, raw := range args.PeekMulti("group_ids") {
 		if id := strings.TrimSpace(string(raw)); id != "" {
 			in.GroupIDs = append(in.GroupIDs, id)
 		}
@@ -931,6 +973,7 @@ func scheduleViewFrom(in service.ScheduleInput, id string) *web.ScheduleFormView
 		ShowResult:       in.ShowResult,
 		AllowVoid:        in.AllowVoid,
 		UseToken:         in.UseToken,
+		TransitionSec:    in.TransitionSec,
 	}
 	return v
 }
@@ -951,6 +994,7 @@ func scheduleViewFromService(s *service.Schedule) *web.ScheduleFormView {
 		StartTime:        s.StartTime,
 		EventName:        s.EventName,
 		SessionName:      s.SessionName,
+		TransitionSec:    s.TransitionSec,
 	}
 	if s.RoomID != nil {
 		v.RoomID = s.RoomID.String()

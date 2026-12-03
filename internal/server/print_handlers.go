@@ -2,22 +2,19 @@ package server
 
 import (
 	"github.com/gofiber/fiber/v2"
-	"github.com/google/uuid"
 
 	"nalar/internal/service"
 	"nalar/internal/web"
 )
 
 func (a *App) handleBankPrint(c *fiber.Ctx) error {
-	bankID, err := uuid.Parse(c.Params("id"))
+	bank, err := a.bankFor(c, service.BankRead)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "bank soal tidak ditemukan")
+		return bankPageErr(err)
 	}
-	bank, err := a.banks.Get(c.UserContext(), bankID)
-	if err != nil {
-		return a.bankNotFound(err)
-	}
-	rows, _, err := a.questions.List(c.UserContext(), bankID, service.QuestionFilter{Page: 1, PerPage: 500})
+	bankID := bank.ID
+	// Semua soal bank dicetak (dulu dipotong diam-diam di 500 soal).
+	rows, err := a.allBankQuestions(c.UserContext(), bankID)
 	if err != nil {
 		a.log.Error("bank print list", "err", err)
 		return err

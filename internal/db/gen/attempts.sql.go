@@ -483,7 +483,7 @@ func (q *Queries) ListAttemptsBySchedule(ctx context.Context, scheduleID uuid.UU
 const listExpiredAttempts = `-- name: ListExpiredAttempts :many
 SELECT id, schedule_id, student_id, status, deadline_at
 FROM exam_attempts
-WHERE status IN ('in_progress','transition')
+WHERE status IN ('in_progress','transition','blocked')
   AND deadline_at IS NOT NULL
   AND deadline_at <= now()
 ORDER BY deadline_at
@@ -498,6 +498,7 @@ type ListExpiredAttemptsRow struct {
 	DeadlineAt pgtype.Timestamptz `json:"deadline_at"`
 }
 
+// Attempt 'paused' sengaja tidak ikut: waktunya berhenti selama dijeda.
 func (q *Queries) ListExpiredAttempts(ctx context.Context, limit int32) ([]ListExpiredAttemptsRow, error) {
 	rows, err := q.db.Query(ctx, listExpiredAttempts, limit)
 	if err != nil {
@@ -865,6 +866,41 @@ func (q *Queries) ListStudentSchedulesToday(ctx context.Context, arg ListStudent
 	return items, nil
 }
 
+const listUngradedSubmitted = `-- name: ListUngradedSubmitted :many
+SELECT a.id
+FROM exam_attempts a
+WHERE a.status = 'submitted'
+  AND a.score IS NULL
+  AND a.submitted_at <= now() - interval '30 seconds'
+  AND NOT EXISTS (SELECT 1 FROM attempt_events e
+                  WHERE e.attempt_id = a.id AND e.kind = 'grade_manual'
+                    AND e.created_at >= a.submitted_at)
+ORDER BY a.submitted_at
+LIMIT $1
+`
+
+// Attempt yang sudah dikumpulkan tapi belum bernilai (penilaian gagal atau
+// terputus). Yang sudah ditandai menunggu koreksi esai dilewati.
+func (q *Queries) ListUngradedSubmitted(ctx context.Context, limit int32) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listUngradedSubmitted, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const resetAttempt = `-- name: ResetAttempt :exec
 WITH del_answers AS (
     DELETE FROM attempt_answers aa WHERE aa.attempt_id = $1::uuid
@@ -883,10 +919,10 @@ func (q *Queries) ResetAttempt(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const setAttemptScore = `-- name: SetAttemptScore :exec
+const setAttemptScore = `-- name: SetAttemptScore :execrows
 UPDATE exam_attempts
-SET score = $2, status = 'graded', graded_at = now(), updated_at = now()
-WHERE id = $1
+SET score = $2, status = 'graded', graded_at = now(), updated_at = now(), version = version + 1
+WHERE id = $1 AND status IN ('submitted', 'graded')
 `
 
 type SetAttemptScoreParams struct {
@@ -894,9 +930,14 @@ type SetAttemptScoreParams struct {
 	Score pgtype.Numeric `json:"score"`
 }
 
-func (q *Queries) SetAttemptScore(ctx context.Context, arg SetAttemptScoreParams) error {
-	_, err := q.db.Exec(ctx, setAttemptScore, arg.ID, arg.Score)
-	return err
+// Hanya attempt yang sudah dikumpulkan; attempt yang baru di-reset tidak
+// boleh menjadi 'graded'. Nilai ulang (koreksi esai) tetap boleh.
+func (q *Queries) SetAttemptScore(ctx context.Context, arg SetAttemptScoreParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setAttemptScore, arg.ID, arg.Score)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const unblockAttempt = `-- name: UnblockAttempt :exec
@@ -912,7 +953,7 @@ func (q *Queries) UnblockAttempt(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const updateAttemptState = `-- name: UpdateAttemptState :exec
+const updateAttemptState = `-- name: UpdateAttemptState :execrows
 UPDATE exam_attempts
 SET status = $2,
     current_part = $3,
@@ -925,24 +966,27 @@ SET status = $2,
     blocked = $10,
     version = version + 1,
     updated_at = now()
-WHERE id = $1
+WHERE id = $1 AND version = $11
 `
 
 type UpdateAttemptStateParams struct {
-	ID            uuid.UUID          `json:"id"`
-	Status        string             `json:"status"`
-	CurrentPart   int32              `json:"current_part"`
-	StartedAt     pgtype.Timestamptz `json:"started_at"`
-	DeadlineAt    pgtype.Timestamptz `json:"deadline_at"`
-	PausedTotalMs int64              `json:"paused_total_ms"`
-	PausedAt      pgtype.Timestamptz `json:"paused_at"`
-	SubmittedAt   pgtype.Timestamptz `json:"submitted_at"`
-	BlurCount     int32              `json:"blur_count"`
-	Blocked       bool               `json:"blocked"`
+	ID              uuid.UUID          `json:"id"`
+	Status          string             `json:"status"`
+	CurrentPart     int32              `json:"current_part"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	DeadlineAt      pgtype.Timestamptz `json:"deadline_at"`
+	PausedTotalMs   int64              `json:"paused_total_ms"`
+	PausedAt        pgtype.Timestamptz `json:"paused_at"`
+	SubmittedAt     pgtype.Timestamptz `json:"submitted_at"`
+	BlurCount       int32              `json:"blur_count"`
+	Blocked         bool               `json:"blocked"`
+	ExpectedVersion int64              `json:"expected_version"`
 }
 
-func (q *Queries) UpdateAttemptState(ctx context.Context, arg UpdateAttemptStateParams) error {
-	_, err := q.db.Exec(ctx, updateAttemptState,
+// Hanya menimpa bila versi belum berubah sejak dibaca (expected_version);
+// 0 baris berarti ada perubahan lain di antaranya dan pemanggil mengulang.
+func (q *Queries) UpdateAttemptState(ctx context.Context, arg UpdateAttemptStateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateAttemptState,
 		arg.ID,
 		arg.Status,
 		arg.CurrentPart,
@@ -953,8 +997,12 @@ func (q *Queries) UpdateAttemptState(ctx context.Context, arg UpdateAttemptState
 		arg.SubmittedAt,
 		arg.BlurCount,
 		arg.Blocked,
+		arg.ExpectedVersion,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertAnswer = `-- name: UpsertAnswer :exec

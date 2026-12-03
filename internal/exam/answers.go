@@ -112,6 +112,31 @@ func (s *Store) LockAnswers(ctx context.Context, attemptID string) error {
 	return s.rdb.Set(ctx, lockKey(attemptID), "1", AnswerTTL).Err()
 }
 
+// UnlockAnswers membuka kunci jawaban (dipakai bila penyerahan batal disimpan).
+func (s *Store) UnlockAnswers(ctx context.Context, attemptID string) error {
+	return s.rdb.Del(ctx, lockKey(attemptID)).Err()
+}
+
+// resetSeqScript menghapus semua nomor urut klien (`c:<qid>`) satu attempt,
+// sedangkan versi server (`v:<qid>`) tetap.
+var resetSeqScript = redis.NewScript(`
+local n = 0
+for _, f in ipairs(redis.call('HKEYS', KEYS[1])) do
+  if string.sub(f, 1, 2) == 'c:' then
+    redis.call('HDEL', KEYS[1], f)
+    n = n + 1
+  end
+end
+return n
+`)
+
+// ResetClientSeq menghapus nomor urut klien per soal. Dipanggil saat attempt
+// dilanjutkan di perangkat lain: nomor urut berasal dari jam perangkat, jadi
+// perangkat baru yang jamnya lebih lambat tidak boleh dianggap basi.
+func (s *Store) ResetClientSeq(ctx context.Context, attemptID string) error {
+	return resetSeqScript.Run(ctx, s.rdb, []string{versionsKey(attemptID)}).Err()
+}
+
 // ClearAnswers menghapus cache dan kunci jawaban attempt (dipakai saat reset).
 func (s *Store) ClearAnswers(ctx context.Context, attemptID string) error {
 	return s.rdb.Del(ctx, answersKey(attemptID), versionsKey(attemptID), lockKey(attemptID)).Err()

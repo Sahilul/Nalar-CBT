@@ -1,4 +1,5 @@
-// Command worker menjalankan job latar Nalar CBT (flush jawaban, auto-submit).
+// Command worker menjalankan job latar Nalar CBT (flush jawaban, auto-submit,
+// partisi bulanan).
 package main
 
 import (
@@ -81,9 +82,11 @@ func run() error {
 
 	autosave := worker.NewAutosave(log, store, exams, consumer)
 	autoSubmit := worker.NewAutoSubmit(log, exams)
+	partitions := worker.NewPartitions(log, pool)
 
 	go autosave.Run(ctx)
 	go autoSubmit.Run(ctx)
+	go partitions.Run(ctx)
 
 	<-ctx.Done()
 	log.Info("nalar worker berhenti")

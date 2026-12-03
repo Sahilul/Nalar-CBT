@@ -44,15 +44,16 @@ type AuditLog struct {
 }
 
 type BankStatistic struct {
-	ID          uuid.UUID      `json:"id"`
-	BankID      uuid.UUID      `json:"bank_id"`
-	SampleSize  int32          `json:"sample_size"`
-	Mean        pgtype.Numeric `json:"mean"`
-	StdDev      pgtype.Numeric `json:"std_dev"`
-	MinScore    pgtype.Numeric `json:"min_score"`
-	MaxScore    pgtype.Numeric `json:"max_score"`
-	Reliability pgtype.Numeric `json:"reliability"`
-	GeneratedAt time.Time      `json:"generated_at"`
+	ID                uuid.UUID      `json:"id"`
+	BankID            uuid.UUID      `json:"bank_id"`
+	SampleSize        int32          `json:"sample_size"`
+	Mean              pgtype.Numeric `json:"mean"`
+	StdDev            pgtype.Numeric `json:"std_dev"`
+	MinScore          pgtype.Numeric `json:"min_score"`
+	MaxScore          pgtype.Numeric `json:"max_score"`
+	Reliability       pgtype.Numeric `json:"reliability"`
+	GeneratedAt       time.Time      `json:"generated_at"`
+	ReliabilityMethod string         `json:"reliability_method"`
 }
 
 type Blueprint struct {

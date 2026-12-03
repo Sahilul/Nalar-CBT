@@ -34,26 +34,56 @@ type Client struct {
 	ID string
 	// ScheduleID adalah jadwal yang dipantau; kosong berarti semua jadwal.
 	ScheduleID string
-	// send adalah kanal keluar berbuffer.
+	// send adalah kanal keluar berbuffer. Kanal ini tidak pernah ditutup:
+	// Broadcast bisa masih memegang klien saat Unregister berjalan, dan
+	// mengirim ke kanal tertutup membuat panic.
 	send chan Message
-	// closeOnce memastikan kanal ditutup sekali.
-	closeOnce sync.Once
+	// done ditutup saat klien ditutup.
+	done chan struct{}
+	// mu menjaga closed dan pengiriman ke send.
+	mu     sync.Mutex
+	closed bool
 }
 
-// Send mengirim pesan ke klien tanpa memblokir; pesan dibuang bila buffer penuh.
+func newClient(id, scheduleID string) *Client {
+	return &Client{
+		ID:         id,
+		ScheduleID: scheduleID,
+		send:       make(chan Message, 64),
+		done:       make(chan struct{}),
+	}
+}
+
+// Send mengirim pesan ke klien tanpa memblokir; pesan dibuang bila buffer
+// penuh atau klien sudah ditutup.
 func (c *Client) Send(m Message) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
 	select {
 	case c.send <- m:
 	default:
 	}
 }
 
-// Messages mengembalikan kanal pesan keluar.
+// Messages mengembalikan kanal pesan keluar. Kanal tidak pernah ditutup;
+// pakai Done untuk tahu klien sudah ditutup.
 func (c *Client) Messages() <-chan Message { return c.send }
 
-// Close menutup kanal keluar klien.
+// Done mengembalikan kanal yang ditutup saat klien ditutup.
+func (c *Client) Done() <-chan struct{} { return c.done }
+
+// Close menandai klien tertutup; Send berikutnya diabaikan.
 func (c *Client) Close() {
-	c.closeOnce.Do(func() { close(c.send) })
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	c.closed = true
+	close(c.done)
 }
 
 // Hub mengelola kumpulan klien monitor dan menyebarkan pesan.
@@ -91,16 +121,12 @@ func (h *Hub) Register(id, scheduleID string) *Client {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.seq++
-	c := &Client{
-		ID:         id,
-		ScheduleID: scheduleID,
-		send:       make(chan Message, 64),
-	}
+	c := newClient(id, scheduleID)
 	h.clients[id] = c
 	return c
 }
 
-// Unregister menghapus klien dan menutup kanalnya.
+// Unregister menghapus klien dan menutupnya.
 func (h *Hub) Unregister(id string) {
 	h.mu.Lock()
 	c, ok := h.clients[id]

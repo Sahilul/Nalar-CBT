@@ -40,9 +40,16 @@ func (a *App) handleSettingSave(c *fiber.Ctx) error {
 	by, _ := uuid.Parse(sess.UserID)
 	values := map[string]string{}
 	for _, def := range a.settings.Registry() {
-		if v := c.FormValue(def.Key); v != "" || c.Context().QueryArgs().Has(def.Key) {
-			values[def.Key] = v
+		if !formHas(c, def.Key) {
+			continue
 		}
+		v := c.FormValue(def.Key)
+		// Teks dan warna boleh dikosongkan (mis. mematikan kode logout).
+		// Angka, boolean, dan JSON kosong berarti tidak diubah.
+		if v == "" && def.Kind != service.SettingText && def.Kind != service.SettingColor {
+			continue
+		}
+		values[def.Key] = v
 	}
 	if len(values) == 0 {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Tidak ada setting yang dikirim")
@@ -86,4 +93,17 @@ func (a *App) handleShortcutDelete(c *fiber.Ctx) error {
 	}
 	a.audit(c, "setting.shortcut.delete", id.String(), nil)
 	return apiOK(c, fiber.Map{"deleted": true})
+}
+
+// formHas melaporkan apakah body form (urlencoded atau multipart) membawa
+// field key, termasuk yang nilainya kosong.
+func formHas(c *fiber.Ctx, key string) bool {
+	if c.Request().PostArgs().Has(key) {
+		return true
+	}
+	if mf, err := c.MultipartForm(); err == nil && mf != nil {
+		_, ok := mf.Value[key]
+		return ok
+	}
+	return false
 }

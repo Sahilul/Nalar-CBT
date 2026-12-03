@@ -216,3 +216,50 @@ func TestUnknownEvent(t *testing.T) {
 		t.Fatalf("err = %v, want ErrInvalidTransition", err)
 	}
 }
+
+func TestPauseFromTransitionAndBlocked(t *testing.T) {
+	dl := base.Add(90 * time.Minute)
+	tr := Attempt{Status: StatusTransition, CurrentPart: 1, DeadlineAt: dl}
+	p, err := Apply(tr, EventPause, base)
+	if err != nil {
+		t.Fatalf("pause transisi: %v", err)
+	}
+	r, err := Apply(p, EventResume, base.Add(5*time.Minute))
+	if err != nil {
+		t.Fatalf("resume transisi: %v", err)
+	}
+	if r.Status != StatusInProgress || r.CurrentPart != 1 || !r.DeadlineAt.Equal(dl.Add(5*time.Minute)) {
+		t.Fatalf("resume transisi: status=%s part=%d deadline=%v", r.Status, r.CurrentPart, r.DeadlineAt)
+	}
+
+	bl := Attempt{Status: StatusBlocked, Blocked: true, DeadlineAt: dl}
+	p, err = Apply(bl, EventPause, base)
+	if err != nil {
+		t.Fatalf("pause blokir: %v", err)
+	}
+	r, err = Apply(p, EventResume, base.Add(5*time.Minute))
+	if err != nil {
+		t.Fatalf("resume blokir: %v", err)
+	}
+	if r.Status != StatusBlocked || !r.Blocked {
+		t.Fatalf("attempt diblokir harus tetap diblokir setelah jeda, dapat %s", r.Status)
+	}
+	// Dibuka pengawas selama jeda: lanjut sebagai in_progress.
+	p.Blocked = false
+	r, err = Apply(p, EventResume, base.Add(5*time.Minute))
+	if err != nil || r.Status != StatusInProgress {
+		t.Fatalf("resume setelah unblock: status=%s err=%v", r.Status, err)
+	}
+}
+
+func TestPartDoneLastPart(t *testing.T) {
+	a := Attempt{Status: StatusInProgress, CurrentPart: 1, PartCount: 2}
+	_, err := Apply(a, EventPartDone, base)
+	if !errors.Is(err, ErrInvalidTransition) || !errors.Is(err, ErrLastPart) {
+		t.Fatalf("part_done di part terakhir: err = %v", err)
+	}
+	a.CurrentPart = 0
+	if got, err := Apply(a, EventPartDone, base); err != nil || got.CurrentPart != 1 {
+		t.Fatalf("part_done part 0 dari 2: part=%d err=%v", got.CurrentPart, err)
+	}
+}

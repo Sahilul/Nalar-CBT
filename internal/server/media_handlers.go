@@ -38,15 +38,100 @@ func (a *App) handleMediaFile(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "media tidak ditemukan")
 	}
-	defer rc.Close()
-	data, err := io.ReadAll(rc)
+	// Hanya gambar raster, audio, dan video yang disajikan inline. Data lama
+	// bertipe lain (mis. SVG) diunduh sebagai berkas biasa supaya script di
+	// dalamnya tidak jalan dengan sesi admin.
+	ctype, disp := m.Mime, "inline"
+	if !service.InlineMediaMime(m.Mime) {
+		ctype, disp = "application/octet-stream", "attachment"
+	}
+	c.Set(fiber.HeaderContentType, ctype)
+	c.Set(fiber.HeaderXContentTypeOptions, "nosniff")
+	c.Set(fiber.HeaderContentSecurityPolicy, "sandbox")
+	c.Set(fiber.HeaderCacheControl, "private, max-age=300")
+	c.Set(fiber.HeaderContentDisposition, disp+"; filename=\""+url.PathEscape(m.Name)+"\"")
+	rs, ok := rc.(io.ReadSeeker)
+	if !ok {
+		return c.SendStream(rc, -1)
+	}
+	size, err := rs.Seek(0, io.SeekEnd)
+	if err == nil {
+		_, err = rs.Seek(0, io.SeekStart)
+	}
 	if err != nil {
+		_ = rc.Close()
 		return fiber.NewError(fiber.StatusInternalServerError, "gagal membaca media")
 	}
-	c.Set(fiber.HeaderContentType, m.Mime)
-	c.Set(fiber.HeaderCacheControl, "private, max-age=300")
-	c.Set(fiber.HeaderContentDisposition, "inline; filename=\""+url.PathEscape(m.Name)+"\"")
-	return c.Send(data)
+	c.Set(fiber.HeaderAcceptRanges, "bytes")
+	// Range dibutuhkan pemutar audio/video (Safari iOS menolak memutar tanpanya).
+	if h := c.Get(fiber.HeaderRange); h != "" {
+		start, end, ok := parseByteRange(h, size)
+		if !ok {
+			_ = rc.Close()
+			c.Set(fiber.HeaderContentRange, "bytes */"+strconv.FormatInt(size, 10))
+			return c.SendStatus(fiber.StatusRequestedRangeNotSatisfiable)
+		}
+		if start > 0 || end < size-1 {
+			if _, err := rs.Seek(start, io.SeekStart); err != nil {
+				_ = rc.Close()
+				return fiber.NewError(fiber.StatusInternalServerError, "gagal membaca media")
+			}
+			n := end - start + 1
+			c.Set(fiber.HeaderContentRange, "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(end, 10)+"/"+strconv.FormatInt(size, 10))
+			c.Status(fiber.StatusPartialContent)
+			return c.SendStream(readCloser{io.LimitReader(rc, n), rc}, int(n))
+		}
+	}
+	// SendStream menutup rc setelah selesai dikirim.
+	return c.SendStream(rc, int(size))
+}
+
+// readCloser memasangkan reader terbatas dengan Close milik sumbernya.
+type readCloser struct {
+	io.Reader
+	io.Closer
+}
+
+// parseByteRange membaca header Range satu rentang ("bytes=a-b", "bytes=a-",
+// "bytes=-n"). Rentang ganda diabaikan (seluruh berkas dikirim) dengan
+// mengembalikan rentang penuh.
+func parseByteRange(h string, size int64) (int64, int64, bool) {
+	spec, ok := strings.CutPrefix(h, "bytes=")
+	if !ok || size <= 0 {
+		return 0, 0, false
+	}
+	if strings.Contains(spec, ",") {
+		return 0, size - 1, true
+	}
+	a, b, ok := strings.Cut(strings.TrimSpace(spec), "-")
+	if !ok {
+		return 0, 0, false
+	}
+	if a == "" {
+		n, err := strconv.ParseInt(b, 10, 64)
+		if err != nil || n <= 0 {
+			return 0, 0, false
+		}
+		if n > size {
+			n = size
+		}
+		return size - n, size - 1, true
+	}
+	start, err := strconv.ParseInt(a, 10, 64)
+	if err != nil || start < 0 || start >= size {
+		return 0, 0, false
+	}
+	end := size - 1
+	if b != "" {
+		e, err := strconv.ParseInt(b, 10, 64)
+		if err != nil || e < start {
+			return 0, 0, false
+		}
+		if e < end {
+			end = e
+		}
+	}
+	return start, end, true
 }
 
 func mediaErrMsg(err error) string {
@@ -54,7 +139,7 @@ func mediaErrMsg(err error) string {
 	case errors.Is(err, service.ErrMediaTooLarge):
 		return "Ukuran berkas melebihi batas."
 	case errors.Is(err, service.ErrMediaType):
-		return "Tipe berkas tidak diizinkan."
+		return "Tipe berkas tidak didukung. Gunakan gambar JPG, PNG, GIF, atau WEBP, audio MP3, WAV, OGG, atau M4A, atau video MP4 atau WEBM."
 	case errors.Is(err, service.ErrFolderNotEmpty):
 		return "Folder masih berisi berkas."
 	case errors.Is(err, service.ErrValidation):
@@ -114,18 +199,21 @@ func (a *App) handleMediaUploadJSON(c *fiber.Ctx) error {
 		return fail("Berkas tidak dapat dibaca.")
 	}
 	defer f.Close()
-	mime := fh.Header.Get("Content-Type")
-	if mime == "" || mime == "application/octet-stream" {
-		mime = sniffMime(f)
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return fail("Berkas tidak dapat dibaca.")
-		}
+	// Tipe ditentukan dari isi berkas, bukan header Content-Type kiriman.
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(f, head)
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return fail("Berkas tidak dapat dibaca.")
+	}
+	mime, err := service.DetectMedia(head[:n], fh.Filename)
+	if err != nil {
+		return fail("Tipe berkas tidak didukung. Gunakan gambar JPG, PNG, GIF, atau WEBP, audio MP3, WAV, OGG, atau M4A, atau video MP4 atau WEBM.")
 	}
 	if kind := c.FormValue("kind"); kind != "" && !strings.HasPrefix(mime, kind+"/") {
 		if kind == "audio" {
-			return fail("Berkas harus berupa audio.")
+			return fail("Berkas harus berupa audio (MP3, WAV, OGG, atau M4A).")
 		}
-		return fail("Berkas harus berupa gambar.")
+		return fail("Berkas harus berupa gambar (JPG, PNG, GIF, atau WEBP).")
 	}
 	uid, err := uuid.Parse(currentUserID(c))
 	if err != nil {
@@ -149,16 +237,16 @@ func (a *App) handleMediaPickJSON(c *fiber.Ctx) error {
 	if v, err := strconv.Atoi(c.Query("page")); err == nil && v > 0 {
 		page = v
 	}
-	items, total, err := a.media.List(c.UserContext(), service.MediaFilter{Q: c.Query("q"), Trashed: &f, Page: page, PerPage: 60})
+	// Jenis disaring di query (bukan setelah mengambil 60 item) dan unggahan
+	// jawaban peserta tidak ikut tampil.
+	items, total, err := a.media.List(c.UserContext(), service.MediaFilter{
+		Q: c.Query("q"), Trashed: &f, Kind: c.Query("kind"), HideAnswers: true, Page: page, PerPage: 60,
+	})
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"ok": false, "error": mediaErrMsg(err)})
 	}
-	kind := c.Query("kind")
 	out := make([]mediaJSON, 0, len(items))
 	for _, m := range items {
-		if kind != "" && m.Kind != kind {
-			continue
-		}
 		out = append(out, toMediaJSON(m.ID.String(), m.Name, m.Mime, m.Kind))
 	}
 	return c.JSON(fiber.Map{"ok": true, "items": out, "total": total, "page": page})

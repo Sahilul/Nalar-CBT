@@ -138,6 +138,31 @@ func (q *Queries) ListShortcuts(ctx context.Context, dollar_1 string) ([]ListSho
 	return items, nil
 }
 
+const markSetupDone = `-- name: MarkSetupDone :exec
+INSERT INTO settings (key, value, updated_at)
+VALUES ('setup.done', 'true', now())
+ON CONFLICT (key) DO NOTHING
+`
+
+func (q *Queries) MarkSetupDone(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, markSetupDone)
+	return err
+}
+
+const setupNeeded = `-- name: SetupNeeded :one
+SELECT (NOT EXISTS (SELECT 1 FROM users)
+   AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'setup.done'))::boolean AS needed
+`
+
+// Setup awal hanya terbuka bila belum ada pengguna dan tanda setup.done
+// belum pernah ditulis.
+func (q *Queries) SetupNeeded(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, setupNeeded)
+	var needed bool
+	err := row.Scan(&needed)
+	return needed, err
+}
+
 const upsertSetting = `-- name: UpsertSetting :exec
 INSERT INTO settings (key, value, updated_by, updated_at)
 VALUES ($1, $2, $3, now())

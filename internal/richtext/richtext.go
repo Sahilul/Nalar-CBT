@@ -54,6 +54,23 @@ func Normalize(s string) string {
 	return Sanitize(s)
 }
 
+// Field menyaring isian pendek yang juga dicocokkan dengan kunci jawaban
+// lewat teksnya (pasangan, item urutan, kategori, kolom, label baris).
+// Isian yang sudah aman dikembalikan apa adanya, termasuk yang hanya beda
+// penulisan entitas (mis. ' lawan &#39;), supaya kunci soal lama tetap
+// cocok dengan teks yang dikirim ke peserta. Fungsi ini idempoten.
+func Field(s string) string {
+	if !strings.Contains(s, "<") {
+		// Tanpa "<" tidak ada tag; entitas seperti &lt; tetap teks.
+		return s
+	}
+	t := policy.Sanitize(s)
+	if html.UnescapeString(t) == html.UnescapeString(s) {
+		return s
+	}
+	return t
+}
+
 // Sanitize membuang tag/atribut berbahaya; teks polos tetap aman.
 func Sanitize(s string) string {
 	if s == "" {

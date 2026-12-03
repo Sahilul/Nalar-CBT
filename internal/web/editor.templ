@@ -41,7 +41,7 @@ templ richTextEditor(class, name, value, placeholder, mediaURL string) {
 			<span class="rte-sep"></span>
 			<button type="button" class="rte-btn" data-toggle-preview title="Pratinjau">@templ.Raw(iconSVG("monitor", "size-4"))</button>
 		</div>
-		<div class="rte-editor" contenteditable="true" data-rte-input data-placeholder={ placeholder }>@templ.Raw(value)</div>
+		<div class="rte-editor" contenteditable="true" data-rte-input data-placeholder={ placeholder }>@templ.Raw(safeRich(value))</div>
 		<div class="rte-preview hidden" data-rte-preview></div>
 		<input type="hidden" name={ name } value={ value } data-rte-value/>
 	</div>

@@ -144,7 +144,7 @@ templ PrintPage(p PrintBank) {
 					<div class="q">
 						<div class="q-head">{ fmtInt(q.Number) }. { q.TypeName }</div>
 						if q.Text != "" {
-							<div class="q-text">@templ.Raw(q.Text)</div>
+							<div class="q-text">@templ.Raw(safeRich(q.Text))</div>
 						}
 						if q.MediaID != "" {
 							<img class="media" src={ templ.SafeURL(paths.Admin + "/media/" + q.MediaID + "/file") } alt="Media soal"/>
@@ -161,7 +161,7 @@ templ PrintPage(p PrintBank) {
 						if len(q.Options) > 0 {
 							<ol class="opts">
 								for _, o := range q.Options {
-									<li>{ o.Key }. @templ.Raw(o.Text)</li>
+									<li>{ o.Key }. @templ.Raw(safeRich(o.Text))</li>
 								}
 							</ol>
 						}
@@ -172,7 +172,7 @@ templ PrintPage(p PrintBank) {
 								</thead>
 								<tbody>
 									for _, pr := range q.Pairs {
-										<tr><td>@templ.Raw(pr.Left)</td><td>@templ.Raw(pr.Right)</td></tr>
+										<tr><td>@templ.Raw(safeRich(pr.Left))</td><td>@templ.Raw(safeRich(pr.Right))</td></tr>
 									}
 								</tbody>
 							</table>
@@ -184,7 +184,7 @@ templ PrintPage(p PrintBank) {
 								</thead>
 								<tbody>
 									for _, st := range q.Statements {
-										<tr><td>@templ.Raw(st.Text)</td><td></td><td></td></tr>
+										<tr><td>@templ.Raw(safeRich(st.Text))</td><td></td><td></td></tr>
 									}
 								</tbody>
 							</table>
@@ -192,7 +192,7 @@ templ PrintPage(p PrintBank) {
 						if len(q.Items) > 0 {
 							<ol class="opts">
 								for _, it := range q.Items {
-									<li>@templ.Raw(it)</li>
+									<li>@templ.Raw(safeRich(it))</li>
 								}
 							</ol>
 						}
@@ -202,14 +202,14 @@ templ PrintPage(p PrintBank) {
 									<tr>
 										<th></th>
 										for _, col := range q.Columns {
-											<th>@templ.Raw(col)</th>
+											<th>@templ.Raw(safeRich(col))</th>
 										}
 									</tr>
 								</thead>
 								<tbody>
 									for _, r := range q.Rows {
 										<tr>
-											<td>@templ.Raw(r.Label)</td>
+											<td>@templ.Raw(safeRich(r.Label))</td>
 											for _, c := range r.Cells {
 												<td>{ c }</td>
 											}
@@ -225,7 +225,7 @@ templ PrintPage(p PrintBank) {
 									if i > 0 {
 										<span>, </span>
 									}
-									<span>@templ.Raw(c.Name)</span>
+									<span>@templ.Raw(safeRich(c.Name))</span>
 								}
 							</div>
 						}

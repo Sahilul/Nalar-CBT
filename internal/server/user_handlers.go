@@ -43,13 +43,26 @@ func (a *App) userPageCtx(c *fiber.Ctx) (web.SessionView, []web.NavGroup, web.Ca
 	return view, groups, can, sess.CSRFToken, true
 }
 
-func (a *App) roleOptions(c *fiber.Ctx) ([]web.RoleOption, error) {
+// actor mengembalikan pengguna yang sedang login (untuk aturan akun admin).
+func actor(c *fiber.Ctx) service.Actor {
+	sess, _ := authmw.SessionFrom(c)
+	id, _ := uuid.Parse(sess.UserID)
+	return service.Actor{ID: id, Role: sess.RoleCode}
+}
+
+// roleOptions menyusun pilihan role. forForm menyembunyikan role admin dari
+// pengguna yang bukan admin, karena hanya admin yang boleh memberikannya.
+func (a *App) roleOptions(c *fiber.Ctx, forForm bool) ([]web.RoleOption, error) {
 	roles, err := a.users.Roles(c.UserContext())
 	if err != nil {
 		return nil, err
 	}
+	isAdmin := actor(c).Role == service.AdminRole
 	out := make([]web.RoleOption, 0, len(roles))
 	for _, r := range roles {
+		if forForm && !isAdmin && r.Code == service.AdminRole {
+			continue
+		}
 		out = append(out, web.RoleOption{Code: r.Code, Name: r.Name})
 	}
 	return out, nil
@@ -69,7 +82,11 @@ func (a *App) handleUserList(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	roles, err := a.roleOptions(c)
+	roles, err := a.roleOptions(c, false)
+	if err != nil {
+		return err
+	}
+	formRoles, err := a.roleOptions(c, true)
 	if err != nil {
 		return err
 	}
@@ -81,7 +98,7 @@ func (a *App) handleUserList(c *fiber.Ctx) error {
 		})
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.UserListPage(view, groups, can, out, roles, q, role, page, total, perPage, c.Query("ok"), csrf))
+	return renderHTML(c, web.UserListPage(view, groups, can, out, roles, formRoles, q, role, page, total, perPage, c.Query("ok"), c.Query("err"), csrf))
 }
 
 func (a *App) handleUserNew(c *fiber.Ctx) error {
@@ -89,7 +106,7 @@ func (a *App) handleUserNew(c *fiber.Ctx) error {
 	if !ok {
 		return fiber.ErrUnauthorized
 	}
-	roles, err := a.roleOptions(c)
+	roles, err := a.roleOptions(c, true)
 	if err != nil {
 		return err
 	}
@@ -110,11 +127,15 @@ func (a *App) handleUserCreate(c *fiber.Ctx) error {
 		RoleCode: c.FormValue("role"),
 		IsActive: c.FormValue("is_active") == "1",
 	}
-	roles, err := a.roleOptions(c)
+	roles, err := a.roleOptions(c, true)
 	if err != nil {
 		return err
 	}
-	if _, err := a.users.Create(c.UserContext(), in); err != nil {
+	err = service.GuardAdminRole(actor(c).Role, "", in.RoleCode)
+	if err == nil {
+		_, err = a.users.Create(c.UserContext(), in)
+	}
+	if err != nil {
 		if fromModal(c) {
 			return modalFail(c, userErrMsg(err))
 		}
@@ -142,7 +163,10 @@ func (a *App) handleUserEdit(c *fiber.Ctx) error {
 		}
 		return err
 	}
-	roles, err := a.roleOptions(c)
+	if err := service.GuardAdminRole(actor(c).Role, u.RoleCode, ""); err != nil {
+		return fiber.NewError(fiber.StatusForbidden, "hanya admin yang boleh mengubah akun admin")
+	}
+	roles, err := a.roleOptions(c, true)
 	if err != nil {
 		return err
 	}
@@ -176,11 +200,13 @@ func (a *App) handleUserUpdate(c *fiber.Ctx) error {
 		RoleCode: c.FormValue("role"),
 		IsActive: c.FormValue("is_active") == "1",
 	}
-	roles, err := a.roleOptions(c)
+	roles, err := a.roleOptions(c, true)
 	if err != nil {
 		return err
 	}
-	if err := a.users.Update(c.UserContext(), id, in); err != nil {
+	me := actor(c)
+	ch, err := a.users.Update(c.UserContext(), me, id, in)
+	if err != nil {
 		if fromModal(c) {
 			return modalFail(c, userErrMsg(err))
 		}
@@ -188,13 +214,22 @@ func (a *App) handleUserUpdate(c *fiber.Ctx) error {
 		c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 		return renderHTML(c, web.UserFormPage(view, groups, can, userFormView(id.String(), in), roles, userErrMsg(err), csrf))
 	}
+	if ch.Revoke() {
+		// Sesi lama tidak boleh tetap memakai role, status, atau password
+		// lama. Admin yang mengganti password sendiri tetap di sesi ini.
+		keep := ""
+		if id == me.ID && !ch.RoleChanged {
+			keep = c.Cookies(authmw.CookieName)
+		}
+		if err := a.auth.RevokeUser(c.UserContext(), id, keep); err != nil {
+			a.log.Error("cabut sesi pengguna", "err", err, "user", id)
+		}
+	}
 	a.audit(c, "user.update", in.Username, nil)
 	return editDone(c, paths.Admin+"/pengguna", "Pengguna diperbarui")
 }
 
 func (a *App) handleUserDelete(c *fiber.Ctx) error {
-	raw := c.FormValue("ids")
-	_ = raw
 	ids := make([]uuid.UUID, 0, 8)
 	c.Request().PostArgs().VisitAll(func(k, v []byte) {
 		if string(k) != "ids" {
@@ -204,9 +239,17 @@ func (a *App) handleUserDelete(c *fiber.Ctx) error {
 			ids = append(ids, id)
 		}
 	})
-	n, err := a.users.Delete(c.UserContext(), ids)
+	n, err := a.users.Delete(c.UserContext(), actor(c), ids)
 	if err != nil {
+		if errors.Is(err, service.ErrSelfAccount) || errors.Is(err, service.ErrLastAdmin) || errors.Is(err, service.ErrAdminOnly) {
+			return c.Redirect(paths.Admin+"/pengguna?err="+url.QueryEscape(userErrMsg(err)), fiber.StatusSeeOther)
+		}
 		return err
+	}
+	for _, id := range ids {
+		if err := a.auth.RevokeUser(c.UserContext(), id, ""); err != nil {
+			a.log.Error("cabut sesi pengguna", "err", err, "user", id)
+		}
 	}
 	a.audit(c, "user.delete", "", map[string]any{"count": n})
 	return c.Redirect(paths.Admin+"/pengguna?ok="+url.QueryEscape("Pengguna dihapus"), fiber.StatusSeeOther)
@@ -266,8 +309,13 @@ func (a *App) handleUserImport(c *fiber.Ctx) error {
 		return fail("File Excel tidak valid: " + err.Error())
 	}
 	created := 0
+	me := actor(c)
 	for _, r := range rows {
-		if _, cerr := a.users.Create(c.UserContext(), r.UserInput); cerr != nil {
+		cerr := service.GuardAdminRole(me.Role, "", r.RoleCode)
+		if cerr == nil {
+			_, cerr = a.users.Create(c.UserContext(), r.UserInput)
+		}
+		if cerr != nil {
 			report = append(report, web.ImportError{Row: r.Row, Message: userErrMsg(cerr)})
 			continue
 		}
@@ -294,7 +342,9 @@ var userImportColumns = []excel.Column{
 	{Key: "nama", Header: "Nama", Required: true, Example: "Budi Santoso"},
 	{Key: "email", Header: "Email", Example: "budi@example.com"},
 	{Key: "role", Header: "Role", Required: true, Example: "guru"},
-	{Key: "password", Header: "Password", Example: "Rahasia#123"},
+	// Tanpa contoh password: contoh yang bisa dipakai akan ikut ter-import
+	// bila baris contoh lupa dihapus.
+	{Key: "password", Header: "Password"},
 }
 
 func parseUserSheet(data []byte) ([]importRow, []web.ImportError, error) {
@@ -329,6 +379,14 @@ func userErrMsg(err error) string {
 		return "Username atau email sudah dipakai"
 	case errors.Is(err, service.ErrValidation):
 		return err.Error()
+	case errors.Is(err, service.ErrAdminOnly):
+		return "Hanya admin yang boleh memberi role admin atau mengubah akun admin"
+	case errors.Is(err, service.ErrSelfAccount):
+		return "Akun yang sedang kamu pakai tidak bisa dihapus atau dinonaktifkan"
+	case errors.Is(err, service.ErrLastAdmin):
+		return "Harus tersisa minimal satu admin aktif. Jadikan pengguna lain admin dulu"
+	case errors.Is(err, service.ErrUserNotFound):
+		return "Pengguna tidak ditemukan"
 	default:
 		return "Gagal menyimpan: " + err.Error()
 	}

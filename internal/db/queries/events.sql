@@ -150,6 +150,49 @@ ORDER BY s.name;
 -- name: DeleteExamSchedules :exec
 DELETE FROM exam_schedules WHERE id = ANY($1::uuid[]);
 
+-- name: LockSchedulesForChange :exec
+-- Mengunci jadwal (menurut id atau event) selama cek "sudah dikerjakan"
+-- lalu ubah/hapus: attempt baru menunggu kunci ini (foreign key).
+SELECT id FROM exam_schedules
+WHERE id = ANY(@ids::uuid[]) OR event_id = ANY(@event_ids::uuid[])
+ORDER BY id
+FOR UPDATE;
+
+-- name: LockScheduleAttemptsForChange :exec
+-- Pasangan LockSchedulesForChange: attempt yang sudah ada tidak bisa
+-- berganti status (mis. mulai) sampai transaksi selesai.
+SELECT a.id FROM exam_attempts a
+JOIN exam_schedules s ON s.id = a.schedule_id
+WHERE s.id = ANY(@ids::uuid[]) OR s.event_id = ANY(@event_ids::uuid[])
+ORDER BY a.id
+FOR UPDATE OF a;
+
+-- name: DeleteIdleSchedules :execrows
+-- Menghapus jadwal hanya bila tidak satu pun sudah dikerjakan peserta.
+DELETE FROM exam_schedules
+WHERE id = ANY($1::uuid[])
+  AND NOT EXISTS (
+    SELECT 1 FROM exam_attempts a
+    WHERE a.schedule_id = ANY($1::uuid[]) AND a.status <> 'not_started'
+  );
+
+-- name: ListEventSchedulesWithWork :many
+SELECT DISTINCT s.name
+FROM exam_schedules s
+JOIN exam_attempts a ON a.schedule_id = s.id
+WHERE s.event_id = ANY($1::uuid[]) AND a.status <> 'not_started'
+ORDER BY s.name;
+
+-- name: DeleteIdleEvents :execrows
+-- Menghapus event hanya bila tidak ada jadwalnya yang sudah dikerjakan.
+DELETE FROM events
+WHERE id = ANY($1::uuid[])
+  AND NOT EXISTS (
+    SELECT 1 FROM exam_schedules s
+    JOIN exam_attempts a ON a.schedule_id = s.id
+    WHERE s.event_id = ANY($1::uuid[]) AND a.status <> 'not_started'
+  );
+
 -- name: ListScheduleParts :many
 SELECT p.schedule_id, p.bank_id, p.position, p.weight,
        b.code AS bank_code, b.name AS bank_name, b.is_locked,

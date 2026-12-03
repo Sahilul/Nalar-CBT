@@ -34,7 +34,14 @@
     finishing: false,
     attemptId: "",
     offline: false,
+    skew: 0,          // selisih jam server - jam perangkat (ms)
+    submitOpenAt: 0,  // waktu server (ms) ujian boleh dikumpulkan; 0 = tidak diketahui
+    unloading: false, // halaman sedang di-reload/ditutup
+    picking: 0,       // waktu pemilih gambar jawaban dibuka
+    lastBlurAt: 0,
   };
+
+  function serverNow() { return Date.now() + (S.skew || 0); }
 
   // Util
   function esc(s) {
@@ -169,8 +176,8 @@
     return '<div class="alert ' + (kind === "ok" ? "alert-ok" : kind === "warn" ? "alert-warn" : "alert-err") + '" role="alert">' + esc(msg) + "</div>";
   }
 
-  // Modal konfirmasi
-  function confirmBox(title, body, okLabel, okClass) {
+  // Modal konfirmasi. single = dialog pemberitahuan dengan satu tombol.
+  function confirmBox(title, body, okLabel, okClass, single) {
     return new Promise(function (resolve) {
       var prev = document.activeElement;
       var m = document.createElement("div");
@@ -178,7 +185,8 @@
       m.innerHTML = '<div class="ex-confirm card" role="alertdialog" aria-modal="true" aria-labelledby="ex-cf-title" aria-describedby="ex-cf-body">' +
         '<h2 id="ex-cf-title" class="text-lg font-extrabold text-slate-900">' + esc(title) + "</h2>" +
         '<div id="ex-cf-body" class="mt-2 text-sm leading-relaxed text-slate-600">' + body + "</div>" +
-        '<div class="ex-confirm-actions"><button type="button" data-v="0" class="btn btn-secondary">Batal</button>' +
+        '<div class="ex-confirm-actions' + (single ? " is-single" : "") + '">' +
+        (single ? "" : '<button type="button" data-v="0" class="btn btn-secondary">Batal</button>') +
         '<button type="button" data-v="1" class="btn ' + (okClass || "btn-primary") + '">' + esc(okLabel || "Ya") + "</button></div></div>";
       document.body.appendChild(m);
       function done(v) {
@@ -203,8 +211,13 @@
         else if (e.target === m) done(false);
       });
       // Fokus awal di "Batal": Enter tidak langsung mengumpulkan ujian.
-      m.querySelector('[data-v="0"]').focus();
+      m.querySelector(single ? '[data-v="1"]' : '[data-v="0"]').focus();
     });
+  }
+
+  // infoBox menampilkan pesan yang menghalangi aksi siswa (bukan banner).
+  function infoBox(title, body) {
+    return confirmBox(title, body, "Mengerti", "btn-primary", true);
   }
 
   // Login
@@ -267,7 +280,7 @@
         if (!r.ok) { showLogin(r.error || "Login gagal"); return; }
         S.user = { exam_no: r.exam_no, name: r.name };
         sessionStorage.setItem("nalar_user", JSON.stringify(S.user));
-        showSchedules();
+        showSchedules(null, "jadwal", hashSchedule());
       });
     });
   }
@@ -315,12 +328,25 @@
     var step = S.config.logout_code ? askLogoutCode(err) : Promise.resolve("");
     step.then(function (code) {
       if (code === null) return;
-      api("POST", "/logout", { code: code }).then(function (r) {
-        if (r && !r.ok && r.code === "LOGOUT_CODE") { logout(r.error); return; }
-        stopLoops();
-        flushAll();
-        sessionStorage.removeItem("nalar_user");
-        showLogin();
+      // Jawaban dikirim dulu selagi sesi login masih ada; setelah /logout
+      // server menolaknya.
+      flushAll().then(flushQueue).then(function () {
+        var left = Object.keys(readQueue()).length;
+        if (!left) return true;
+        return confirmBox("Ada jawaban yang belum terkirim",
+          "<p>" + left + " jawaban belum sampai ke server. Jawaban itu tetap tersimpan di perangkat ini dan dikirim saat kamu login lagi di perangkat ini. Sebaiknya periksa koneksi dulu.</p>",
+          "Tetap keluar", "btn-danger");
+      }).then(function (go) {
+        if (!go) return;
+        api("POST", "/logout", { code: code }).then(function (r) {
+          if (r && !r.ok && r.code === "LOGOUT_CODE") { logout(r.error); return; }
+          stopLoops();
+          // Hitungan putar attempt yang masih berjalan tetap disimpan agar
+          // logout lalu login lagi tidak mengembalikan jatah putar.
+          clearPlays(ACTIVE[S.status] ? S.attemptId : "");
+          sessionStorage.removeItem("nalar_user");
+          showLogin();
+        });
       });
     });
   }
@@ -383,17 +409,30 @@
     blocked: ["Diblokir", "badge-err"],
   };
 
-  function scheduleCard(s) {
-    var state = scheduleState(s);
-    var info = state === "resume" && STATUS_LABEL[s.status] ? STATUS_LABEL[s.status] : STATE_INFO[state];
-    var canStart = state === "ready" || state === "resume";
-    var meta = s.room_name || "";
+  // scheduleFacts adalah ringkasan jam, durasi, part, dan batas kumpul.
+  function scheduleFacts(s) {
     var facts = [s.duration_min + " menit"];
     if (s.start_time) facts.unshift("Mulai " + s.start_time.replace(":", "."));
     if (s.part_count > 1) facts.push(s.part_count + " part");
     if (s.min_submit_min > 0) facts.push("kumpul setelah " + s.min_submit_min + " menit");
-    var tok = "tok-" + esc(s.id);
-    var h = '<article class="ex-sch card' + (canStart ? " is-open" : "") + '" data-sch="' + esc(s.id) + '" aria-labelledby="sch-' + esc(s.id) + '">' +
+    return facts;
+  }
+
+  function scheduleBadge(s) {
+    var state = scheduleState(s);
+    var info = state === "resume" && STATUS_LABEL[s.status] ? STATUS_LABEL[s.status] : STATE_INFO[state];
+    return '<span class="badge ' + info[1] + '">' + esc(info[0]) + "</span>";
+  }
+
+  // scheduleCard menampilkan satu jadwal di daftar. Jadwal yang bisa
+  // dikerjakan menjadi tautan ke halaman detail (token dan tombol mulai ada
+  // di sana); jadwal lain hanya menampilkan keterangan.
+  function scheduleCard(s) {
+    var state = scheduleState(s);
+    var canStart = state === "ready" || state === "resume";
+    var tag = canStart ? "a" : "article";
+    var h = "<" + tag + ' class="ex-sch card' + (canStart ? " is-open ex-sch-link" : "") + '" data-sch="' + esc(s.id) + '"' +
+      (canStart ? ' href="#jadwal-' + esc(s.id) + '" data-open-sch="' + esc(s.id) + '"' : ' aria-labelledby="sch-' + esc(s.id) + '"') + ">" +
       '<div class="ex-sch-time">' + (s.session_name
         ? '<p class="text-xs font-semibold text-slate-600">Sesimu</p><p class="ex-sch-start">' + esc(s.session_name) + "</p>"
         : '<p class="text-xs font-semibold text-slate-600">Tanpa sesi</p>') + "</div>" +
@@ -401,19 +440,12 @@
       '<div class="flex flex-wrap items-start justify-between gap-2"><div class="min-w-0">' +
       '<p class="text-sm font-semibold text-slate-600">' + esc(s.event_name) + "</p>" +
       '<h2 id="sch-' + esc(s.id) + '" class="text-lg leading-snug font-extrabold text-slate-900">' + esc(s.name) + "</h2></div>" +
-      '<span class="badge ' + info[1] + '">' + esc(info[0]) + "</span></div>" +
-      (meta ? '<p class="mt-1 text-sm text-slate-600">' + esc(meta) + "</p>" : "") +
-      '<p class="mt-2 text-sm font-semibold text-slate-800 tabular-nums">' + esc(facts.join(" \u00b7 ")) + "</p>";
+      scheduleBadge(s) + "</div>" +
+      (s.room_name ? '<p class="mt-1 text-sm text-slate-600">' + esc(s.room_name) + "</p>" : "") +
+      '<p class="mt-2 text-sm font-semibold text-slate-800 tabular-nums">' + esc(scheduleFacts(s).join(" \u00b7 ")) + "</p>";
     if (canStart) {
-      h += '<form data-form="start" data-id="' + esc(s.id) + '" class="mt-4 flex flex-wrap items-end gap-3 border-t border-slate-200 pt-4" novalidate>';
-      // Token hanya diminta saat pertama mulai; ujian yang sudah berjalan
-      // dilanjutkan tanpa token (lihat docs/spec/token-global.md).
-      if (s.use_token && s.status === "not_started") {
-        h += '<div class="min-w-0 flex-1 basis-48"><label for="' + tok + '" class="label">Token dari pengawas</label>' +
-          '<input id="' + tok + '" name="token" required autocomplete="off" autocapitalize="characters" spellcheck="false" class="field w-full font-mono tracking-widest uppercase placeholder:font-sans placeholder:tracking-normal placeholder:normal-case" placeholder="Ketik token"></div>';
-      }
-      h += '<button type="submit" class="btn btn-primary grow sm:grow-0">' + (s.status === "not_started" ? "Mulai ujian" : "Lanjutkan ujian") + "</button>" +
-        '<p data-role="err" class="w-full text-sm font-semibold text-red-700" aria-live="polite"></p></form>';
+      h += '<p class="ex-sch-go mt-4 border-t border-slate-200 pt-3">' +
+        (s.status === "not_started" ? "Lihat detail dan mulai" : "Lanjutkan ujian") + icon("right", "size-4") + "</p>";
     } else {
       var note = {
         waiting: "Ujian belum dibuka pengawas. Halaman ini diperbarui otomatis.",
@@ -422,12 +454,121 @@
       }[state];
       if (note) h += '<p class="mt-4 border-t border-slate-200 pt-3 text-sm text-slate-600">' + note + "</p>";
     }
-    return h + "</div></article>";
+    return h + "</div></" + tag + ">";
   }
 
-  function showSchedules(msg, tab) {
+  // showScheduleDetail adalah halaman detail satu jadwal: rincian ujian,
+  // isian token (bila wajib dan belum mulai), dan tombol mulai/lanjutkan.
+  function showScheduleDetail(s) {
     stopLoops();
     dropNav();
+    S.tab = "detail";
+    var fresh = s.status === "not_started";
+    var needToken = s.use_token && fresh;
+    var rows = [
+      ["Sesimu", s.session_name || "-"],
+      ["Ruang", s.room_name || "-"],
+      ["Jam mulai", s.start_time ? s.start_time.replace(":", ".") : "-"],
+      ["Durasi", s.duration_min + " menit"],
+    ];
+    if (s.min_submit_min > 0) rows.push(["Bisa dikumpulkan", "setelah " + s.min_submit_min + " menit"]);
+    if (s.part_count > 1) rows.push(["Jumlah part", String(s.part_count)]);
+    rows.push(["Token", needToken ? "Wajib, diumumkan pengawas" : (s.use_token ? "Tidak perlu lagi (sudah mulai)" : "Tidak perlu")]);
+    var notes = [fresh ? "Waktu mulai berjalan setelah kamu menekan Mulai ujian." : "Waktu tetap berjalan sejak kamu pertama kali mulai."];
+    notes.push("Jawaban tersimpan otomatis setiap kali kamu memilih atau mengetik.");
+    if (S.config.fullscreen) notes.push("Ujian dikerjakan dalam layar penuh. Keluar dari layar penuh dicatat sebagai keluar halaman.");
+    var label = fresh ? "Mulai ujian" : "Lanjutkan ujian";
+
+    root.innerHTML = topbar() + '<main class="mx-auto max-w-3xl px-4 py-6 sm:py-8">' +
+      '<button type="button" data-act="back" class="btn btn-secondary btn-sm">' + icon("left", "size-4") + "Kembali ke jadwal</button>" +
+      '<article class="card mt-4" aria-labelledby="det-title">' +
+      '<div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 p-5 sm:p-6"><div class="min-w-0">' +
+      '<p class="text-sm font-semibold text-slate-600">' + esc(s.event_name) + "</p>" +
+      '<h1 id="det-title" class="text-2xl leading-tight font-extrabold text-slate-900">' + esc(s.name) + "</h1></div>" +
+      scheduleBadge(s) + "</div>" +
+      '<dl class="ex-det grid grid-cols-1 gap-x-6 gap-y-3 p-5 sm:grid-cols-2 sm:p-6">' +
+      rows.map(function (r) { return "<div><dt>" + esc(r[0]) + "</dt><dd>" + esc(r[1]) + "</dd></div>"; }).join("") + "</dl>" +
+      '<ul class="ex-det-notes mx-5 mb-5 sm:mx-6 sm:mb-6">' + notes.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + "</ul>" +
+      '<form data-form="start" class="flex flex-wrap items-end gap-3 border-t border-slate-200 p-5 sm:p-6" novalidate>' +
+      (needToken
+        ? '<div class="min-w-0 flex-1 basis-56"><label for="det-token" class="label">Token dari pengawas</label>' +
+          '<input id="det-token" name="token" required autofocus autocomplete="off" autocapitalize="characters" spellcheck="false" class="field w-full font-mono tracking-widest uppercase placeholder:font-sans placeholder:tracking-normal placeholder:normal-case" placeholder="Ketik token"></div>'
+        : "") +
+      '<button type="submit" class="btn btn-primary grow sm:grow-0">' + label + "</button>" +
+      '<p data-role="err" class="w-full text-sm font-semibold text-red-700" aria-live="polite"></p></form>' +
+      "</article></main>";
+    window.scrollTo(0, 0);
+    root.onchange = null;
+    root.onkeydown = null;
+    root.onclick = function (e) {
+      if (e.target.closest("[data-act=logout]")) { logout(); return; }
+      if (e.target.closest("[data-act=back]")) {
+        // Detail dibuka dari daftar: mundur di riwayat (popstate merender daftar).
+        if (history.state && history.state.sch === s.id) history.back();
+        else showSchedules(null, "jadwal");
+      }
+    };
+    var f = root.querySelector("[data-form=start]");
+    // autofocus tidak berlaku untuk elemen yang disisipkan lewat innerHTML.
+    if (f.token) f.token.focus(); else f.querySelector("button[type=submit]").focus();
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var tok = f.token ? f.token.value.trim().toUpperCase() : "";
+      var btn = f.querySelector("button");
+      var err = f.querySelector("[data-role=err]");
+      if (f.token && !tok) {
+        err.textContent = "Isi token ujian dulu. Token diumumkan pengawas di ruang ujian.";
+        f.token.setAttribute("aria-invalid", "true");
+        f.token.focus();
+        return;
+      }
+      if (f.token) f.token.removeAttribute("aria-invalid");
+      btn.disabled = true; btn.textContent = "Memproses..."; err.textContent = "";
+      if (S.config.fullscreen) enterFullscreen();
+      api("POST", "/mulai", { schedule_id: s.id, token: tok }).then(function (r) {
+        btn.disabled = false; btn.textContent = label;
+        if (!r.ok && r.code === "ALREADY_SUBMITTED") { showSchedules({ text: r.error, kind: "ok" }); return; }
+        if (!r.ok) { err.textContent = r.error || "Gagal memulai ujian"; return; }
+        S.schedule = s;
+        sessionStorage.setItem("nalar_sch", JSON.stringify(s));
+        startExam();
+      });
+    });
+  }
+
+  // Alamat #jadwal-ID menandai halaman detail, supaya tombol Back di browser
+  // atau Android kembali ke daftar dan tautan langsung membuka detailnya.
+  function hashSchedule() {
+    var m = /^#jadwal-(.+)$/.exec(location.hash || "");
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
+  function clearHash() {
+    if (location.hash && history.replaceState) history.replaceState(null, "", location.pathname + location.search);
+  }
+
+  function openSchedule(id) {
+    return (S.list || []).filter(function (x) {
+      var st = scheduleState(x);
+      return x.id === id && (st === "ready" || st === "resume");
+    })[0] || null;
+  }
+
+  window.addEventListener("popstate", function () {
+    var id = hashSchedule();
+    if (S.tab === "detail" && !id) { showSchedules(null, "jadwal"); return; }
+    if (S.tab === "jadwal" && id) {
+      var sch = openSchedule(id);
+      if (sch) showScheduleDetail(sch);
+    }
+  });
+
+  // showSchedules(msg, tab, openId): openId membuka detail jadwal itu setelah
+  // daftar dimuat (dari #jadwal-ID saat halaman dibuka).
+  function showSchedules(msg, tab, openId) {
+    stopLoops();
+    dropNav();
+    if (!openId) clearHash();
     root.onkeydown = null;
     tab = tab === "hasil" ? "hasil" : "jadwal";
     S.tab = tab;
@@ -438,6 +579,16 @@
     root.onclick = function (e) {
       if (e.target.closest("[data-act=logout]")) { logout(); return; }
       if (e.target.closest("[data-act=retry]")) { showSchedules(null, S.tab); return; }
+      var o = e.target.closest("[data-open-sch]");
+      if (o) {
+        e.preventDefault();
+        var sch = (S.list || []).filter(function (x) { return x.id === o.getAttribute("data-open-sch"); })[0];
+        if (sch) {
+          if (history.pushState) history.pushState({ sch: sch.id }, "", "#jadwal-" + sch.id);
+          showScheduleDetail(sch);
+        }
+        return;
+      }
       var t = e.target.closest("[data-tab]");
       if (t && t.getAttribute("data-tab") !== S.tab) showSchedules(null, t.getAttribute("data-tab"));
     };
@@ -458,6 +609,7 @@
       if (!r.ok) { main.innerHTML = errorBox(r.error || "Gagal memuat jadwal"); return; }
       // Jadwal yang sudah selesai tidak ditampilkan di sini; lihat tab "Hasil ujian".
       var list = (r.schedules || []).filter(function (s) { return s.status !== "submitted" && s.status !== "graded"; });
+      S.list = list;
       var today = root.querySelector("[data-role=today]");
       if (today && r.server_time) today.textContent = fmtLongDate(new Date(r.server_time));
       var html = "";
@@ -467,45 +619,22 @@
           '<p class="mt-1 text-sm text-slate-600">Ujian yang sudah dikumpulkan ada di tab Hasil ujian.</p>' +
           '<button type="button" data-tab="hasil" class="btn btn-secondary btn-sm mt-4">Buka hasil ujian</button></div>';
       } else {
-        html += '<p class="mb-3 text-sm text-slate-600">Ujian bisa dimulai setelah pengawas membuka sesimu. Bila diminta token, ketik token yang diumumkan di ruang ujian.</p><div class="grid gap-3">';
+        html += '<p class="mb-3 text-sm text-slate-600">Ujian bisa dimulai setelah pengawas membuka sesimu. Pilih ujian yang terbuka untuk melihat detail dan memasukkan token.</p><div class="grid gap-3">';
         list.forEach(function (s) { html += scheduleCard(s); });
         html += "</div>";
       }
       main.innerHTML = html;
+      if (openId) {
+        var target = openSchedule(openId);
+        if (target) { showScheduleDetail(target); return; }
+        clearHash();
+      }
       // Sesi dibuka pengawas kapan saja; selama ada jadwal yang menunggu,
       // daftar disegarkan tiap 30 detik.
       var waiting = list.some(function (s) { var st = scheduleState(s); return st === "waiting" || st === "other"; });
       if (waiting) {
         S.refresh = setTimeout(function () { if (S.tab === "jadwal" && document.getElementById("ex-tabbody")) showSchedules(null, "jadwal"); }, 30000);
       }
-      main.querySelectorAll("[data-form=start]").forEach(function (f) {
-        f.addEventListener("submit", function (e) {
-          e.preventDefault();
-          var id = f.getAttribute("data-id");
-          var sch = list.filter(function (x) { return x.id === id; })[0];
-          var tok = f.token ? f.token.value.trim().toUpperCase() : "";
-          var btn = f.querySelector("button");
-          var err = f.querySelector("[data-role=err]");
-          if (f.token && !tok) {
-            err.textContent = "Isi token ujian dulu. Token diumumkan pengawas di ruang ujian.";
-            f.token.setAttribute("aria-invalid", "true");
-            f.token.focus();
-            return;
-          }
-          if (f.token) f.token.removeAttribute("aria-invalid");
-          btn.disabled = true; btn.textContent = "Memproses..."; err.textContent = "";
-          if (S.config.fullscreen) enterFullscreen();
-          var label = sch && sch.status !== "not_started" ? "Lanjutkan ujian" : "Mulai ujian";
-          api("POST", "/mulai", { schedule_id: id, token: tok }).then(function (r) {
-            btn.disabled = false; btn.textContent = label;
-            if (!r.ok && r.code === "ALREADY_SUBMITTED") { showSchedules({ text: r.error, kind: "ok" }); return; }
-            if (!r.ok) { err.textContent = r.error || "Gagal memulai ujian"; return; }
-            S.schedule = sch;
-            sessionStorage.setItem("nalar_sch", JSON.stringify(sch));
-            startExam();
-          });
-        });
-      });
     });
   }
 
@@ -567,26 +696,50 @@
   }
 
   // Ujian
+  // loadFail menampilkan galat muat ujian dengan tombol muat ulang. Soal tidak
+  // ditampilkan supaya jawaban kosong tidak menimpa jawaban di server.
+  function loadFail(text) {
+    dropNav();
+    root.innerHTML = topbar() + '<main class="mx-auto max-w-3xl px-4 py-8">' + errorBox(text) + "</main>";
+    root.onchange = null;
+    root.onkeydown = null;
+    root.onclick = function (e) {
+      if (e.target.closest("[data-act=logout]")) { logout(); return; }
+      if (e.target.closest("[data-act=retry]")) startExam();
+    };
+  }
+
   function startExam() {
     dropNav();
+    S.tab = "exam";
+    clearHash();
     root.innerHTML = topbar() + '<main class="mx-auto max-w-3xl px-4 py-8">' + loadingBox("Memuat soal...") + "</main>";
     if (!S.schedule) {
       try { S.schedule = JSON.parse(sessionStorage.getItem("nalar_sch") || "null"); } catch (e) { S.schedule = null; }
     }
     Promise.all([api("GET", "/status"), api("GET", "/soal"), api("GET", "/jawaban")]).then(function (rs) {
       var st = rs[0], pk = rs[1], ans = rs[2];
-      if (st._status === 401) { showLogin(); return; }
-      if (!st.ok) { showSchedules({ text: st.error || "Gagal memuat status", kind: "err" }); return; }
+      if (st._status === 401 || pk._status === 401 || ans._status === 401) { showLogin(); return; }
+      if (!st.ok) {
+        if (st._status === 0 || st._status >= 500) loadFail(st.error || "Gagal memuat status ujian.");
+        else showSchedules({ text: st.error || "Gagal memuat status", kind: "err" });
+        return;
+      }
+      S.attemptId = st.attempt_id || "";
       if (st.status === "submitted" || st.status === "graded") { showFinished(st); return; }
-      if (!pk.ok) { showSchedules({ text: pk.error || "Gagal memuat soal", kind: "err" }); return; }
+      if (!ACTIVE[st.status]) { showSchedules({ text: "Ujian ini belum dimulai. Pilih ujian dari daftar jadwal.", kind: "warn" }); return; }
+      if (!pk.ok) { loadFail(pk.error || "Soal gagal dimuat."); return; }
+      if (!ans.ok) { loadFail("Jawaban yang sudah tersimpan belum bisa dimuat. Muat ulang dulu sebelum mengerjakan."); return; }
       S.parts = pk.parts || [];
       S.answers = {};
       (ans.answers || []).forEach(function (a) {
         S.answers[a.question_id] = { answer: a.answer || null, doubtful: !!a.doubtful, version: a.version };
       });
       S.blurCount = st.blur_count || 0;
-      S.attemptId = st.attempt_id || "";
       S.idx = 0;
+      S.submitOpenAt = 0;
+      S.finishing = false;
+      S.submitting = false;
       mergeQueue();
       applyStatus(st, true);
       S.tick = setInterval(tick, 1000);
@@ -635,30 +788,109 @@
     writeQueue(q);
   }
 
+  // Kode balasan yang membuat jawaban tidak mungkin diterima walau dikirim ulang.
+  var FINAL_CODES = { BAD_ANSWER: 1, WRONG_PART: 1, TOO_LARGE: 1 };
+
+  // saveResult memproses balasan simpan jawaban untuk item antrean `it`:
+  //   "ok"    diterima server
+  //   "stale" server sudah punya versi yang lebih baru (disinkronkan ulang)
+  //   "net"   tidak ada koneksi; tetap di antrean
+  //   "hold"  status ujian tidak menerima jawaban (jeda, blokir, sesi habis);
+  //           tetap di antrean sampai status jelas
+  //   "final" ditolak permanen; dibuang dari antrean
+  //   "retry" galat server lain; tetap di antrean dan dicoba lagi
+  function saveResult(it, r) {
+    var qid = it.question_id;
+    if (r._status === 0) { setOffline(true); return "net"; }
+    if (S.offline) setOffline(false);
+    if (r.code === "STALE" || (r.ok && r.stale)) {
+      dequeue(qid, it.version);
+      resyncAnswer(qid, it.version);
+      return "stale";
+    }
+    if (r.ok) { dequeue(qid, it.version); return "ok"; }
+    if (FINAL_CODES[r.code]) { dequeue(qid, it.version); return "final"; }
+    if (r.code === "INVALID_STATE" || r._status === 401) {
+      // Ujian yang sudah dikumpulkan membersihkan antrean di showFinished;
+      // jeda atau blokir mengirim ulang antrean setelah kembali berjalan.
+      pollStatus();
+      return "hold";
+    }
+    return "retry";
+  }
+
+  // resyncAnswer mengambil salinan server untuk satu soal setelah kiriman
+  // ditolak sebagai basi, supaya layar tidak menampilkan jawaban yang tidak
+  // tersimpan.
+  function resyncAnswer(qid, v) {
+    var mine = S.answers[qid];
+    if (mine && mine.version > v) return; // kiriman yang lebih baru sudah berangkat
+    api("GET", "/jawaban").then(function (r) {
+      var cur = S.answers[qid];
+      if (cur && cur.version > v) return;
+      if (!r.ok) {
+        if (cur) cur.dirty = true;
+        saveStatus("Jawaban terakhir belum tersimpan. Pilih atau ketik jawabanmu lagi.", true);
+        return;
+      }
+      var srv = (r.answers || []).filter(function (a) { return a.question_id === qid; })[0];
+      if (!srv) {
+        if (cur) cur.dirty = true;
+        saveStatus("Jawaban terakhir belum tersimpan. Pilih atau ketik jawabanmu lagi.", true);
+        return;
+      }
+      // Kiriman ganda dengan versi yang sama: jawaban ini memang sudah tersimpan.
+      if (srv.version === v) { saveStatus("Jawaban tersimpan"); return; }
+      if (cur && cur.dirty) {
+        // Siswa sudah mengubah lagi; kiriman berikutnya memakai versi di atas server.
+        cur.version = Math.max(cur.version || 0, srv.version || 0);
+        return;
+      }
+      S.answers[qid] = { answer: srv.answer || null, doubtful: !!srv.doubtful, version: srv.version };
+      dequeue(qid, srv.version);
+      var part = curPart();
+      var no = 0;
+      if (part && part.questions) part.questions.forEach(function (q, i) { if (q.id === qid) no = i + 1; });
+      var shown = part && part.questions && part.questions[S.idx];
+      if (S.status === "in_progress" && shown && shown.id === qid && document.getElementById("ex-q")) renderQuestion();
+      else renderNav();
+      saveStatus((no ? "Jawaban soal " + no : "Satu jawaban") + " diganti dengan versi yang lebih baru dari server. Periksa lagi jawabanmu.", true);
+    });
+  }
+
+  // flushQueue mengirim ulang antrean. Item hanya dibuang bila diterima atau
+  // ditolak dengan kode final. Mengembalikan promise pengiriman yang sedang
+  // berjalan supaya pemanggil (selesai, logout) menunggu hasil yang sama.
   function flushQueue() {
-    if (S.flushing) return Promise.resolve();
+    if (S.flushing) return S.flushing;
     var q = readQueue(), ids = Object.keys(q);
-    if (!ids.length) return Promise.resolve();
-    S.flushing = true;
+    if (!ids.length) {
+      if (S.offline && navigator.onLine !== false) setOffline(false);
+      return Promise.resolve();
+    }
+    // Saat jeda/blokir/transisi server menolak semua jawaban; tunggu status berjalan lagi.
+    if (S.status !== "in_progress") return Promise.resolve();
+    var net = false;
     var chain = Promise.resolve(true);
     ids.forEach(function (qid) {
       chain = chain.then(function (cont) {
         if (!cont) return false;
         var it = q[qid];
         return api("POST", "/jawab", it).then(function (r) {
-          if (r.ok) { dequeue(qid, it.version); return true; }
-          if (r._status === 0) return false;
-          // Ditolak server (bukan masalah jaringan): jangan diulang terus.
-          dequeue(qid, it.version);
-          return true;
+          var res = saveResult(it, r);
+          if (res === "net") { net = true; return false; }
+          return res !== "hold";
         });
       });
     });
-    return chain.then(function (ok) {
-      S.flushing = false;
-      setOffline(!ok);
-      if (ok) saveStatus("Semua jawaban tersimpan di server");
+    S.flushing = chain.then(function () {
+      S.flushing = null;
+      var left = Object.keys(readQueue()).length;
+      if (net) setOffline(true);
+      else if (!left) saveStatus("Semua jawaban tersimpan di server");
+      else saveStatus(left + " jawaban belum diterima server. Dikirim ulang otomatis.", true);
     });
+    return S.flushing;
   }
 
   function setOffline(off) {
@@ -711,16 +943,19 @@
 
   function onFsChange() {
     if (!fsRequired()) return;
-    if (!isFullscreen()) {
-      flushAll();
-      recordBlur();
-    }
+    if (!isFullscreen()) onLeave();
     checkFullscreen();
   }
   document.addEventListener("fullscreenchange", onFsChange);
   document.addEventListener("webkitfullscreenchange", onFsChange);
 
   function applyStatus(st, first) {
+    if (st.server_time) {
+      var srvT = Date.parse(st.server_time);
+      if (!isNaN(srvT)) S.skew = srvT - Date.now();
+    }
+    // Server lama tidak mengirim submit_open_at: biarkan server yang menolak (MIN_TIME).
+    if ("submit_open_at" in st) S.submitOpenAt = (st.submit_open_at && Date.parse(st.submit_open_at)) || 0;
     if (typeof st.remaining_sec === "number" && st.deadline_at) {
       S.deadline = Date.now() + st.remaining_sec * 1000;
     } else if (!st.deadline_at) {
@@ -737,16 +972,39 @@
     if (typeof st.allow_void === "boolean") S.allowVoid = st.allow_void;
     S.transitionEnd = st.status === "transition" && st.transition_left > 0 ? Date.now() + st.transition_left * 1000 : 0;
     if (st.status === "submitted" || st.status === "graded") { stopLoops(); showFinished(st); return; }
+    if (!ACTIVE[st.status]) { leaveExam(st.status); return; }
     if (first || prevStatus !== S.status || prevPart !== S.part) {
       if (prevPart !== S.part) S.idx = 0;
       renderExam();
     }
+    // Jawaban yang tertahan selama jeda atau blokir dikirim setelah ujian berjalan lagi.
+    if (!first && prevStatus !== "in_progress" && S.status === "in_progress") flushQueue();
     checkFullscreen();
+  }
+
+  // leaveExam keluar dari layar ujian karena attempt tidak aktif lagi,
+  // misalnya direset pengawas. Antrean attempt ini dibuang supaya tidak
+  // terkirim ke pengerjaan yang baru.
+  function leaveExam(status) {
+    stopLoops();
+    writeQueue({});
+    clearPlays();
+    var fs = document.getElementById("ex-fs");
+    if (fs) fs.remove();
+    sessionStorage.removeItem("nalar_sch");
+    S.schedule = null;
+    showSchedules({
+      text: status === "not_started" ? "Ujianmu direset pengawas. Mulai lagi dari daftar jadwal." : "Ujian ini tidak aktif lagi. Pilih ujian dari daftar jadwal.",
+      kind: "warn",
+    });
   }
 
   function pollStatus() {
     api("GET", "/status").then(function (st) {
+      if (!S.tick) return; // sudah keluar dari layar ujian
       if (st._status === 401) { stopLoops(); showLogin("Login kamu sudah berakhir. Masuk lagi untuk melanjutkan."); return; }
+      if (st._status === 0) { setOffline(true); return; }
+      if (S.offline) setOffline(false);
       if (st.ok) applyStatus(st, false);
     });
   }
@@ -769,6 +1027,7 @@
     tickTransition();
     S.tickN = (S.tickN || 0) + 1;
     if (S.tickN % 10 === 0 && (S.offline || Object.keys(readQueue()).length)) flushQueue();
+    updateSubmitLock();
     var el = document.getElementById("ex-timer");
     if (!S.deadline) { if (el) el.textContent = "--:--"; return; }
     if (S.status === "paused") {
@@ -781,13 +1040,47 @@
       el.textContent = fmtTime(left);
       el.parentNode.classList.toggle("is-low", left <= 300);
     }
-    if (left <= 0 && !S.finishing && S.status !== "submitted" && S.status !== "paused") {
+    if (left <= 0 && !S.finishing && S.status !== "submitted" && S.status !== "paused" && Date.now() >= (S.finishRetryAt || 0)) {
       S.finishing = true;
-      flushAll().then(function () { return api("POST", "/selesai"); }).then(function (r) {
+      // Antrean offline ikut dikirim sebelum ujian ditutup; sisanya dilaporkan di layar selesai.
+      flushAll().then(flushQueue).then(function () { return api("POST", "/selesai"); }).then(function (r) {
         S.finishing = false;
-        if (r.ok) { stopLoops(); showFinished(r); } else pollStatus();
+        if (r.ok) { stopLoops(); showFinished(r); return; }
+        S.finishRetryAt = Date.now() + 5000;
+        pollStatus();
       });
     }
+  }
+
+  // submitWait adalah sisa ms sampai ujian boleh dikumpulkan (0 = sudah boleh
+  // atau tidak diketahui). Hanya berlaku di part terakhir (/selesai).
+  function submitWait() {
+    if (!S.submitOpenAt || !isLastPart()) return 0;
+    return Math.max(0, S.submitOpenAt - serverNow());
+  }
+
+  function submitLockText(long) {
+    var d = new Date(S.submitOpenAt);
+    var at = String(d.getHours()).padStart(2, "0") + "." + String(d.getMinutes()).padStart(2, "0");
+    if (!long) return "Bisa dikumpulkan pukul " + at;
+    var min = (S.schedule && S.schedule.min_submit_min) || 0;
+    var left = Math.max(1, Math.ceil(submitWait() / 60000));
+    return "Ujian baru bisa dikumpulkan pukul " + at + (min ? ", setelah " + min + " menit pengerjaan" : "") + ". Sisa " + left + " menit lagi.";
+  }
+
+  // updateSubmitLock meredupkan tombol Selesai sampai waktu minimal tercapai.
+  // Tombol tetap bisa diklik agar dialog menjelaskan alasannya.
+  function updateSubmitLock() {
+    var locked = submitWait() > 0;
+    document.querySelectorAll("[data-act=finish],[data-act=finish-nav]").forEach(function (b) {
+      b.classList.toggle("ex-locked", locked);
+      if (locked) b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled");
+    });
+    var note = locked ? submitLockText(false) : "";
+    document.querySelectorAll("[data-role=lock-note]").forEach(function (n) {
+      if (n.textContent !== note) n.textContent = note;
+      n.hidden = !locked;
+    });
   }
 
   function curPart() {
@@ -822,7 +1115,8 @@
   }
 
   function finishBar() {
-    return '<div class="mt-4 flex justify-end"><button type="button" data-act="finish" class="btn btn-primary">' + (isLastPart() ? "Selesai ujian" : "Selesai part") + "</button></div>";
+    return '<div class="mt-4 flex flex-col items-end gap-1"><button type="button" data-act="finish" class="btn btn-primary">' + (isLastPart() ? "Selesai ujian" : "Selesai part") + "</button>" +
+      '<p data-role="lock-note" class="text-xs font-semibold text-slate-600" hidden></p></div>';
   }
 
   function lockView(title, text) {
@@ -885,7 +1179,8 @@
       '<li><i class="ex-nb is-done" aria-hidden="true"></i>Sudah dijawab</li>' +
       '<li><i class="ex-nb is-doubt" aria-hidden="true"></i>Ragu-ragu</li>' +
       '<li><i class="ex-nb" aria-hidden="true"></i>Belum dijawab</li></ul>' +
-      '<button type="button" data-act="finish" class="btn btn-success mt-5 w-full">' + icon("check", "size-4") + (isLastPart() ? "Selesai ujian" : "Selesai part") + "</button></div></div>";
+      '<button type="button" data-act="finish" class="btn btn-success mt-5 w-full">' + icon("check", "size-4") + (isLastPart() ? "Selesai ujian" : "Selesai part") + "</button>" +
+      '<p data-role="lock-note" class="mt-2 text-center text-xs font-semibold text-slate-600" hidden></p></div></div>';
   }
 
   function openNav() {
@@ -962,7 +1257,8 @@
       '<button type="button" data-act="prev" class="btn btn-secondary btn-sm sm:btn" aria-label="Soal sebelumnya">' + icon("left", "size-4") + '<span class="hidden sm:inline">Sebelumnya</span></button>' +
       '<label class="ex-ragu"><input type="checkbox" data-act="ragu" class="chk"> Ragu-ragu</label>' +
       '<button type="button" data-act="next" class="btn btn-primary btn-sm sm:btn" aria-label="Soal berikutnya"><span class="hidden sm:inline">Berikutnya</span>' + icon("right", "size-4") + "</button></div>" +
-      '<div class="border-t border-slate-200 bg-slate-50 px-4 py-2 sm:px-6"><p id="ex-save" class="text-xs text-slate-500" role="status" aria-live="polite"></p></div></section>' +
+      '<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-slate-200 bg-slate-50 px-4 py-2 sm:px-6"><p id="ex-save" class="text-xs text-slate-500" role="status" aria-live="polite"></p>' +
+      '<p data-role="lock-note" class="text-xs font-semibold text-slate-600" hidden></p></div></section>' +
       navModal();
   }
 
@@ -1069,23 +1365,22 @@
     var item = { question_id: q.id, part_index: S.part, answer: s.answer || {}, doubtful: !!s.doubtful, version: v };
     enqueue(item);
     return api("POST", path || "/jawab", item).then(function (r) {
-      if (r.ok) {
-        dequeue(q.id, v);
-        if (S.offline) flushQueue();
+      var wasOffline = S.offline;
+      var res = saveResult(item, r);
+      if (res === "ok") {
+        // Koneksi baru kembali: kirim juga antrean yang tertahan.
+        if (wasOffline) flushQueue();
         saveStatus("Jawaban tersimpan " + new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
-      } else if (r._status === 0) {
-        setOffline(true);
+      } else if (res === "net") {
         saveStatus("Offline: jawaban disimpan di perangkat dan akan dikirim saat koneksi kembali.", true);
-      } else if (r.code === "INVALID_STATE") {
-        // Ujian sudah ditutup di server (waktu habis/diselesaikan pengawas).
-        dequeue(q.id, v);
-        saveStatus(r.error || "Ujian sudah ditutup.", true);
-        pollStatus();
-      } else if (r.code === "WRONG_PART" || r.code === "BAD_ANSWER" || r.code === "TOO_LARGE") {
-        // Ditolak permanen: mengulang tidak akan berhasil.
-        dequeue(q.id, v);
+      } else if (res === "hold") {
+        saveStatus("Jawaban belum diterima server. Jawaban disimpan di perangkat dan dikirim lagi setelah ujian berjalan.", true);
+      } else if (res === "final") {
         saveStatus(r.error || "Jawaban ditolak server.", true);
-      } else { s.dirty = true; dequeue(q.id, v); saveStatus(r.error || "Gagal menyimpan. Akan dicoba lagi.", true); }
+      } else if (res === "retry") {
+        saveStatus("Server belum menerima jawaban. Dikirim ulang otomatis.", true);
+      }
+      // "stale": pesan ditulis resyncAnswer setelah salinan server diambil.
     });
   }
 
@@ -1147,7 +1442,7 @@
       btn.disabled = false;
       if (!r.ok) {
         if (r.code === "TRANSITION_WAIT") { pollStatus(); }
-        alertInto(r.error || "Gagal melanjutkan");
+        infoBox("Belum bisa lanjut", "<p>" + esc(r.error || "Gagal melanjutkan ke part berikutnya. Coba lagi.") + "</p>");
         return;
       }
       S.idx = 0;
@@ -1155,9 +1450,14 @@
     });
   }
 
+  // alertInto menulis pesan yang tidak menghalangi aksi ke banner atas.
+  // Elemen selalu dibuat baru agar pembaca layar dan animasi ex-flash
+  // terpicu lagi walau pesannya sama, lalu halaman digulir ke banner.
   function alertInto(msg) {
     var b = document.getElementById("ex-banner");
-    if (b) b.innerHTML = '<div class="mx-auto max-w-6xl px-4 pt-4">' + alertBox(msg) + "</div>";
+    if (!b) return;
+    b.innerHTML = '<div class="mx-auto max-w-6xl px-4 pt-4"><div class="ex-flash">' + alertBox(msg) + "</div></div>";
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function finish() {
@@ -1167,9 +1467,12 @@
     var empty = qs.filter(function (q) { return !answered(q); }).length;
     var doubt = qs.filter(function (q) { return S.answers[q.id] && S.answers[q.id].doubtful; }).length;
     var last = isLastPart();
+    if (last && submitWait() > 0) {
+      infoBox("Belum bisa dikumpulkan", "<p>" + esc(submitLockText(true)) + "</p>");
+      return;
+    }
     if (S.allowVoid === false && empty > 0) {
-      alertInto("Masih ada " + empty + " soal yang belum dijawab. Semua soal wajib dijawab sebelum " + (last ? "menyelesaikan ujian." : "lanjut ke part berikutnya."));
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      infoBox("Masih ada soal yang belum dijawab", "<p>Masih ada " + empty + " soal yang belum dijawab. Semua soal wajib dijawab sebelum " + (last ? "menyelesaikan ujian." : "lanjut ke part berikutnya.") + "</p>");
       return;
     }
     function stat(n, label, cls) {
@@ -1182,36 +1485,51 @@
       stat(doubt, "Ragu-ragu", doubt ? "is-doubt" : "") + "</dl>" +
       (empty || doubt ? '<p class="mt-3 text-sm text-slate-600">Pilih <strong class="text-slate-900">Batal</strong> untuk memeriksa ' + (empty ? "soal yang belum dijawab" : "soal yang ragu-ragu") + " dulu.</p>" : "");
     confirmBox(last ? "Selesaikan ujian?" : "Selesaikan part ini?", body, last ? "Ya, selesai" : "Ya, lanjut", "btn-success").then(function (ok) {
-      if (!ok) return;
+      if (!ok || S.submitting) return;
+      S.submitting = true;
       flushAll().then(flushQueue).then(function () {
-        if (Object.keys(readQueue()).length) {
-          alertInto("Masih ada jawaban yang belum terkirim karena koneksi terputus. Periksa koneksi lalu coba lagi.");
+        var left = Object.keys(readQueue()).length;
+        if (left) {
+          S.submitting = false;
+          infoBox("Jawaban belum terkirim", "<p>" + left + " jawaban belum sampai ke server. Tunggu sebentar atau periksa koneksi, lalu tekan Selesai lagi.</p>");
           return;
         }
-        if (last) {
-          api("POST", "/selesai").then(function (r) {
-            if (!r.ok) { alertInto(r.code === "MIN_TIME" ? "Belum bisa diselesaikan: waktu minimum pengerjaan belum terpenuhi." : (r.error || "Gagal menyelesaikan ujian")); return; }
-            stopLoops();
-            showFinished(r);
-          });
-        } else {
-          api("POST", "/part").then(function (r) {
-            if (!r.ok) { alertInto(r.error || "Gagal menyelesaikan part"); return; }
-            pollStatus();
-          });
-        }
-      });
+        return api("POST", last ? "/selesai" : "/part").then(function (r) {
+          S.submitting = false;
+          if (r.ok) {
+            if (last) { stopLoops(); showFinished(r); } else pollStatus();
+            return;
+          }
+          if (r.code === "MIN_TIME") {
+            // Jam perangkat berbeda dengan server: pakai waktu dan pesan dari server.
+            if (r.submit_open_at) {
+              var t = Date.parse(r.submit_open_at);
+              if (!isNaN(t)) { S.submitOpenAt = t; updateSubmitLock(); }
+            }
+            infoBox("Belum bisa dikumpulkan", "<p>" + esc(r.error || "Waktu minimal pengerjaan belum terpenuhi.") + "</p>");
+            return;
+          }
+          if (r.code === "INVALID_STATE") pollStatus();
+          infoBox(last ? "Ujian belum bisa diselesaikan" : "Part belum bisa diselesaikan",
+            "<p>" + esc(r.error || (last ? "Gagal menyelesaikan ujian. Coba lagi." : "Gagal menyelesaikan part. Coba lagi.")) + "</p>");
+        });
+      }).catch(function () { S.submitting = false; });
     });
   }
 
   function showFinished(r) {
     stopLoops();
+    // Attempt sudah ditutup server: sisa antrean tidak mungkin diterima lagi.
+    var pending = Object.keys(readQueue()).length;
     writeQueue({});
+    clearPlays();
+    S.status = r.status || "submitted";
     var fs = document.getElementById("ex-fs");
     if (fs) fs.remove();
     if (isFullscreen() && document.exitFullscreen) document.exitFullscreen().catch(function () {});
     sessionStorage.removeItem("nalar_sch");
-    var text = r.finish_text || S.finishText || S.config.finish_text || "Silakan hubungi pengawas bila ada kendala.";
+    // Teks dari pengaturan admin (/config) didahulukan; /status lama mengirim teks bawaan env.
+    var text = S.config.finish_text || r.finish_text || S.finishText || "Silakan hubungi pengawas bila ada kendala.";
     var sch = S.schedule || {};
     var at = r.submitted_at ? new Date(r.submitted_at) : new Date();
     var when = isNaN(at) ? "" : at.toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).replace(/\./g, ":");
@@ -1220,8 +1538,9 @@
     dropNav();
     root.innerHTML = topbar() + '<main class="mx-auto max-w-md px-4 py-10 sm:py-16"><section class="ex-fin card" aria-labelledby="ex-fin-title">' +
       '<div class="ex-fin-head"><span class="ex-fin-icon">' + icon("check", "size-6") + "</span>" +
-      '<h1 id="ex-fin-title" tabindex="-1" class="mt-4 text-2xl font-extrabold tracking-tight">Jawaban sudah terkirim</h1>' +
+      '<h1 id="ex-fin-title" tabindex="-1" class="mt-4 text-2xl font-extrabold tracking-tight">' + (pending ? "Ujian sudah dikumpulkan" : "Jawaban sudah terkirim") + "</h1>" +
       (sch.name ? '<p class="mt-1 text-sm font-semibold text-slate-700">' + esc(sch.name) + (sch.event_name ? '<span class="font-normal text-slate-500"> &middot; ' + esc(sch.event_name) + "</span>" : "") + "</p>" : "") +
+      (pending ? '<div class="mt-4 text-left">' + alertBox(pending + " jawaban terakhir tidak sampai ke server sebelum ujian ditutup. Beri tahu pengawas.", "warn") + "</div>" : "") +
       "</div>" +
       (hasScore
         ? '<div class="ex-fin-score"><p class="text-sm font-semibold text-slate-600">Nilaimu</p><p class="ex-score mt-1">' + esc(String(Math.round(r.score * 100) / 100).replace(".", ",")) + "</p></div>"
@@ -1289,6 +1608,7 @@
         nextBtn.innerHTML = '<span class="hidden sm:inline">' + (isLastPart() ? "Selesai ujian" : "Selesai part") + "</span>" + icon("check", "size-4");
       } else {
         nextBtn.setAttribute("data-act", "next");
+        nextBtn.removeAttribute("aria-disabled");
         nextBtn.className = "btn btn-primary btn-sm sm:btn";
         nextBtn.setAttribute("aria-label", "Soal berikutnya");
         nextBtn.innerHTML = '<span class="hidden sm:inline">Berikutnya</span>' + icon("right", "size-4");
@@ -1309,10 +1629,25 @@
     math(box);
     applyFont();
     renderNav();
+    updateSubmitLock();
     if (window.NalarUI) window.NalarUI.enhance(box);
   }
 
-  function playKey(q) { return "nalar_play_" + q.id; }
+  // Hitungan putar audio per attempt: PC lab dipakai bergantian dan attempt
+  // yang direset mulai dari nol.
+  function playKey(q) { return "nalar_play_" + S.attemptId + "_" + q.id; }
+
+  // clearPlays menghapus hitungan putar di perangkat ini, kecuali milik
+  // attempt `keep`. Kunci lama "nalar_play_<soal>" ikut terhapus.
+  function clearPlays(keep) {
+    var mine = keep ? "nalar_play_" + keep + "_" : "";
+    try {
+      for (var i = localStorage.length - 1; i >= 0; i--) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf("nalar_play_") === 0 && (!mine || k.indexOf(mine) !== 0)) localStorage.removeItem(k);
+      }
+    } catch (e) { /* localStorage tidak tersedia */ }
+  }
 
   function audioBlock(q) {
     var max = q.payload.max_play || 0;
@@ -1371,37 +1706,95 @@
   function richSelect(i, options, val, placeholder) {
     var idx = options.indexOf(val);
     var cur = idx >= 0 ? '<span class="rte-view rs-cur min-w-0 flex-1">' + rich(options[idx]) + "</span>" : '<span class="dd-ph min-w-0 flex-1">' + esc(placeholder || "Pilih...") + "</span>";
-    return '<div class="dd rs w-full" data-i="' + i + '"><button type="button" class="dd-btn field w-full" aria-haspopup="listbox">' + cur +
+    return '<div class="dd rs w-full" data-i="' + i + '" data-ph="' + esc(placeholder || "Pilih...") + '"><button type="button" class="dd-btn field w-full" aria-haspopup="listbox" aria-expanded="false">' + cur +
       '<svg class="dd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' +
       '<div class="dd-pop" role="listbox"><div class="dd-list">' +
-      '<div class="dd-opt rs-opt" role="option" data-v="-1"><span class="dd-ph">Kosongkan</span></div>' +
+      '<div class="dd-opt rs-opt" role="option" tabindex="-1" aria-selected="false" data-v="-1"><span class="dd-ph">Kosongkan</span></div>' +
       options.map(function (o, k) {
-        return '<div class="dd-opt rs-opt' + (k === idx ? " dd-active" : "") + '" role="option" data-v="' + k + '"><span class="rte-view min-w-0 flex-1">' + rich(o) + "</span></div>";
+        return '<div class="dd-opt rs-opt' + (k === idx ? " dd-active" : "") + '" role="option" tabindex="-1" aria-selected="' + (k === idx) + '" data-v="' + k + '"><span class="rte-view min-w-0 flex-1">' + rich(o) + "</span></div>";
       }).join("") + "</div></div></div>";
   }
 
-  // bindRichSelect memasang buka/tutup dan pemilihan; onPick(i, nilaiAsli).
+  function rsOpen(dd) {
+    document.querySelectorAll(".rs.dd-open").forEach(function (o) { if (o !== dd) rsClose(o); });
+    dd.classList.add("dd-open");
+    dd.querySelector(".dd-btn").setAttribute("aria-expanded", "true");
+    var a = dd.querySelector(".rs-opt.dd-active") || dd.querySelector(".rs-opt");
+    if (a) a.focus();
+  }
+
+  function rsClose(dd, focusBtn) {
+    dd.classList.remove("dd-open");
+    var b = dd.querySelector(".dd-btn");
+    b.setAttribute("aria-expanded", "false");
+    if (focusBtn) b.focus();
+  }
+
+  // rsShow mengganti isi tombol dan tanda pilihan tanpa render ulang,
+  // supaya fokus keyboard tetap di dropdown ini.
+  function rsShow(dd, k, options) {
+    var b = dd.querySelector(".dd-btn");
+    var old = b.querySelector(".rs-cur,.dd-ph");
+    var span = document.createElement("span");
+    if (k >= 0) { span.className = "rte-view rs-cur min-w-0 flex-1"; span.innerHTML = rich(options[k]); }
+    else { span.className = "dd-ph min-w-0 flex-1"; span.textContent = dd.getAttribute("data-ph") || "Pilih..."; }
+    if (old) b.replaceChild(span, old); else b.insertBefore(span, b.firstChild);
+    dd.querySelectorAll(".rs-opt").forEach(function (o) {
+      var on = k >= 0 && +o.getAttribute("data-v") === k;
+      o.classList.toggle("dd-active", on);
+      o.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    math(span);
+  }
+
+  // bindRichSelect memasang buka/tutup, pemilihan, dan keyboard (panah,
+  // Home/End, Enter/Spasi, Escape); onPick(i, nilaiAsli).
   function bindRichSelect(area, options, onPick) {
+    function choose(dd, opt) {
+      var k = +opt.getAttribute("data-v");
+      rsShow(dd, k, options);
+      rsClose(dd, true);
+      onPick(+dd.getAttribute("data-i"), k >= 0 ? options[k] : "");
+    }
     area.onclick = function (e) {
       var opt = e.target.closest(".rs-opt");
       var dd = e.target.closest(".rs");
-      if (opt && dd) {
-        var k = +opt.getAttribute("data-v");
-        dd.classList.remove("dd-open");
-        onPick(+dd.getAttribute("data-i"), k >= 0 ? options[k] : "");
+      if (opt && dd) { choose(dd, opt); return; }
+      var btn = e.target.closest(".rs .dd-btn");
+      area.querySelectorAll(".rs.dd-open").forEach(function (o) { if (!btn || o !== btn.parentNode) rsClose(o); });
+      if (btn) {
+        if (btn.parentNode.classList.contains("dd-open")) rsClose(btn.parentNode); else rsOpen(btn.parentNode);
+      }
+    };
+    area.onkeydown = function (e) {
+      var dd = e.target.closest && e.target.closest(".rs");
+      if (!dd) return;
+      var open = dd.classList.contains("dd-open");
+      if (e.target.classList.contains("dd-btn")) {
+        // Enter dan Spasi di tombol sudah memicu click.
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); rsOpen(dd); }
+        else if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); rsClose(dd, true); }
         return;
       }
-      var btn = e.target.closest(".rs .dd-btn");
-      area.querySelectorAll(".rs.dd-open").forEach(function (o) { if (!btn || o !== btn.parentNode) o.classList.remove("dd-open"); });
-      if (btn) btn.parentNode.classList.toggle("dd-open");
+      var opt = e.target.closest(".rs-opt");
+      if (!opt) return;
+      var opts = Array.prototype.slice.call(dd.querySelectorAll(".rs-opt"));
+      var i = opts.indexOf(opt);
+      if (e.key === "ArrowDown") { e.preventDefault(); opts[Math.min(opts.length - 1, i + 1)].focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); opts[Math.max(0, i - 1)].focus(); }
+      else if (e.key === "Home") { e.preventDefault(); opts[0].focus(); }
+      else if (e.key === "End") { e.preventDefault(); opts[opts.length - 1].focus(); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(dd, opt); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); rsClose(dd, true); }
+      else if (e.key === "Tab") rsClose(dd);
     };
     if (!document.__rsClose) {
       document.__rsClose = true;
       document.addEventListener("click", function (e) {
-        document.querySelectorAll(".rs.dd-open").forEach(function (o) { if (!o.contains(e.target)) o.classList.remove("dd-open"); });
+        document.querySelectorAll(".rs.dd-open").forEach(function (o) { if (!o.contains(e.target)) rsClose(o); });
       });
       document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") document.querySelectorAll(".rs.dd-open").forEach(function (o) { o.classList.remove("dd-open"); });
+        if (e.key === "Escape") document.querySelectorAll(".rs.dd-open").forEach(function (o) { rsClose(o); });
       });
     }
   }
@@ -1434,11 +1827,32 @@
     }).join("") + "</div>";
     area.onchange = function (e) {
       setAns(q, { choice: e.target.value }, true);
-      renderChoice(q, area);
-      math(area);
+      syncOpts(area);
     };
   }
   RENDER[1] = RENDER[3] = renderChoice;
+
+  // syncOpts menandai kartu pilihan yang tercentang tanpa render ulang,
+  // supaya fokus keyboard tetap di pilihan yang sama.
+  function syncOpts(area) {
+    area.querySelectorAll(".ex-opt").forEach(function (l) {
+      var i = l.querySelector("input");
+      l.classList.toggle("is-on", !!(i && i.checked));
+    });
+  }
+
+  var PAIR_ON = ["border-brand-600", "bg-blue-50", "text-brand-700"];
+  var PAIR_OFF = ["border-slate-200", "text-slate-600", "hover:bg-slate-50"];
+
+  // syncPairs memperbarui gaya tombol Benar/Salah dan Setuju/Tidak di tempat.
+  function syncPairs(area) {
+    area.querySelectorAll("input[type=radio]").forEach(function (i) {
+      var l = i.closest("label");
+      if (!l) return;
+      PAIR_ON.forEach(function (c) { l.classList.toggle(c, i.checked); });
+      PAIR_OFF.forEach(function (c) { l.classList.toggle(c, !i.checked); });
+    });
+  }
 
   RENDER[4] = function (q, area) {
     var a = getAns(q);
@@ -1450,8 +1864,7 @@
     area.onchange = function () {
       var picked = Array.prototype.map.call(area.querySelectorAll("input:checked"), function (i) { return i.value; });
       setAns(q, { choices: picked }, true);
-      RENDER[4](q, area);
-      math(area);
+      syncOpts(area);
     };
   };
 
@@ -1486,7 +1899,13 @@
       setAns(q, cur(), true);
     };
     var fi = area.querySelector("[data-role=file]");
+    if (fi) {
+      // Membuka pemilih gambar (galeri/kamera di HP) bukan keluar halaman.
+      fi.addEventListener("click", function () { S.picking = Date.now(); });
+      fi.addEventListener("cancel", function () { S.picking = 0; });
+    }
     if (fi) fi.onchange = function () {
+      S.picking = 0;
       var f = fi.files && fi.files[0];
       var err = area.querySelector("[data-role=uperr]");
       err.textContent = "";
@@ -1496,7 +1915,13 @@
       fd.append("file", f);
       err.textContent = "";
       fi.disabled = true;
-      fetch(API + "/upload", { method: "POST", credentials: "same-origin", body: fd }).then(function (r) { return r.json(); }).then(function (r) {
+      fetch(API + "/upload", { method: "POST", credentials: "same-origin", body: fd }).then(function (r) {
+        // Respons bukan JSON (misal ditolak proxy) tetap dilaporkan dengan kodenya,
+        // bukan sebagai koneksi terputus.
+        return r.json().catch(function () {
+          return { ok: false, error: r.status === 413 ? "Gambar terlalu besar untuk diunggah." : "Gagal mengunggah gambar (kode " + r.status + ")." };
+        });
+      }).then(function (r) {
         fi.disabled = false; fi.value = "";
         if (!r.ok) { err.textContent = r.error || "Gagal mengunggah gambar."; return; }
         imgs.push(r.id);
@@ -1531,8 +1956,6 @@
       var pairs = [];
       lefts.forEach(function (l) { if (map[l]) pairs.push({ left: l, right: map[l] }); });
       setAns(q, { pairs: pairs }, true);
-      renderMatch(q, area);
-      math(area);
     });
   }
   RENDER[5] = RENDER[10] = renderMatch;
@@ -1556,6 +1979,10 @@
       var t = items[i]; items[i] = items[j]; items[j] = t;
       setAns(q, { order: items }, true);
       RENDER[7](q, area);
+      // Fokus ikut item yang dipindah; bila tombol arah itu nonaktif, pakai arah sebaliknya.
+      var nb = area.querySelector('[data-mv="' + j + ":" + parts[1] + '"]');
+      if (!nb || nb.disabled) nb = area.querySelector('[data-mv="' + j + ":" + (-parts[1]) + '"]');
+      if (nb) nb.focus();
     };
   };
 
@@ -1573,7 +2000,7 @@
         return c ? c.value === "1" : null;
       });
       setAns(q, { booleans: out }, true);
-      RENDER[8](q, area);
+      syncPairs(area);
     };
   };
 
@@ -1596,7 +2023,7 @@
         if (c) lines.push((i + 1) + ". " + (c.value === "1" ? "Setuju" : "Tidak setuju") + " - " + plain(t));
       });
       setAns(q, { text: lines.join("\n") }, true);
-      RENDER[9](q, area);
+      syncPairs(area);
     };
   };
 
@@ -1647,9 +2074,8 @@
     bindRichSelect(area, cats, function (i, v) {
       var out = items.map(function (_, k) { return groups[k] || ""; });
       out[i] = v;
+      groups = out;
       setAns(q, { groups: out }, true);
-      RENDER[13](q, area);
-      math(area);
     });
   };
 
@@ -1710,13 +2136,44 @@
     });
   }
 
-  document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState !== "hidden" || S.status !== "in_progress" || !S.tick) return;
+  // onLeave dipanggil saat halaman tersembunyi atau keluar layar penuh.
+  // Reload/menutup tab dan pemilih gambar jawaban tidak dicatat; hide dan
+  // keluar layar penuh yang terjadi hampir bersamaan dihitung sekali.
+  function onLeave() {
+    if (S.status !== "in_progress" || !S.tick) return;
     flushAll();
+    if (S.unloading) return;
+    if (S.picking && Date.now() - S.picking < 120000) return;
+    var now = Date.now();
+    if (now - S.lastBlurAt < 1500) return;
+    S.lastBlurAt = now;
     recordBlur();
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") { onLeave(); return; }
+    // Kembali dari pemilih gambar: change/cancel biasanya sudah mereset; ini cadangan.
+    if (S.picking) setTimeout(function () { S.picking = 0; }, 1000);
   });
 
-  window.addEventListener("beforeunload", function () { flushAll(); });
+  window.addEventListener("focus", function () {
+    if (S.picking) setTimeout(function () { S.picking = 0; }, 1000);
+  });
+
+  // Penanda unload. Di Chrome urutannya beforeunload, lalu visibilitychange
+  // (hidden) saat dokumen baru dimuat. Penanda dilepas lagi bila halaman
+  // ternyata tidak jadi ditutup (reload dibatalkan), atau saat siswa menekan
+  // tombol/klik, supaya tidak bisa dipakai untuk menyembunyikan keluar halaman.
+  function markUnload() {
+    S.unloading = true;
+    clearTimeout(S.unloadTimer);
+    S.unloadTimer = setTimeout(function () { S.unloading = false; }, 10000);
+  }
+  window.addEventListener("beforeunload", function () { markUnload(); flushAll(); });
+  window.addEventListener("pagehide", markUnload);
+  window.addEventListener("pageshow", function () { S.unloading = false; });
+  document.addEventListener("keydown", function () { S.unloading = false; }, true);
+  document.addEventListener("pointerdown", function () { S.unloading = false; }, true);
 
   // Boot
   function boot() {
@@ -1728,7 +2185,7 @@
       if (st.ok && ACTIVE[st.status]) { startExam(); return; }
       api("GET", "/jadwal").then(function (r) {
         if (r._status === 401) showLogin();
-        else showSchedules();
+        else showSchedules(null, "jadwal", hashSchedule());
       });
     });
   }

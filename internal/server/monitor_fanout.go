@@ -37,8 +37,19 @@ func (a *App) startMonitorFanout(ctx context.Context) {
 				if !ok {
 					return
 				}
-				a.hub.DeliverLocal([]byte(msg.Payload))
+				a.deliverMonitor(msg.Payload)
 			}
 		}
 	}()
+}
+
+// deliverMonitor meneruskan satu pesan Redis ke klien lokal. Panic di sini
+// dicatat saja: goroutine ini tanpa recover akan mematikan seluruh server.
+func (a *App) deliverMonitor(payload string) {
+	defer func() {
+		if r := recover(); r != nil {
+			a.log.Error("fan-out monitor panic", "err", r)
+		}
+	}()
+	a.hub.DeliverLocal([]byte(payload))
 }

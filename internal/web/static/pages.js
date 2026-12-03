@@ -16,6 +16,7 @@
     var valEl = box.querySelector("[data-token-value]");
     var cdEl = box.querySelector("[data-token-countdown]");
     var nextEl = box.querySelector("[data-token-next-text]");
+    var prevEl = box.querySelector("[data-token-prev]");
     var next = cdEl && cdEl.getAttribute("data-next") ? new Date(cdEl.getAttribute("data-next")) : null;
     var skew = 0, busy = false;
     function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -29,10 +30,19 @@
           if (!j) return;
           skew = new Date(j.server_time).getTime() - Date.now();
           var had = box.getAttribute("data-active") || "";
-          if (!!had !== !!j.active || (j.previous && !box.querySelector("[data-token-prev]"))) { location.reload(); return; }
+          if (!!had !== !!j.active || (j.previous && !prevEl)) { location.reload(); return; }
           if (j.active !== had) {
             box.setAttribute("data-active", j.active);
             if (valEl) valEl.textContent = j.active;
+          }
+          // Baris "Token sebelumnya" ikut diperbarui setiap pergantian.
+          if (prevEl) {
+            prevEl.hidden = !j.previous;
+            var pv = prevEl.querySelector(".font-mono");
+            if (j.previous && pv && pv.textContent !== j.previous) {
+              pv.textContent = j.previous;
+              if (pv.nextSibling) pv.nextSibling.textContent = " masih diterima sampai pukul " + (j.grace_text || "-") + ".";
+            }
           }
           next = j.next_at ? new Date(j.next_at) : null;
           if (nextEl && j.next_text) nextEl.textContent = j.next_text;
@@ -183,7 +193,7 @@
     if (e.target === modal || e.target.closest("[data-act=modal-close]")) closeModal();
   });
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && !modal.classList.contains("hidden")) closeModal();
+    if (e.key === "Escape" && !e.defaultPrevented && !modal.classList.contains("hidden")) closeModal();
   });
 
   // Footer tabel: info jumlah data (pola Desain UI).
@@ -703,6 +713,8 @@
     document.addEventListener("click", function (e) {
       if (rowMenu && !rowMenu.hidden && !rowMenu.contains(e.target) && !(menuBtn && menuBtn.contains(e.target))) closeRowMenu();
     });
+    // Fase capture: berjalan sebelum handler Escape modal, yang melihat
+    // defaultPrevented dan tidak ikut menutup.
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && rowMenu && !rowMenu.hidden) {
         e.preventDefault();
@@ -710,7 +722,7 @@
         closeRowMenu();
         if (b) b.focus();
       }
-    });
+    }, true);
     window.addEventListener("resize", closeRowMenu);
     window.addEventListener("scroll", placeRowMenu, true);
 
@@ -1067,10 +1079,12 @@
     if (typeof v === "string") { try { return JSON.parse(v); } catch (e) { return v; } }
     return v;
   }
+  // stripHTML mengambil teks dari HTML soal. DOMParser tidak memuat gambar
+  // atau menjalankan handler (innerHTML pada div lepas tetap menjalankan onerror).
   function stripHTML(h) {
-    var d = document.createElement("div");
-    d.innerHTML = h || "";
-    return d.textContent || "";
+    if (h == null || h === "") return "";
+    var doc = new DOMParser().parseFromString(String(h), "text/html");
+    return doc.body ? doc.body.textContent || "" : "";
   }
   function answerText(type, payload, ans) {
     ans = parse(ans) || {};
@@ -1097,7 +1111,7 @@
       case 7: return list(ans.order) || "-";
       case 8: return (ans.booleans || []).map(function (b) { return b === true ? "B" : b === false ? "S" : "-"; }).join(", ") || "-";
       case 11: return list(ans.cells) || "-";
-      case 12: return (ans.checks || []).map(function (r) { return Array.isArray(r) ? r.join("/") : esc(r); }).join("; ") || "-";
+      case 12: return (ans.checks || []).map(function (r) { return Array.isArray(r) ? r.map(esc).join("/") : esc(r); }).join("; ") || "-";
       case 13: return (ans.groups || []).map(function (g) { return Array.isArray(g) ? g.map(lbl).join(", ") : lbl(g); }).join(" | ") || "-";
       case 14: return list(ans.blanks) || "-";
       case 16: return list(ans.labels) || "-";
@@ -1119,6 +1133,7 @@
     var qEl = $("[data-role=q]"), roomEl = $("[data-role=room]"), tabsEl = $("[data-role=tabs]");
     var sumEl = $("[data-role=summary]"), chipsEl = $("[data-role=chips]"), fCount = $("[data-role=filter-count]");
     var sid = "", page = 1, per = "50", state = "", qTimer = null, rooms = null;
+    var loadSeq = 0; // respons lama yang datang terlambat diabaikan
     var STATE = {
       done: null,
       pending: ["Menunggu koreksi", "badge-warn"],
@@ -1191,11 +1206,14 @@
 
     function load() {
       if (!sid) return;
+      setExport();
       rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Memuat...</td></tr>';
       var qv = qEl.value.trim();
       var url = ADM + "/hasil/list?schedule_id=" + encodeURIComponent(sid) + "&page=" + page + "&per=" + per + sfQS() +
         (state ? "&state=" + state : "") + (qv ? "&q=" + encodeURIComponent(qv) : "") + (roomEl.value ? "&room=" + encodeURIComponent(roomEl.value) : "");
+      var my = ++loadSeq;
       get(url).then(function (j) {
+        if (my !== loadSeq) return;
         var list = j.results || [], c = j.counts || {};
         renderSummary(j.summary || {});
         fillRooms(j.rooms || []);
@@ -1207,7 +1225,7 @@
             state === "pending" ? "Tidak ada yang menunggu koreksi." : state === "absent" ? "Semua peserta sudah ikut." : "Belum ada peserta di sini.") + "</td></tr>";
         renderPager(pagerEl, j.page || page, j.total || 0, j.per_page || 50, function (p) { page = p; load(); },
           function (v) { per = v; page = 1; load(); });
-      }).catch(fail);
+      }).catch(function (e) { if (my === loadSeq) fail(e); });
     }
 
     // Detail
@@ -1301,7 +1319,13 @@
           '" aria-label="Hapus filter ' + esc(name) + '"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + ICON.x + "</svg></button></span>";
       }).join("");
     }
-    function setExport() { exportEl.href = ADM + "/hasil/export?schedule_id=" + encodeURIComponent(sid) + sfQS(); }
+    // Export mengikuti isi tabel: saringan, tab status, pencarian, dan ruang.
+    function setExport() {
+      var qv = qEl.value.trim();
+      exportEl.href = ADM + "/hasil/export?schedule_id=" + encodeURIComponent(sid) + sfQS() +
+        (state ? "&state=" + encodeURIComponent(state) : "") + (qv ? "&q=" + encodeURIComponent(qv) : "") +
+        (roomEl.value ? "&room=" + encodeURIComponent(roomEl.value) : "");
+    }
     function clearSF(name) {
       $$("[data-sf]").forEach(function (el) {
         if (name && el.getAttribute("data-sf") !== name) return;
@@ -1338,6 +1362,7 @@
     var params = new URLSearchParams(location.search);
     var sid = "", mode = params.get("peserta") ? "student" : "question", qid = params.get("soal") || "", stid = params.get("peserta") || "";
     var state = "pending", page = 1, per = "25", view = null, scheds = [];
+    var loadSeq = 0; // respons lama yang datang terlambat diabaikan
 
     function keyText(raw) {
       var k = parse(raw) || {};
@@ -1391,7 +1416,9 @@
       var qs = "schedule_id=" + encodeURIComponent(sid) + "&state=" + state + "&page=" + page + "&per=" + per;
       if (mode === "question" && qid) qs += "&question_id=" + encodeURIComponent(qid);
       if (mode === "student" && stid) qs += "&student_id=" + encodeURIComponent(stid);
+      var my = ++loadSeq;
       return get(ADM + "/koreksi/answers?" + qs).then(function (j) {
+        if (my !== loadSeq) return;
         view = j.view;
         // Pilihan soal/peserta bawaan: yang pertama masih punya sisa koreksi.
         if (mode === "question" && !qid && view.questions.length) {
@@ -1406,7 +1433,7 @@
         }
         render(j);
         if (focusNext) focusFirstPending();
-      }).catch(fail);
+      }).catch(function (e) { if (my === loadSeq) fail(e); });
     }
 
     // Gambar
@@ -1588,6 +1615,7 @@
     var statsEl = $("[data-role=stats]"), rowsEl = $("[data-role=rows]"), metaEl = $("[data-role=meta]"), tabsEl = $("[data-role=tabs]");
     var sPager = $("[data-role=pager]"), sst = { page: 1, per: 25 };
     var bid = "", banks = [], items = [], tab = "all";
+    var loadSeq = 0; // respons bank lama yang datang terlambat diabaikan
 
     function num(v, d) { return v == null ? "-" : Number(v).toFixed(d == null ? 2 : d).replace(".", ","); }
     function pCat(p) { return p < 0.3 ? ["Sukar", "badge-err"] : p <= 0.7 ? ["Sedang", "badge-ok"] : ["Mudah", "badge-info"]; }
@@ -1634,8 +1662,10 @@
         return;
       }
       rowsEl.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-500">Memuat...</td></tr>';
-      var q = encodeURIComponent(bid);
+      var q = encodeURIComponent(bid), my = ++loadSeq;
+      var failMine = function (e) { if (my === loadSeq) fail(e); };
       get(ADM + "/summary/bank?bank_id=" + q).then(function (j) {
+        if (my !== loadSeq) return;
         var s = j.statistic, scheds = j.schedules || [], fresh = j.new_results || 0;
         if (genEl) genEl.textContent = s ? "Hitung ulang" : "Hitung analisis";
         var lines = [];
@@ -1659,14 +1689,15 @@
           statsEl.dataset.stat = JSON.stringify(s);
           renderStats(s);
         }
-      }).catch(fail);
+      }).catch(failMine);
       get(ADM + "/summary/items?bank_id=" + q).then(function (j) {
+        if (my !== loadSeq) return;
         items = j.items || [];
         sst.page = 1;
         draw();
         var s = statsEl.dataset.stat ? JSON.parse(statsEl.dataset.stat) : null;
         if (s) renderStats(s);
-      }).catch(fail);
+      }).catch(failMine);
     }
 
     function renderStats(s) {
@@ -1675,7 +1706,9 @@
       var tiles = [
         ["Rata-rata", num(s.mean), "terendah " + num(s.min_score) + " · tertinggi " + num(s.max_score)],
         ["Simpangan baku", num(s.std_dev), ""],
-        ["Reliabilitas", num(s.reliability), rCat(s.reliability)],
+        s.reliability_method
+          ? ["Reliabilitas (" + esc(s.reliability_method) + ")", num(s.reliability), rCat(s.reliability)]
+          : ["Reliabilitas", "-", "Hitung ulang analisis"],
         ["Sebaran soal", items.length ? hard + " · " + (items.length - hard - easy) + " · " + easy : "-", "sukar · sedang · mudah"]
       ];
       statsEl.innerHTML = tiles.map(function (t) {

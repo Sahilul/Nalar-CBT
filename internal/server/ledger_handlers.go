@@ -20,7 +20,7 @@ func (a *App) handleLedgerEvent(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat ledger")
 	}
-	set, err := a.studentSetFromQuery(c, true)
+	set, err := a.studentSetFromQuery(c)
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat filter")
 	}

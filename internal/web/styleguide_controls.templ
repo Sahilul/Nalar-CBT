@@ -115,6 +115,7 @@ templ sgLinks() {
 						@sgRuleRow("link", "Edit, Ubah, Detail, Kembali, Buka berkas")
 						@sgRuleRow("link-danger", "Hapus, Keluarkan; selalu disertai data-confirm")
 						@sgRuleRow("row-act", "Aksi per baris tabel: tombol kecil berikon di dalam row-acts. Warna menurut jenis aksi: row-act-primary, -edit, -state, -copy, -danger (lihat Tabel). Aksi berbahaya wajib data-confirm")
+						@sgRuleRow("data-confirm-ok", "Teks tombol Ya pada dialog data-confirm di tombol submit untuk aksi selain hapus (mis. \"Ya, pindahkan\"). Tanpa atribut ini tombolnya \"Ya, hapus\". Aksi massal yang tidak bisa dibatalkan (regenerate password, nonaktifkan, pindahkan) wajib data-confirm")
 					</tbody>
 				</table>
 			</div>

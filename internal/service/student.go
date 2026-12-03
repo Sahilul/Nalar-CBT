@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"sort"
 	"strings"
 	"time"
 
@@ -239,10 +240,26 @@ func (s *StudentService) SetActive(ctx context.Context, ids []uuid.UUID, active 
 	return s.q.SetStudentsActive(ctx, gen.SetStudentsActiveParams{Column1: ids, IsActive: active})
 }
 
-// RegeneratePasswords membuat password baru untuk peserta terpilih.
-func (s *StudentService) RegeneratePasswords(ctx context.Context, ids []uuid.UUID) (map[string]string, error) {
-	out := make(map[string]string, len(ids))
+// StudentCredential adalah password peserta yang baru dibuat sistem, untuk
+// dibagikan ke peserta (diunduh admin sekali sebagai xlsx).
+type StudentCredential struct {
+	ExamNo   string
+	Name     string
+	Password string
+}
+
+// RegeneratePasswords membuat password baru untuk peserta terpilih dan
+// mengembalikannya urut nomor ujian. Peserta yang tidak ditemukan dilewati.
+func (s *StudentService) RegeneratePasswords(ctx context.Context, ids []uuid.UUID) ([]StudentCredential, error) {
+	out := make([]StudentCredential, 0, len(ids))
 	for _, id := range ids {
+		st, err := s.q.GetStudent(ctx, id)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			return nil, err
+		}
 		plain, err := GeneratePassword(8)
 		if err != nil {
 			return nil, err
@@ -254,8 +271,9 @@ func (s *StudentService) RegeneratePasswords(ctx context.Context, ids []uuid.UUI
 		if err := s.q.UpdateStudentPassword(ctx, gen.UpdateStudentPasswordParams{ID: id, PasswordHash: hash}); err != nil {
 			return nil, err
 		}
-		out[id.String()] = plain
+		out = append(out, StudentCredential{ExamNo: st.ExamNo, Name: st.Name, Password: plain})
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ExamNo < out[j].ExamNo })
 	return out, nil
 }
 
