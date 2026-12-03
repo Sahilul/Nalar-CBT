@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"nalar/internal/paths"
 	"net/url"
 
 	"github.com/gofiber/fiber/v2"
@@ -57,7 +58,7 @@ func (a *App) handleProfileSave(c *fiber.Ctx) error {
 		return a.renderProfile(c, sess, u, profileErrMsg(err), "")
 	}
 	a.audit(c, "user.profile", sess.UserID, nil)
-	return c.Redirect("/adm/profil?ok="+url.QueryEscape("Profil diperbarui"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/profil?ok="+url.QueryEscape("Profil diperbarui"), fiber.StatusSeeOther)
 }
 
 func (a *App) renderProfile(c *fiber.Ctx, sess auth.Session, u service.UserView, errMsg, flash string) error {

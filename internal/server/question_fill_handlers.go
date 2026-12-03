@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"nalar/internal/paths"
 	"net/url"
 	"strconv"
 
@@ -92,17 +93,20 @@ func (a *App) loadQuestionSlots(ctx context.Context, bankID uuid.UUID) (*service
 	return bank, buildQuestionSlots(bank.Limits, qs), nil
 }
 
-func slotsHaveComposition(slots []questionSlot) bool {
-	for _, s := range slots {
-		if !s.Extra {
-			return true
-		}
+// defaultOptionRows: jumlah opsi awal soal baru. PG dan Listening memakai
+// bawaan PG, PGX memakai bawaan PGX; tipe lain tidak punya opsi.
+func defaultOptionRows(limits []service.BankLimit, t question.Type) int {
+	switch t {
+	case question.TypeSingleChoice, question.TypeListening:
+		return service.LimitOptionCount(limits, int16(question.TypeSingleChoice))
+	case question.TypeMultipleChoice:
+		return service.LimitOptionCount(limits, int16(question.TypeMultipleChoice))
 	}
-	return false
+	return 0
 }
 
 func fillURL(bankID uuid.UUID, n int, key, msg string) string {
-	u := "/adm/banksoal/" + bankID.String() + "/soal?n=" + strconv.Itoa(n)
+	u := paths.Admin + "/banksoal/" + bankID.String() + "/soal?n=" + strconv.Itoa(n)
 	if msg != "" {
 		u += "&" + key + "=" + url.QueryEscape(msg)
 	}
@@ -138,6 +142,10 @@ func (a *App) handleQuestionFill(c *fiber.Ctx) error {
 			}
 		} else {
 			form = &web.QuestionFormView{BankID: bankID.String(), BankName: bank.Name, Type: int16(s.Type), TypeName: s.Type.String()}
+			// Soal baru PG/PGX/Listening dimulai dengan jumlah opsi bawaan bank.
+			for i := 0; i < defaultOptionRows(bank.Limits, s.Type); i++ {
+				form.Options = append(form.Options, web.QuestionOptionView{Key: optionKeyFor(i)})
+			}
 		}
 	}
 	return a.renderQuestionFill(c, bank, slots, n, form, c.Query("ok"), c.Query("err"))
@@ -149,19 +157,22 @@ func (a *App) renderQuestionFill(c *fiber.Ctx, bank *service.QuestionBank, slots
 		return fiber.ErrUnauthorized
 	}
 	v := web.QuestionFillView{
-		BankID:         bank.ID.String(),
-		BankName:       bank.Name,
-		HasComposition: slotsHaveComposition(slots),
-		Current:        n,
-		Form:           form,
-		Flash:          flash,
-		Err:            errMsg,
+		BankID:   bank.ID.String(),
+		BankName: bank.Name,
+		Current:  n,
+		Form:     form,
+		Flash:    flash,
+		Err:      errMsg,
 	}
 	for i, s := range slots {
 		sv := web.QuestionSlotView{Number: i + 1, Type: int16(s.Type), TypeName: s.Type.String(), Extra: s.Extra}
 		if s.Question != nil {
 			sv.QuestionID = s.Question.ID.String()
+			sv.Incomplete = question.Question{Type: s.Question.Type, Payload: s.Question.Payload}.Incomplete()
 			v.Filled++
+			if i+1 == n && form != nil {
+				form.Incomplete = sv.Incomplete
+			}
 		}
 		v.Slots = append(v.Slots, sv)
 	}

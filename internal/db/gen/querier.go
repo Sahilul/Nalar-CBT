@@ -144,6 +144,7 @@ type Querier interface {
 	ListPermissions(ctx context.Context) ([]Permission, error)
 	ListPermissionsByRole(ctx context.Context, roleID int16) ([]string, error)
 	ListPermissionsWithRoles(ctx context.Context) ([]ListPermissionsWithRolesRow, error)
+	// Bank terbaru di atas, supaya bank yang baru dibuat langsung terlihat.
 	ListQuestionBanks(ctx context.Context, arg ListQuestionBanksParams) ([]ListQuestionBanksRow, error)
 	ListQuestionCompetences(ctx context.Context, dollar_1 []uuid.UUID) ([]ListQuestionCompetencesRow, error)
 	ListQuestionSupports(ctx context.Context, questionID uuid.UUID) ([]Support, error)

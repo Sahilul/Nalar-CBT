@@ -9,7 +9,8 @@ JOIN users u ON u.id = b.author_id
 WHERE ($1::text = '' OR b.code ILIKE '%' || $1 || '%' OR b.name ILIKE '%' || $1 || '%')
   AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR b.subject_id = $2)
   AND ($3::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR b.author_id = $3)
-ORDER BY b.sequence, b.code;
+-- Bank terbaru di atas, supaya bank yang baru dibuat langsung terlihat.
+ORDER BY b.created_at DESC, b.code;
 
 -- name: GetQuestionBank :one
 SELECT b.id, b.code, b.name, b.subject_id, s.name AS subject_name,
@@ -44,5 +45,5 @@ SELECT * FROM question_bank_blueprint_limits WHERE bank_id = $1 ORDER BY questio
 DELETE FROM question_bank_blueprint_limits WHERE bank_id = $1;
 
 -- name: InsertBankLimit :exec
-INSERT INTO question_bank_blueprint_limits (bank_id, question_type, max_questions, weight)
-VALUES ($1, $2, $3, $4);
+INSERT INTO question_bank_blueprint_limits (bank_id, question_type, max_questions, weight, option_count)
+VALUES ($1, $2, $3, $4, $5);

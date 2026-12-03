@@ -303,6 +303,7 @@ type QuestionBankBlueprintLimit struct {
 	QuestionType int16          `json:"question_type"`
 	MaxQuestions int32          `json:"max_questions"`
 	Weight       pgtype.Numeric `json:"weight"`
+	OptionCount  int16          `json:"option_count"`
 }
 
 type QuestionSupport struct {

@@ -114,13 +114,13 @@ func questionFromRow(row excel.Row) (question.Question, []Error) {
 	}
 	for _, k := range []string{"a", "b", "c", "d", "e", "f"} {
 		text := strings.TrimSpace(row.Get("opsi_" + k))
-		if text == "" {
+		img := question.ImageHTML(row.Get("media_" + k))
+		if text == "" && img == "" {
 			continue
 		}
 		q.Payload.Options = append(q.Payload.Options, question.Option{
-			Key:     strings.ToUpper(k),
-			Text:    text,
-			MediaID: strings.TrimSpace(row.Get("media_" + k)),
+			Key:  strings.ToUpper(k),
+			Text: text + img,
 		})
 	}
 	answer := strings.TrimSpace(row.Get("jawab"))
@@ -141,7 +141,7 @@ func questionFromRow(row excel.Row) (question.Question, []Error) {
 func applyExcelAnswer(q *question.Question, answer string) error {
 	lines := splitAnswerLines(answer)
 	switch q.Type {
-	case question.TypeSingleChoice, question.TypeListening, question.TypeImageChoice:
+	case question.TypeSingleChoice, question.TypeListening:
 		if len(lines) == 0 {
 			return fmt.Errorf("kunci jawaban wajib diisi")
 		}

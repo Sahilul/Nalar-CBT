@@ -120,8 +120,8 @@ func (q *Queries) GetQuestionBank(ctx context.Context, id uuid.UUID) (GetQuestio
 }
 
 const insertBankLimit = `-- name: InsertBankLimit :exec
-INSERT INTO question_bank_blueprint_limits (bank_id, question_type, max_questions, weight)
-VALUES ($1, $2, $3, $4)
+INSERT INTO question_bank_blueprint_limits (bank_id, question_type, max_questions, weight, option_count)
+VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertBankLimitParams struct {
@@ -129,6 +129,7 @@ type InsertBankLimitParams struct {
 	QuestionType int16          `json:"question_type"`
 	MaxQuestions int32          `json:"max_questions"`
 	Weight       pgtype.Numeric `json:"weight"`
+	OptionCount  int16          `json:"option_count"`
 }
 
 func (q *Queries) InsertBankLimit(ctx context.Context, arg InsertBankLimitParams) error {
@@ -137,12 +138,13 @@ func (q *Queries) InsertBankLimit(ctx context.Context, arg InsertBankLimitParams
 		arg.QuestionType,
 		arg.MaxQuestions,
 		arg.Weight,
+		arg.OptionCount,
 	)
 	return err
 }
 
 const listBankLimits = `-- name: ListBankLimits :many
-SELECT id, bank_id, question_type, max_questions, weight FROM question_bank_blueprint_limits WHERE bank_id = $1 ORDER BY question_type
+SELECT id, bank_id, question_type, max_questions, weight, option_count FROM question_bank_blueprint_limits WHERE bank_id = $1 ORDER BY question_type
 `
 
 func (q *Queries) ListBankLimits(ctx context.Context, bankID uuid.UUID) ([]QuestionBankBlueprintLimit, error) {
@@ -160,6 +162,7 @@ func (q *Queries) ListBankLimits(ctx context.Context, bankID uuid.UUID) ([]Quest
 			&i.QuestionType,
 			&i.MaxQuestions,
 			&i.Weight,
+			&i.OptionCount,
 		); err != nil {
 			return nil, err
 		}
@@ -182,7 +185,7 @@ JOIN users u ON u.id = b.author_id
 WHERE ($1::text = '' OR b.code ILIKE '%' || $1 || '%' OR b.name ILIKE '%' || $1 || '%')
   AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR b.subject_id = $2)
   AND ($3::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR b.author_id = $3)
-ORDER BY b.sequence, b.code
+ORDER BY b.created_at DESC, b.code
 `
 
 type ListQuestionBanksParams struct {
@@ -207,6 +210,7 @@ type ListQuestionBanksRow struct {
 	LimitCount  int64     `json:"limit_count"`
 }
 
+// Bank terbaru di atas, supaya bank yang baru dibuat langsung terlihat.
 func (q *Queries) ListQuestionBanks(ctx context.Context, arg ListQuestionBanksParams) ([]ListQuestionBanksRow, error) {
 	rows, err := q.db.Query(ctx, listQuestionBanks, arg.Column1, arg.Column2, arg.Column3)
 	if err != nil {

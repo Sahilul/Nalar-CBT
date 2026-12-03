@@ -1,6 +1,7 @@
 package web
 
 import (
+	"nalar/internal/paths"
 	"nalar/internal/domain/question"
 )
 
@@ -101,7 +102,7 @@ templ PrintPage(p PrintBank) {
 		<body>
 			<div class="toolbar">
 				<button type="button" onclick="window.print()">Cetak</button>
-				<a href={ templ.SafeURL("/adm/banksoal/" + p.BankID + "/soal") }>Kembali</a>
+				<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + p.BankID + "/soal") }>Kembali</a>
 			</div>
 			<div class="sheet">
 				if p.SchoolName != "" || p.SchoolKop != "" {
@@ -146,10 +147,10 @@ templ PrintPage(p PrintBank) {
 							<div class="q-text">@templ.Raw(q.Text)</div>
 						}
 						if q.MediaID != "" {
-							<img class="media" src={ templ.SafeURL("/adm/media/" + q.MediaID + "/file") } alt="Media soal"/>
+							<img class="media" src={ templ.SafeURL(paths.Admin + "/media/" + q.MediaID + "/file") } alt="Media soal"/>
 						}
 						if q.ImageID != "" {
-							<img class="media" src={ templ.SafeURL("/adm/media/" + q.ImageID + "/file") } alt="Gambar soal"/>
+							<img class="media" src={ templ.SafeURL(paths.Admin + "/media/" + q.ImageID + "/file") } alt="Gambar soal"/>
 						}
 						if q.AudioID != "" {
 							<div class="audio-note">[Audio: { q.AudioID }]</div>

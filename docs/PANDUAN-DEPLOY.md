@@ -180,7 +180,7 @@ Metrik yang tersedia:
 | `go_goroutines`, `go_memstats_*` | bawaan Go | - |
 | `process_resident_memory_bytes`, `process_cpu_seconds_total` | bawaan proses | - |
 
-Label `route` memakai pola route Fiber (mis. `/adm/peserta/:id`), bukan URL
+Label `route` memakai pola route Fiber (mis. `/dapur/peserta/:id`), bukan URL
 mentah, sehingga jumlah deret metrik tetap terkendali.
 
 ### 13.1 Menjalankan Prometheus dan Grafana

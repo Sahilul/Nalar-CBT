@@ -103,7 +103,7 @@ func sanitizePayload(raw json.RawMessage, seed string, shuffleOpt bool) clientPa
 	return out
 }
 
-var adminMediaURL = regexp.MustCompile(`/adm/media/([0-9a-fA-F-]{36})/file`)
+var adminMediaURL = regexp.MustCompile(`/(?:adm|dapur)/media/([0-9a-fA-F-]{36})/file`)
 
 // pesertaMediaURLs mengganti URL media admin di HTML soal dengan URL media
 // peserta agar gambar sisipan editor tampil tanpa sesi admin.

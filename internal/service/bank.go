@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nalar/internal/db/gen"
+	"nalar/internal/domain/question"
 )
 
 // ErrBankLocked dikembalikan bila bank soal dalam keadaan terkunci.
@@ -21,6 +22,27 @@ type BankLimit struct {
 	QuestionType int16   `json:"question_type"`
 	MaxQuestions int32   `json:"max_questions"`
 	Weight       float64 `json:"weight"`
+	// OptionCount adalah jumlah pilihan jawaban bawaan untuk PG dan PGX
+	// (opsi awal di editor dan templat Word). Tipe lain mengabaikannya.
+	OptionCount int16 `json:"option_count"`
+}
+
+// Batas jumlah pilihan jawaban bawaan PG/PGX.
+const (
+	MinOptionCount     = 2
+	MaxOptionCount     = 6
+	DefaultOptionCount = 5
+)
+
+// LimitOptionCount mengembalikan jumlah pilihan bawaan untuk tipe t di
+// komposisi, atau DefaultOptionCount bila tipe itu tidak ada.
+func LimitOptionCount(limits []BankLimit, t int16) int {
+	for _, l := range limits {
+		if l.QuestionType == t && l.OptionCount >= MinOptionCount {
+			return int(l.OptionCount)
+		}
+	}
+	return DefaultOptionCount
 }
 
 // QuestionBank adalah ringkasan bank soal.
@@ -146,6 +168,7 @@ func (s *BankService) Limits(ctx context.Context, bankID uuid.UUID) ([]BankLimit
 			QuestionType: r.QuestionType,
 			MaxQuestions: r.MaxQuestions,
 			Weight:       numericToFloat(r.Weight),
+			OptionCount:  r.OptionCount,
 		})
 	}
 	return out, nil
@@ -275,7 +298,7 @@ func saveBankLimits(ctx context.Context, q *gen.Queries, bankID uuid.UUID, limit
 		return err
 	}
 	for _, l := range limits {
-		if l.QuestionType < 1 || l.QuestionType > 16 {
+		if !question.Type(l.QuestionType).Valid() {
 			continue
 		}
 		if l.MaxQuestions <= 0 && l.Weight <= 0 {
@@ -286,6 +309,7 @@ func saveBankLimits(ctx context.Context, q *gen.Queries, bankID uuid.UUID, limit
 			QuestionType: l.QuestionType,
 			MaxQuestions: l.MaxQuestions,
 			Weight:       floatToNumeric(l.Weight),
+			OptionCount:  clampOptionCount(l.OptionCount),
 		}); err != nil {
 			return err
 		}
@@ -316,5 +340,26 @@ func validateBank(in BankInput) error {
 	if strings.TrimSpace(in.SubjectID) == "" {
 		return fmt.Errorf("%w: mata pelajaran wajib dipilih", ErrValidation)
 	}
+	total := int32(0)
+	for _, l := range in.Limits {
+		if question.Type(l.QuestionType).Valid() && l.MaxQuestions > 0 {
+			total += l.MaxQuestions
+		}
+	}
+	if total == 0 {
+		return fmt.Errorf("%w: komposisi soal wajib diisi, minimal satu tipe dengan jumlah soal lebih dari 0", ErrValidation)
+	}
 	return nil
+}
+
+func clampOptionCount(n int16) int16 {
+	switch {
+	case n == 0:
+		return DefaultOptionCount
+	case n < MinOptionCount:
+		return MinOptionCount
+	case n > MaxOptionCount:
+		return MaxOptionCount
+	}
+	return n
 }

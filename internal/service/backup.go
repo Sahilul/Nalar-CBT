@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nalar/internal/db/gen"
+	"nalar/internal/domain/question"
 	"nalar/internal/storage"
 )
 
@@ -343,6 +344,13 @@ func (s *BackupService) ImportBank(ctx context.Context, data []byte, authorID uu
 
 	// Soal.
 	for _, item := range backup.Questions {
+		// Backup lama bisa berisi tipe 15 (pilihan ganda citra) yang sudah
+		// digabung ke PG.
+		qt, payload, err := question.UpgradeLegacyPayload(question.Type(item.QuestionType), item.Payload)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		item.QuestionType, item.Payload = int16(qt), payload
 		var qid uuid.UUID
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO questions (bank_id, question_type, payload, answer_key, absolute_eval, case_sensitive, sequence)

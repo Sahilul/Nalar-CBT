@@ -13,8 +13,8 @@ func TestNormalize(t *testing.T) {
 		{"Apa fungsi tag &lt;p&gt;?", "Apa fungsi tag &lt;p&gt;?"},
 		{"<p>Tag &lt;b&gt; tebal</p>", "<p>Tag &lt;b&gt; tebal</p>"},
 		{`<p style="text-align: center;">Tengah</p>`, `<p style="text-align: center">Tengah</p>`},
-		{`<img src="/adm/media/x/file" alt="a">`, `<img src="/adm/media/x/file" alt="a">`},
-		{`<img src="/adm/media/x/file" alt="" data-media-id="9850ed36-7414-4895-bb06-e4ada6c29c3e">`, `<img src="/adm/media/x/file" alt="" data-media-id="9850ed36-7414-4895-bb06-e4ada6c29c3e">`},
+		{`<img src="/dapur/media/x/file" alt="a">`, `<img src="/dapur/media/x/file" alt="a">`},
+		{`<img src="/dapur/media/x/file" alt="" data-media-id="9850ed36-7414-4895-bb06-e4ada6c29c3e">`, `<img src="/dapur/media/x/file" alt="" data-media-id="9850ed36-7414-4895-bb06-e4ada6c29c3e">`},
 		{"  ", ""},
 	}
 	for _, c := range cases {

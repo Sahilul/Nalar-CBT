@@ -1,5 +1,7 @@
 package web
 
+import "nalar/internal/paths"
+
 // PermRowView adalah satu baris matriks hak akses.
 type PermRowView struct {
 	ID          int32
@@ -31,7 +33,7 @@ templ hakAksesBody(roles []RoleCol, rows []PermRowView, flash, csrf string) {
 		if flash != "" {
 			<div class="alert alert-ok mb-4">{ flash }</div>
 		}
-		<form method="post" action="/adm/hak-akses" class="card overflow-hidden">
+		<form method="post" action={ templ.SafeURL(paths.Admin + "/hak-akses") } class="card overflow-hidden">
 			@csrfField(csrf)
 			for _, r := range roles {
 				<input type="hidden" name={ "role_" + fmtInt(int(r.ID)) } value="1"/>

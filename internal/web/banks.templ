@@ -1,6 +1,9 @@
 package web
 
-import "fmt"
+import (
+	"nalar/internal/paths"
+	"fmt"
+)
 
 // BankFormView adalah data form bank soal.
 type BankFormView struct {
@@ -23,6 +26,7 @@ type BankLimitView struct {
 	TypeName     string
 	MaxQuestions int32
 	Weight       string
+	OptionCount  int16
 }
 
 // BankLimitOption adalah opsi tipe soal untuk form komposisi.
@@ -31,7 +35,11 @@ type BankLimitOption struct {
 	TypeName     string
 	MaxQuestions int32
 	Weight       string
+	OptionCount  int16 // hanya PG (1) dan PGX (4); 0 = tidak berlaku
 }
+
+// bankOptionChoices adalah pilihan jumlah opsi jawaban bawaan PG/PGX.
+var bankOptionChoices = []int16{2, 3, 4, 5, 6}
 
 templ BankListPage(sess SessionView, groups []NavGroup, can CanFunc, cfg TableConfig) {
 	@AdminLayout("Bank Soal", sess, groups, can, DataTable(cfg, can))
@@ -45,7 +53,7 @@ templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []Bank
 	<div class="mx-auto max-w-4xl">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<h1 class="page-title">{ bankFormTitle(b) }</h1>
-			<a href="/adm/banksoal" class="btn btn-secondary">
+			<a href={ templ.SafeURL(paths.Admin + "/banksoal") } class="btn btn-secondary">
 				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
 				Kembali
 			</a>
@@ -87,7 +95,7 @@ templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []Bank
 			</label>
 			<div>
 				<h2 class="mb-3 text-lg font-extrabold text-slate-900">Komposisi Soal per Tipe</h2>
-				<p class="mb-3 text-sm text-slate-600">Isi jumlah maksimal soal dan bobot persentase. Kosongkan bila tidak dipakai.</p>
+				<p class="mb-3 text-sm text-slate-600">Wajib diisi minimal satu tipe. Nomor soal dan templat Word disusun dari komposisi ini. Jumlah pilihan PG dan PGX hanya bawaan; tiap soal tetap bisa ditambah atau dikurangi opsinya.</p>
 				<div class="-mx-6 overflow-x-auto border-y border-slate-100">
 					<table class="min-w-full divide-y divide-slate-100 text-left">
 						<thead>
@@ -95,6 +103,7 @@ templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []Bank
 								<th>Tipe soal</th>
 								<th class="w-32">Maks. soal</th>
 								<th class="w-32">Bobot %</th>
+								<th class="w-36">Jumlah pilihan</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100">
@@ -107,6 +116,17 @@ templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []Bank
 									<td>
 										<input name={ fmt.Sprintf("weight_%d", o.QuestionType) } type="number" step="0.01" min="0" value={ o.Weight } aria-label={ "Bobot % " + o.TypeName } class="field field-sm w-24"/>
 									</td>
+									<td>
+										if o.OptionCount > 0 {
+											<select name={ fmt.Sprintf("options_%d", o.QuestionType) } aria-label={ "Jumlah pilihan " + o.TypeName } class="field field-sm w-28">
+												for _, n := range bankOptionChoices {
+													<option value={ fmt.Sprintf("%d", n) } selected?={ n == o.OptionCount }>{ fmt.Sprintf("%d (A-%c)", n, rune('A'+n-1)) }</option>
+												}
+											</select>
+										} else {
+											<span class="text-sm text-slate-400" aria-hidden="true">-</span>
+										}
+									</td>
 								</tr>
 							}
 						</tbody>
@@ -114,12 +134,12 @@ templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []Bank
 				</div>
 			</div>
 			<div class="flex justify-between">
-				<a href="/adm/banksoal" class="btn btn-secondary">Batal</a>
+				<a href={ templ.SafeURL(paths.Admin + "/banksoal") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>
 			</div>
 		</form>
 		if b != nil && b.ID != "" && len(b.Owners) > 0 {
-			<form method="post" action={ templ.SafeURL("/adm/banksoal/" + b.ID + "/transfer") } class="card mt-4 p-6" data-confirm="Pindahkan kepemilikan bank soal ini?">
+			<form method="post" action={ templ.SafeURL(paths.Admin + "/banksoal/" + b.ID + "/transfer") } class="card mt-4 p-6" data-confirm="Pindahkan kepemilikan bank soal ini?">
 				@csrfField(csrf)
 				<h2 class="text-lg font-extrabold text-slate-900">Transfer pemilik</h2>
 				<p class="mt-1 mb-3 text-sm text-slate-600">Bank soal akan berpindah ke pengguna yang dipilih.</p>
@@ -148,9 +168,9 @@ func bankFormTitle(b *BankFormView) string {
 
 func bankFormAction(b *BankFormView) string {
 	if b.ID == "" {
-		return "/adm/banksoal/baru"
+		return paths.Admin + "/banksoal/baru"
 	}
-	return "/adm/banksoal/" + b.ID + "/edit"
+	return paths.Admin + "/banksoal/" + b.ID + "/edit"
 }
 
 func bankCode(b *BankFormView) string {

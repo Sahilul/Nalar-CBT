@@ -981,6 +981,16 @@ func (s *EventService) CheckReadiness(ctx context.Context, id uuid.UUID) (Readin
 			r.Problems = append(r.Problems, fmt.Sprintf("Bank soal %s belum memiliki soal", p.BankCode))
 		}
 	}
+	for _, p := range parts {
+		nums, err := s.incompleteQuestions(ctx, p.BankID)
+		if err != nil {
+			return Readiness{}, err
+		}
+		if len(nums) > 0 {
+			r.OK = false
+			r.Problems = append(r.Problems, fmt.Sprintf("Bank soal %s punya soal belum lengkap (nomor %s): audio Listening belum diunggah atau posisi titik label belum diatur", p.BankCode, strings.Join(nums, ", ")))
+		}
+	}
 	if sc.TargetGroupID == nil && len(students) == 0 {
 		r.OK = false
 		r.Problems = append(r.Problems, "Jadwal belum memiliki target peserta")
@@ -990,6 +1000,34 @@ func (s *EventService) CheckReadiness(ctx context.Context, id uuid.UUID) (Readin
 		r.Problems = append(r.Problems, "Jadwal belum memilih sesi")
 	}
 	return r, nil
+}
+
+// incompleteQuestions mengembalikan nomor soal yang belum lengkap (sama
+// dengan question.Question.Incomplete): Listening tanpa audio dan label
+// gambar yang titiknya belum diatur.
+func (s *EventService) incompleteQuestions(ctx context.Context, bankID uuid.UUID) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT sequence FROM questions
+		WHERE bank_id = $1 AND (
+			(question_type = 3 AND coalesce(payload->>'audio_id', '') = '')
+			OR (question_type = 16 AND EXISTS (
+				SELECT 1 FROM jsonb_array_elements(coalesce(payload->'labels', '[]'::jsonb)) l
+				WHERE coalesce((l->>'x')::float8, 0) = 0 AND coalesce((l->>'y')::float8, 0) = 0))
+		)
+		ORDER BY sequence`, bankID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var n int32
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, strconv.Itoa(int(n)))
+	}
+	return out, rows.Err()
 }
 
 // withTx menjalankan fungsi dalam transaksi.

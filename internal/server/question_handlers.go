@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"nalar/internal/paths"
 	"regexp"
 	"strconv"
 	"strings"
@@ -29,7 +30,7 @@ func (a *App) registerQuestionRoutes(admin fiber.Router) {
 
 // handleQuestionNewRedirect mengarahkan tautan lama /baru ke nomor kosong pertama.
 func (a *App) handleQuestionNewRedirect(c *fiber.Ctx) error {
-	return c.Redirect("/adm/banksoal/"+c.Params("id")+"/soal", fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/banksoal/"+c.Params("id")+"/soal", fiber.StatusSeeOther)
 }
 
 func (a *App) handleQuestionDelete(c *fiber.Ctx) error {
@@ -284,25 +285,6 @@ func questionInputFrom(c *fiber.Ctx) (service.QuestionInput, *web.QuestionFormVi
 			in.AnswerKey.Blanks = append(in.AnswerKey.Blanks, text)
 			view.Blanks = append(view.Blanks, web.QuestionBlankView{Index: len(view.Blanks) + 1, Text: text})
 		}
-	case question.TypeImageChoice:
-		count, _ := strconv.Atoi(c.FormValue("option_count"))
-		for i := 0; i < count; i++ {
-			key := strings.TrimSpace(c.FormValue(fmt.Sprintf("option_key_%d", i)))
-			text := normalizeRichHTML(c.FormValue(fmt.Sprintf("option_text_%d", i)))
-			media := strings.TrimSpace(c.FormValue(fmt.Sprintf("option_media_%d", i)))
-			correct := c.FormValue(fmt.Sprintf("option_correct_%d", i)) == "1"
-			if key == "" && text == "" && media == "" {
-				continue
-			}
-			if key == "" {
-				key = optionKeyFor(i)
-			}
-			in.Payload.Options = append(in.Payload.Options, question.Option{Key: key, Text: text, MediaID: media})
-			view.Options = append(view.Options, web.QuestionOptionView{Key: key, Text: text, MediaID: media, Correct: correct})
-			if correct {
-				in.AnswerKey.Choice = key
-			}
-		}
 	case question.TypeImageLabel:
 		in.Payload.ImageID = strings.TrimSpace(c.FormValue("image_id"))
 		view.ImageID = in.Payload.ImageID
@@ -388,10 +370,6 @@ func questionViewFromService(q *service.Question, bankName string) *web.Question
 		v.ClozeText = q.Payload.ClozeText
 		for i, b := range q.Payload.Blanks {
 			v.Blanks = append(v.Blanks, web.QuestionBlankView{Index: i + 1, Text: b.Text})
-		}
-	case question.TypeImageChoice:
-		for _, o := range q.Payload.Options {
-			v.Options = append(v.Options, web.QuestionOptionView{Key: o.Key, Text: o.Text, MediaID: o.MediaID, Correct: o.Key == q.AnswerKey.Choice})
 		}
 	case question.TypeImageLabel:
 		v.ImageID = q.Payload.ImageID

@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"nalar/internal/paths"
 	"net/url"
 	"strconv"
 	"strings"
@@ -62,8 +63,8 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 	}
 	cfg := web.TableConfig{
 		Title:       "Peserta",
-		BasePath:    "/adm/peserta",
-		CreateURL:   "/adm/peserta/baru",
+		BasePath:    paths.Admin + "/peserta",
+		CreateURL:   paths.Admin + "/peserta/baru",
 		CreatePerm:  "peserta.create",
 		CreateTitle: "Tambah peserta",
 		Columns: []web.TableColumn{
@@ -76,12 +77,12 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 		Rows:       out,
 		Selectable: true,
 		Actions: []web.TableAction{
-			{Label: "Edit", Href: "/adm/peserta/{id}/edit", Perm: "peserta.update"},
+			{Label: "Edit", Href: paths.Admin + "/peserta/{id}/edit", Perm: "peserta.update"},
 		},
 		BulkActions: []web.TableAction{
-			{Label: "Aktifkan", Method: "post", Href: "/adm/peserta/aktif", Perm: "peserta.update"},
-			{Label: "Nonaktifkan", Method: "post", Href: "/adm/peserta/nonaktif", Perm: "peserta.update"},
-			{Label: "Regenerate password", Method: "post", Href: "/adm/peserta/regenerate", Perm: "peserta.update"},
+			{Label: "Aktifkan", Method: "post", Href: paths.Admin + "/peserta/aktif", Perm: "peserta.update"},
+			{Label: "Nonaktifkan", Method: "post", Href: paths.Admin + "/peserta/nonaktif", Perm: "peserta.update"},
+			{Label: "Regenerate password", Method: "post", Href: paths.Admin + "/peserta/regenerate", Perm: "peserta.update"},
 			{Label: "Hapus terpilih", Method: "delete", Perm: "peserta.delete", Danger: true},
 		},
 		Query:             q,
@@ -94,11 +95,11 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 		CSRF:              csrf,
 		SearchPlaceholder: "Cari no ujian atau nama",
 		Links: []web.TableAction{
-			{Label: "Export Excel", Href: "/adm/peserta/export?" + url.Values{"q": {q}, "major_id": {f.MajorID}, "group_id": {f.GroupID}, "room_id": {f.RoomID}, "event_id": {f.EventID}, "session_id": {f.SessionID}}.Encode(), Perm: "peserta.view"},
-			{Label: "Upload foto", Href: "/adm/peserta/foto-upload", Perm: "peserta.update"},
+			{Label: "Export Excel", Href: paths.Admin + "/peserta/export?" + url.Values{"q": {q}, "major_id": {f.MajorID}, "group_id": {f.GroupID}, "room_id": {f.RoomID}, "event_id": {f.EventID}, "session_id": {f.SessionID}}.Encode(), Perm: "peserta.view"},
+			{Label: "Upload foto", Href: paths.Admin + "/peserta/foto-upload", Perm: "peserta.update"},
 		},
 		Uploads: []web.TableUpload{
-			{Label: "Import Excel", Title: "Import peserta", URL: "/adm/peserta/import", Template: "/adm/peserta/template", Perm: "peserta.create", Accept: ".xlsx", Note: "No Ujian dan Nama wajib diisi. No Ujian harus unik.", Staged: true},
+			{Label: "Import Excel", Title: "Import peserta", URL: paths.Admin + "/peserta/import", Template: paths.Admin + "/peserta/template", Perm: "peserta.create", Accept: ".xlsx", Note: "No Ujian dan Nama wajib diisi. No Ujian harus unik.", Staged: true},
 		},
 		Filters: []web.TableFilter{
 			{Name: "major_id", Label: "jurusan", Value: f.MajorID, Options: a.majorFilterOpts(c)},
@@ -134,7 +135,7 @@ func (a *App) handleStudentCreate(c *fiber.Ctx) error {
 	}
 	a.audit(c, "student.create", "", map[string]any{"exam_no": in.ExamNo})
 	a.setFlash(c, "Peserta ditambahkan. Password: "+plain)
-	return createDone(c, "/adm/peserta")
+	return createDone(c, paths.Admin+"/peserta")
 }
 
 func (a *App) handleStudentEdit(c *fiber.Ctx) error {
@@ -171,7 +172,7 @@ func (a *App) handleStudentUpdate(c *fiber.Ctx) error {
 		return a.renderStudentForm(c, v, masterErrMsg(err))
 	}
 	a.audit(c, "student.update", id.String(), map[string]any{"exam_no": in.ExamNo})
-	return c.Redirect("/adm/peserta?ok="+url.QueryEscape("Peserta diperbarui"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/peserta?ok="+url.QueryEscape("Peserta diperbarui"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleStudentDelete(c *fiber.Ctx) error {
@@ -180,7 +181,7 @@ func (a *App) handleStudentDelete(c *fiber.Ctx) error {
 		return err
 	}
 	a.audit(c, "student.delete", "", map[string]any{"count": len(ids)})
-	return c.Redirect("/adm/peserta?ok="+url.QueryEscape("Peserta dihapus"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/peserta?ok="+url.QueryEscape("Peserta dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleStudentActivate(c *fiber.Ctx) error {
@@ -201,7 +202,7 @@ func (a *App) setStudentsActive(c *fiber.Ctx, active bool) error {
 		msg = "Peserta diaktifkan"
 	}
 	a.audit(c, "student.set_active", "", map[string]any{"count": len(ids), "active": active})
-	return c.Redirect("/adm/peserta?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/peserta?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
 }
 
 func (a *App) handleStudentRegenerate(c *fiber.Ctx) error {
@@ -216,7 +217,7 @@ func (a *App) handleStudentRegenerate(c *fiber.Ctx) error {
 		parts = append(parts, id+":"+p)
 	}
 	a.setFlash(c, "Password baru: "+strings.Join(parts, ", "))
-	return c.Redirect("/adm/peserta", fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/peserta", fiber.StatusSeeOther)
 }
 
 func (a *App) renderStudentForm(c *fiber.Ctx, s *web.StudentFormView, errMsg string) error {

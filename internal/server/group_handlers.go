@@ -1,6 +1,7 @@
 package server
 
 import (
+	"nalar/internal/paths"
 	"net/url"
 	"sort"
 	"strconv"
@@ -50,10 +51,10 @@ func (a *App) handleGroupCreate(c *fiber.Ctx) error {
 		if fromModal(c) {
 			return modalFail(c, masterErrMsg(err))
 		}
-		return c.Redirect("/adm/group?err="+url.QueryEscape(masterErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/group?err="+url.QueryEscape(masterErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "group.create", "", map[string]any{"name": c.FormValue("name")})
-	return createDone(c, "/adm/group?ok="+url.QueryEscape("Group ditambahkan"))
+	return createDone(c, paths.Admin+"/group?ok="+url.QueryEscape("Group ditambahkan"))
 }
 
 func (a *App) handleGroupEdit(c *fiber.Ctx) error {
@@ -100,19 +101,19 @@ func (a *App) handleGroupUpdate(c *fiber.Ctx) error {
 		return fiber.ErrBadRequest
 	}
 	if err := a.master.UpdateGroup(c.UserContext(), id, c.FormValue("parent_id"), c.FormValue("name")); err != nil {
-		return c.Redirect("/adm/group?err="+url.QueryEscape(masterErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/group?err="+url.QueryEscape(masterErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "group.update", id.String(), nil)
-	return c.Redirect("/adm/group?ok="+url.QueryEscape("Group diperbarui"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/group?ok="+url.QueryEscape("Group diperbarui"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleGroupDelete(c *fiber.Ctx) error {
 	ids := collectIDs(c)
 	if err := a.master.DeleteGroups(c.UserContext(), ids); err != nil {
-		return c.Redirect("/adm/group?err="+url.QueryEscape("Gagal menghapus group"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/group?err="+url.QueryEscape("Gagal menghapus group"), fiber.StatusSeeOther)
 	}
 	a.audit(c, "group.delete", "", map[string]any{"count": len(ids)})
-	return c.Redirect("/adm/group?ok="+url.QueryEscape("Group dihapus"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/group?ok="+url.QueryEscape("Group dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleGroupMembers(c *fiber.Ctx) error {
@@ -165,7 +166,7 @@ func (a *App) handleGroupMemberAdd(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.ErrBadRequest
 	}
-	back := "/adm/group/" + id.String() + "/anggota"
+	back := paths.Admin + "/group/" + id.String() + "/anggota"
 	ids := collectIDs(c)
 	if len(ids) == 0 {
 		return c.Redirect(back+"?err="+url.QueryEscape("Tidak ada peserta yang dicentang, tidak ada yang ditambahkan."), fiber.StatusSeeOther)
@@ -184,10 +185,10 @@ func (a *App) handleGroupMemberRemove(c *fiber.Ctx) error {
 	}
 	ids := collectIDs(c)
 	if err := a.master.RemoveGroupMembers(c.UserContext(), id, ids); err != nil {
-		return c.Redirect("/adm/group/"+id.String()+"/anggota?err="+url.QueryEscape("Gagal mengeluarkan anggota"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/group/"+id.String()+"/anggota?err="+url.QueryEscape("Gagal mengeluarkan anggota"), fiber.StatusSeeOther)
 	}
 	a.audit(c, "group.member_remove", id.String(), map[string]any{"count": len(ids)})
-	return c.Redirect("/adm/group/"+id.String()+"/anggota?ok="+url.QueryEscape("Anggota dikeluarkan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/group/"+id.String()+"/anggota?ok="+url.QueryEscape("Anggota dikeluarkan"), fiber.StatusSeeOther)
 }
 
 // buildGroupTree menyusun group menjadi urutan depth-first.

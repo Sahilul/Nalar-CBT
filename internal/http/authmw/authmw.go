@@ -4,6 +4,7 @@ package authmw
 import (
 	"context"
 	"errors"
+	"nalar/internal/paths"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -11,9 +12,10 @@ import (
 	"nalar/internal/auth"
 )
 
-// LoginPath adalah alamat halaman login admin. Sengaja dibedakan dari
-// aplikasi ujian peserta (/) yang juga punya layar login.
-const LoginPath = "/dapur"
+// LoginPath adalah alamat halaman login admin, sama dengan alamat dasar area
+// admin (paths.Admin): belum login melihat form login, sudah login melihat
+// Dashboard.
+const LoginPath = paths.Admin
 
 // CookieName adalah nama cookie sesi.
 const CookieName = "nalar_session"

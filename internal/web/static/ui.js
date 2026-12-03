@@ -674,10 +674,87 @@
     if (e.target.matches && e.target.matches("select[data-qtype-select]")) syncQType(e.target);
   });
 
+  // Popup umum (Acuan UI > Modal): tombol [data-modal-open="id"] membuka
+  // .modal[data-modal] ber-id itu; [data-modal-close], klik latar, dan Escape
+  // menutup. Fokus masuk ke elemen aria-current (bila ada) dan kembali ke
+  // tombol pembuka saat ditutup.
+  function openModal(m, opener) {
+    m._opener = opener || null;
+    m.classList.remove("hidden");
+    document.body.style.overflow = "hidden";
+    var f = m.querySelector("[aria-current]") || m.querySelector("a[href],button:not([disabled]),input,select,textarea");
+    if (f) f.focus();
+  }
+  function closeModal(m) {
+    m.classList.add("hidden");
+    document.body.style.overflow = "";
+    if (m._opener) m._opener.focus();
+  }
+  document.addEventListener("click", function (e) {
+    var o = e.target.closest && e.target.closest("[data-modal-open]");
+    if (o) {
+      var m = document.getElementById(o.getAttribute("data-modal-open"));
+      if (m && m.hasAttribute("data-modal")) openModal(m, o);
+      return;
+    }
+    var open = e.target.closest && e.target.closest(".modal[data-modal]:not(.hidden)");
+    if (!open) return;
+    if (e.target === open || e.target.closest("[data-modal-close]")) closeModal(open);
+  });
+  document.addEventListener("keydown", function (e) {
+    var m = document.querySelector(".modal[data-modal]:not(.hidden)");
+    if (!m) return;
+    if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); closeModal(m); return; }
+    if (e.key !== "Tab") return;
+    var f = Array.prototype.slice.call(m.querySelectorAll("a[href],button:not([disabled]),input,select,textarea"))
+      .filter(function (el) { return el.offsetParent !== null; });
+    if (!f.length) return;
+    var first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+
+  // Isian angka: nol di depan dibuang saat mengetik (0 lalu 10 jadi 10,
+  // bukan 010), dan nilai 0 terpilih saat diklik supaya langsung tertimpa.
+  document.addEventListener("input", function (e) {
+    var el = e.target;
+    if (!el.matches || !el.matches('input[type="number"]')) return;
+    var v = el.value;
+    var m = /^(-?)0+(\d)/.exec(v);
+    if (m) el.value = m[1] + v.slice(m[0].length - 1);
+  });
+  document.addEventListener("focusin", function (e) {
+    var el = e.target;
+    if (el.matches && el.matches('input[type="number"]') && el.value === "0") {
+      setTimeout(function () { el.select(); }, 0);
+    }
+  });
+
   // Select navigasi (mis. baris per halaman): nilai option adalah URL tujuan.
   document.addEventListener("change", function (e) {
     var s = e.target;
     if (s.matches && s.matches("select[data-nav]") && s.value) location.href = s.value;
+  });
+
+  // Menu tombol (<details data-menu>): tutup saat klik di luar, Escape,
+  // atau setelah item dipilih. Hanya satu menu terbuka sekaligus.
+  function closeMenus(except) {
+    document.querySelectorAll("details[data-menu][open]").forEach(function (d) {
+      if (d !== except) d.open = false;
+    });
+  }
+  document.addEventListener("click", function (e) {
+    var d = e.target.closest && e.target.closest("details[data-menu]");
+    if (d && e.target.closest(".menu-item")) { d.open = false; return; }
+    closeMenus(d);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    var d = document.querySelector("details[data-menu][open]");
+    if (!d) return;
+    e.preventDefault(); // modal di sekitarnya tidak ikut tertutup
+    d.open = false;
+    d.querySelector("summary").focus();
   });
 
   function init() {

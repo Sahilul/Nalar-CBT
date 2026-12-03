@@ -59,10 +59,6 @@ func validQuestion(t Type) Question {
 		return Question{Type: t,
 			Payload:   Payload{ClozeText: "Ibukota {{1}} adalah {{2}}.", Blanks: []Blank{{Index: 1, Text: "Indonesia"}, {Index: 2, Text: "Jakarta"}}},
 			AnswerKey: AnswerKey{Blanks: []string{"Indonesia", "Jakarta"}}}
-	case TypeImageChoice:
-		return Question{Type: t,
-			Payload:   Payload{Text: "Pilih gambar segitiga.", Options: []Option{{Key: "A", MediaID: "m1"}, {Key: "B", MediaID: "m2"}}},
-			AnswerKey: AnswerKey{Choice: "A"}}
 	case TypeImageLabel:
 		return Question{Type: t,
 			Payload:   Payload{Text: "Beri label.", ImageID: "img-1", Labels: []LabelPoint{{Key: "L1", X: 10, Y: 20}, {Key: "L2", X: 30, Y: 40}}},
@@ -73,8 +69,8 @@ func validQuestion(t Type) Question {
 
 func TestAllTypesValid(t *testing.T) {
 	types := AllTypes()
-	if len(types) != 16 {
-		t.Fatalf("AllTypes() = %d, want 16", len(types))
+	if len(types) != 15 {
+		t.Fatalf("AllTypes() = %d, want 15", len(types))
 	}
 	for _, ty := range types {
 		q := validQuestion(ty)
@@ -99,7 +95,6 @@ func TestAllTypesInvalid(t *testing.T) {
 		{"pg kunci kosong", Question{Type: TypeSingleChoice, Payload: Payload{Text: "t", Options: []Option{{Key: "A", Text: "x"}, {Key: "B", Text: "y"}}}}},
 		{"pg kunci bukan opsi", Question{Type: TypeSingleChoice, Payload: Payload{Text: "t", Options: []Option{{Key: "A", Text: "x"}, {Key: "B", Text: "y"}}}, AnswerKey: AnswerKey{Choice: "Z"}}},
 		{"esai tanpa teks", Question{Type: TypeEssay}},
-		{"listening tanpa audio", Question{Type: TypeListening, Payload: Payload{Text: "t", Options: []Option{{Key: "A", Text: "x"}, {Key: "B", Text: "y"}}}, AnswerKey: AnswerKey{Choice: "A"}}},
 		{"pgx tanpa kunci", Question{Type: TypeMultipleChoice, Payload: Payload{Text: "t", Options: []Option{{Key: "A", Text: "x"}, {Key: "B", Text: "y"}}}}},
 		{"pgx kunci bukan opsi", Question{Type: TypeMultipleChoice, Payload: Payload{Text: "t", Options: []Option{{Key: "A", Text: "x"}, {Key: "B", Text: "y"}}}, AnswerKey: AnswerKey{Choices: []string{"Z"}}}},
 		{"menjodohkan satu pasangan", Question{Type: TypeMatching, Payload: Payload{Text: "t", Pairs: []Pair{{Left: "1", Right: "a"}}}, AnswerKey: AnswerKey{Pairs: []Pair{{Left: "1", Right: "a"}}}}},
@@ -120,7 +115,6 @@ func TestAllTypesInvalid(t *testing.T) {
 		{"kategori kunci beda", Question{Type: TypeCategorize, Payload: Payload{Text: "t", Categories: []Category{{Name: "A", Items: []string{"x"}}, {Name: "B", Items: []string{"y"}}}}, AnswerKey: AnswerKey{Groups: []string{"A"}}}},
 		{"cloze tanpa teks", Question{Type: TypeCloze, Payload: Payload{Blanks: []Blank{{Index: 1, Text: "x"}}}, AnswerKey: AnswerKey{Blanks: []string{"x"}}}},
 		{"cloze kunci beda", Question{Type: TypeCloze, Payload: Payload{ClozeText: "a {{1}}", Blanks: []Blank{{Index: 1, Text: "x"}}}, AnswerKey: AnswerKey{Blanks: []string{"x", "y"}}}},
-		{"image choice tanpa media", Question{Type: TypeImageChoice, Payload: Payload{Text: "t", Options: []Option{{Key: "A", Text: "x"}, {Key: "B", Text: "y"}}}, AnswerKey: AnswerKey{Choice: "A"}}},
 		{"image label tanpa gambar", Question{Type: TypeImageLabel, Payload: Payload{Text: "t", Labels: []LabelPoint{{Key: "L1"}}}, AnswerKey: AnswerKey{Labels: []string{"a"}}}},
 		{"image label kunci beda", Question{Type: TypeImageLabel, Payload: Payload{Text: "t", ImageID: "i", Labels: []LabelPoint{{Key: "L1"}, {Key: "L2"}}}, AnswerKey: AnswerKey{Labels: []string{"a"}}}},
 	}
@@ -134,6 +128,35 @@ func TestAllTypesInvalid(t *testing.T) {
 				t.Fatalf("error harus membungkus ErrInvalid, dapat: %v", err)
 			}
 		})
+	}
+}
+
+func TestLegacyImageChoice(t *testing.T) {
+	if Type(15).Valid() {
+		t.Fatal("tipe 15 sudah dihapus, tidak boleh valid")
+	}
+	if LegacyType(15) != TypeSingleChoice {
+		t.Fatalf("LegacyType(15) = %v, ingin PG", LegacyType(15))
+	}
+	if LegacyType(TypeEssay) != TypeEssay {
+		t.Fatal("tipe lain tidak boleh berubah")
+	}
+}
+
+func TestIncomplete(t *testing.T) {
+	lst := Question{Type: TypeListening, Payload: Payload{Text: "t", Options: []Option{{Key: "A", Text: "x"}, {Key: "B", Text: "y"}}}, AnswerKey: AnswerKey{Choice: "A"}}
+	if err := lst.Validate(); err != nil {
+		t.Fatalf("listening tanpa audio boleh disimpan: %v", err)
+	}
+	if got := lst.Incomplete(); len(got) != 1 {
+		t.Fatalf("listening tanpa audio harus belum lengkap: %v", got)
+	}
+	lbl := Question{Type: TypeImageLabel, Payload: Payload{ImageID: "i", Labels: []LabelPoint{{Key: "L1"}}}, AnswerKey: AnswerKey{Labels: []string{"a"}}}
+	if got := lbl.Incomplete(); len(got) != 1 {
+		t.Fatalf("label tanpa posisi harus belum lengkap: %v", got)
+	}
+	if got := validQuestion(TypeImageLabel).Incomplete(); len(got) != 0 {
+		t.Fatalf("label berposisi sudah lengkap: %v", got)
 	}
 }
 

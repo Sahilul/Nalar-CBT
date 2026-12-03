@@ -41,31 +41,7 @@ func sgButtons() templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"space-y-5\"><div class=\"flex flex-wrap items-center gap-3\"><button type=\"button\" class=\"btn btn-primary\">Simpan</button> <button type=\"button\" class=\"btn btn-secondary\">Batal</button> <button type=\"button\" class=\"btn btn-success\">Buka ujian</button> <button type=\"button\" class=\"btn btn-danger\">Hapus permanen</button> <button type=\"button\" class=\"btn btn-danger-soft\">Hapus terpilih</button> <button type=\"button\" class=\"btn btn-primary\" disabled>Nonaktif</button></div><div class=\"flex flex-wrap items-center gap-3\"><button type=\"button\" class=\"btn btn-primary btn-sm\">Simpan</button> <button type=\"button\" class=\"btn btn-secondary btn-sm\">Batal</button> <button type=\"button\" class=\"btn btn-danger-soft btn-sm\">Hapus terpilih</button></div><div class=\"flex flex-wrap items-center gap-3\"><button type=\"button\" class=\"btn btn-primary\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templ.Raw(iconSVG("plus", "size-[18px]")).Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "Tambah</button> <button type=\"button\" class=\"btn btn-secondary\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templ.Raw(iconSVG("download", "size-[18px]")).Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "Unduh template</button> <button type=\"button\" class=\"btn btn-secondary btn-icon\" aria-label=\"Cari\" title=\"Cari\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templ.Raw(iconSVG("search", "size-[18px]")).Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</button> <button type=\"button\" class=\"btn btn-danger-soft btn-icon btn-sm\" aria-label=\"Hapus\" title=\"Hapus\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"space-y-5\"><div class=\"flex flex-wrap items-center gap-3\"><button type=\"button\" class=\"btn btn-primary\">Simpan</button> <button type=\"button\" class=\"btn btn-secondary\">Batal</button> <button type=\"button\" class=\"btn btn-success\">Buka ujian</button> <button type=\"button\" class=\"btn btn-danger\">Hapus permanen</button> <button type=\"button\" class=\"btn btn-danger-soft\">Hapus terpilih</button> <button type=\"button\" class=\"btn btn-primary\" disabled>Nonaktif</button></div><div class=\"flex flex-wrap items-center gap-3\"><button type=\"button\" class=\"btn btn-primary btn-sm\">Simpan</button> <button type=\"button\" class=\"btn btn-secondary btn-sm\">Batal</button> <button type=\"button\" class=\"btn btn-danger-soft btn-sm\">Hapus terpilih</button> <button type=\"button\" class=\"btn btn-danger-soft btn-icon btn-sm\" aria-label=\"Hapus\" title=\"Hapus\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -73,7 +49,87 @@ func sgButtons() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</button></div><div class=\"overflow-x-auto\"><table class=\"w-full min-w-[36rem] text-left text-sm\"><thead class=\"text-xs uppercase text-slate-500\"><tr><th class=\"py-2 pr-4\">Kelas</th><th class=\"py-2 pr-4\">Dipakai untuk</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</button></div><div class=\"flex flex-wrap items-center gap-3\"><button type=\"button\" class=\"btn btn-primary\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("plus", "size-[18px]")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "Tambah</button> <button type=\"button\" class=\"btn btn-secondary\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("download", "size-[18px]")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "Unduh template</button> <button type=\"button\" class=\"btn btn-secondary btn-icon\" aria-label=\"Cari\" title=\"Cari\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("search", "size-[18px]")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</button></div><div class=\"flex flex-wrap items-center gap-3\"><div class=\"btn-group\" role=\"group\" aria-label=\"Kelola\"><button type=\"button\" class=\"btn btn-secondary\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("book", "size-[18px]")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "Referensi</button> <button type=\"button\" class=\"btn btn-secondary\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("upload", "size-[18px]")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "Import</button> <button type=\"button\" class=\"btn btn-secondary\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("archive", "size-[18px]")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "Backup</button></div><details class=\"menu\" data-menu><summary class=\"btn btn-secondary\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("printer", "size-[18px]")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "Cetak naskah")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("chevron", "menu-caret size-4")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "</summary><div class=\"menu-panel\"><button type=\"button\" class=\"menu-item\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("clipboard", "")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "Tanpa kunci jawaban</button> <button type=\"button\" class=\"menu-item\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.Raw(iconSVG("key", "")).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "Dengan kunci jawaban</button></div></details></div><div class=\"overflow-x-auto\"><table class=\"w-full min-w-[36rem] text-left text-sm\"><thead class=\"text-xs uppercase text-slate-500\"><tr><th class=\"py-2 pr-4\">Kelas</th><th class=\"py-2 pr-4\">Dipakai untuk</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -105,11 +161,19 @@ func sgButtons() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
+			templ_7745c5c3_Err = sgRuleRow("menu (details data-menu) + menu-item", "Satu aksi dengan beberapa varian (Cetak naskah: tanpa/dengan kunci) cukup satu tombol; variannya muncul sebagai menu. Jangan dijadikan tombol berderet").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("btn-group", "Header dengan banyak btn-secondary: kelompokkan yang sejenis (mis. Referensi, Import, Backup), role=\"group\" + aria-label. Kembali memakai pageBack di kiri judul").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 			templ_7745c5c3_Err = sgRuleRow("ikon size-[18px] / size-4 (btn-sm)", "Ikon di dalam tombol, di kiri label").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</tbody></table></div></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "</tbody></table></div></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -144,7 +208,7 @@ func sgRuleRow(cls, use string) templ.Component {
 			templ_7745c5c3_Var3 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<tr><td class=\"py-2.5 pr-4 align-top\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "<tr><td class=\"py-2.5 pr-4 align-top\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -152,20 +216,20 @@ func sgRuleRow(cls, use string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "</td><td class=\"py-2.5 pr-4 text-slate-600\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "</td><td class=\"py-2.5 pr-4 text-slate-600\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(use)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_controls.templ`, Line: 61, Col: 46}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_controls.templ`, Line: 96, Col: 46}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "</td></tr>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</td></tr>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -206,7 +270,7 @@ func sgLinks() templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<div class=\"space-y-4\"><div class=\"flex flex-wrap items-center gap-4\"><a href=\"#tautan\" class=\"link\">Edit</a> <a href=\"#tautan\" class=\"link\">Anggota</a> <button type=\"button\" class=\"link-danger\">Hapus</button> <a href=\"#tautan\" class=\"link\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "<div class=\"space-y-4\"><div class=\"flex flex-wrap items-center gap-4\"><a href=\"#tautan\" class=\"link\">Edit</a> <a href=\"#tautan\" class=\"link\">Anggota</a> <button type=\"button\" class=\"link-danger\">Hapus</button> <a href=\"#tautan\" class=\"link\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -214,7 +278,7 @@ func sgLinks() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "Kembali</a></div><div class=\"overflow-x-auto\"><table class=\"w-full min-w-[36rem] text-left text-sm\"><tbody class=\"divide-y divide-slate-100\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "Kembali</a></div><div class=\"overflow-x-auto\"><table class=\"w-full min-w-[36rem] text-left text-sm\"><tbody class=\"divide-y divide-slate-100\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -226,11 +290,11 @@ func sgLinks() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = sgRuleRow("row-act", "Aksi per baris tabel: tombol kecil berikon di dalam row-acts. Aksi pertama memakai row-act-primary, aksi berbahaya row-act-danger + data-confirm").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = sgRuleRow("row-act", "Aksi per baris tabel: tombol kecil berikon di dalam row-acts. Warna menurut jenis aksi: row-act-primary, -edit, -state, -copy, -danger (lihat Tabel). Aksi berbahaya wajib data-confirm").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "</tbody></table></div></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</tbody></table></div></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -277,12 +341,12 @@ func sgIcons() templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "<div class=\"grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-8\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<div class=\"grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-8\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			for _, n := range sgIconNames() {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "<div class=\"flex flex-col items-center gap-2 rounded-xl border border-slate-100 px-2 py-3 text-slate-700\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<div class=\"flex flex-col items-center gap-2 rounded-xl border border-slate-100 px-2 py-3 text-slate-700\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -290,25 +354,25 @@ func sgIcons() templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "<span class=\"font-mono text-[11px] text-slate-500\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<span class=\"font-mono text-[11px] text-slate-500\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var9 string
 				templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(n)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_controls.templ`, Line: 96, Col: 59}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_controls.templ`, Line: 131, Col: 59}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</span></div>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</span></div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -355,7 +419,7 @@ func sgForms() templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<div class=\"grid grid-cols-1 gap-4 sm:grid-cols-2\"><div><label class=\"label\" for=\"sg-in\">Nama</label> <input id=\"sg-in\" class=\"field w-full\" placeholder=\"Nama lengkap\"></div><div><label class=\"label\" for=\"sg-sel\">Jurusan</label> <select id=\"sg-sel\" class=\"field w-full\"><option value=\"\">Pilih jurusan</option> <option>IPA</option> <option>IPS</option></select></div><div><label class=\"label\" for=\"sg-dis\">Nomor ujian</label> <input id=\"sg-dis\" class=\"field w-full\" value=\"2026-001\" readonly><p class=\"mt-1.5 text-xs text-slate-500\">Nomor tidak bisa diubah setelah dibuat.</p></div><div><label class=\"label\" for=\"sg-sm\">Isian kecil (field-sm)</label> <input id=\"sg-sm\" class=\"field field-sm w-full\" placeholder=\"Filter di toolbar\"></div><div class=\"sm:col-span-2\"><label class=\"label\" for=\"sg-ta\">Catatan</label> <textarea id=\"sg-ta\" class=\"field w-full\" placeholder=\"Opsional\"></textarea></div><label class=\"flex items-center gap-2.5 text-sm font-semibold text-slate-700\"><input type=\"checkbox\" class=\"chk\" checked> Aktif</label></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "<div class=\"grid grid-cols-1 gap-4 sm:grid-cols-2\"><div><label class=\"label\" for=\"sg-in\">Nama</label> <input id=\"sg-in\" class=\"field w-full\" placeholder=\"Nama lengkap\"></div><div><label class=\"label\" for=\"sg-sel\">Jurusan</label> <select id=\"sg-sel\" class=\"field w-full\"><option value=\"\">Pilih jurusan</option> <option>IPA</option> <option>IPS</option></select></div><div><label class=\"label\" for=\"sg-dis\">Nomor ujian</label> <input id=\"sg-dis\" class=\"field w-full\" value=\"2026-001\" readonly><p class=\"mt-1.5 text-xs text-slate-500\">Nomor tidak bisa diubah setelah dibuat.</p></div><div><label class=\"label\" for=\"sg-sm\">Isian kecil (field-sm)</label> <input id=\"sg-sm\" class=\"field field-sm w-full\" placeholder=\"Filter di toolbar\"></div><div class=\"sm:col-span-2\"><label class=\"label\" for=\"sg-ta\">Catatan</label> <textarea id=\"sg-ta\" class=\"field w-full\" placeholder=\"Opsional\"></textarea></div><label class=\"flex items-center gap-2.5 text-sm font-semibold text-slate-700\"><input type=\"checkbox\" class=\"chk\" checked> Aktif</label></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -402,7 +466,7 @@ func sgStatus() templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "<div class=\"space-y-5\"><div class=\"flex flex-wrap items-center gap-2\"><span class=\"badge badge-ok\">Aktif</span> <span class=\"badge badge-off\">Nonaktif</span> <span class=\"badge badge-warn\">Terkunci</span> <span class=\"badge badge-err\">Gagal</span> <span class=\"badge badge-info\">Berjalan</span> <span class=\"badge\">Draf</span></div><div class=\"space-y-3\"><div class=\"alert alert-ok\">Peserta ditambahkan.</div><div class=\"alert alert-warn\">Jadwal belum punya token.</div><div class=\"alert alert-err\">Kode jurusan sudah dipakai.</div></div></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "<div class=\"space-y-5\"><div class=\"flex flex-wrap items-center gap-2\"><span class=\"badge badge-ok\">Aktif</span> <span class=\"badge badge-off\">Nonaktif</span> <span class=\"badge badge-warn\">Terkunci</span> <span class=\"badge badge-err\">Gagal</span> <span class=\"badge badge-info\">Berjalan</span> <span class=\"badge\">Draf</span></div><div class=\"space-y-3\"><div class=\"alert alert-ok\">Peserta ditambahkan.</div><div class=\"alert alert-warn\">Jadwal belum punya token.</div><div class=\"alert alert-err\">Kode jurusan sudah dipakai.</div></div><div><p class=\"mb-2 text-sm font-bold text-slate-900\">Status nomor soal</p><div class=\"flex flex-wrap items-center gap-1.5\"><span class=\"imp-no imp-no-ok\">1</span> <span class=\"imp-no imp-no-warn\">2</span> <span class=\"imp-no imp-no-bad\">3</span> <span class=\"imp-no imp-no-none\">4</span> <span class=\"inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600 text-sm font-semibold text-white qslot-incomplete\">5</span></div><p class=\"mt-2 text-sm text-slate-600\">imp-no-ok / -warn / -bad / -none di peta nomor halaman Validasi soal (siap, pengingat, bermasalah, tidak ada di berkas). qslot-incomplete memberi titik kuning pada nomor yang belum lengkap di halaman Soal. Panel tombol bawah halaman validasi memakai imp-savebar.</p></div></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

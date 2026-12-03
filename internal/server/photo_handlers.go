@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"nalar/internal/paths"
 	"net/url"
 	"path"
 	"strings"
@@ -77,10 +78,10 @@ func (a *App) handlePhotoUploadForm(c *fiber.Ctx) error {
 func (a *App) handlePhotoUpload(c *fiber.Ctx) error {
 	fh, err := c.FormFile("file")
 	if err != nil {
-		return c.Redirect("/adm/peserta/foto-upload?err="+url.QueryEscape("File zip wajib dipilih"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/peserta/foto-upload?err="+url.QueryEscape("File zip wajib dipilih"), fiber.StatusSeeOther)
 	}
 	if fh.Size > maxPhotoZipBytes {
-		return c.Redirect("/adm/peserta/foto-upload?err="+url.QueryEscape("Ukuran zip melebihi 100 MB"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/peserta/foto-upload?err="+url.QueryEscape("Ukuran zip melebihi 100 MB"), fiber.StatusSeeOther)
 	}
 	f, err := fh.Open()
 	if err != nil {
@@ -93,7 +94,7 @@ func (a *App) handlePhotoUpload(c *fiber.Ctx) error {
 	}
 	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
-		return c.Redirect("/adm/peserta/foto-upload?err="+url.QueryEscape("File bukan zip yang valid"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/peserta/foto-upload?err="+url.QueryEscape("File bukan zip yang valid"), fiber.StatusSeeOther)
 	}
 
 	okCount, skipCount := 0, 0
@@ -149,7 +150,7 @@ func (a *App) handlePhotoUpload(c *fiber.Ctx) error {
 	if len(errs) > 0 {
 		msg += ". " + strings.Join(errs[:min(len(errs), 5)], "; ")
 	}
-	return c.Redirect("/adm/peserta/foto-upload?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/peserta/foto-upload?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
 }
 
 func min(a, b int) int {

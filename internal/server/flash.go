@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"nalar/internal/paths"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -31,7 +32,7 @@ func (a *App) setFlash(c *fiber.Ctx, msg string) {
 	c.Cookie(&fiber.Cookie{
 		Name:     flashCookie,
 		Value:    id,
-		Path:     "/adm",
+		Path:     paths.Admin,
 		HTTPOnly: true,
 		Secure:   a.cfg.IsProduction(),
 		SameSite: fiber.CookieSameSiteStrictMode,
@@ -46,7 +47,7 @@ func (a *App) takeFlash(c *fiber.Ctx, fallback string) string {
 	if id == "" {
 		return fallback
 	}
-	c.Cookie(&fiber.Cookie{Name: flashCookie, Value: "", Path: "/adm", MaxAge: -1})
+	c.Cookie(&fiber.Cookie{Name: flashCookie, Value: "", Path: paths.Admin, MaxAge: -1})
 	msg, err := a.rdb.GetDel(c.UserContext(), "flash:"+id).Result()
 	if err != nil || msg == "" {
 		return fallback

@@ -1,5 +1,7 @@
 package web
 
+import "nalar/internal/paths"
+
 // SupportRowView adalah satu baris daftar support.
 type SupportRowView struct {
 	ID        string
@@ -46,7 +48,7 @@ templ supportListBody(bankID, bankName string, rows []SupportRowView, flash, err
 	<div>
 		<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-3">
-				@pageBack("/adm/banksoal/"+bankID+"/soal", "Kembali ke daftar soal")
+				@pageBack(paths.Admin + "/banksoal/"+bankID+"/soal", "Kembali ke daftar soal")
 				<div>
 					<h1 class="page-title">Referensi: { bankName }</h1>
 					<p class="mt-0.5 text-sm text-slate-600">Teks bacaan, gambar, atau audio yang dipakai bersama oleh beberapa soal.</p>
@@ -54,8 +56,8 @@ templ supportListBody(bankID, bankName string, rows []SupportRowView, flash, err
 			</div>
 			<div class="flex flex-wrap items-center gap-3">
 				<span class="text-sm font-semibold text-slate-500">{ fmtInt(len(rows)) } data</span>
-				<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/soal") } class="btn btn-secondary">Daftar soal</a>
-				<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/baru") } class="btn btn-primary">
+				<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/soal") } class="btn btn-secondary">Daftar soal</a>
+				<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/referensi/baru") } class="btn btn-primary">
 					@templ.Raw(iconSVG("plus", "size-[18px]"))
 					Tambah
 				</a>
@@ -67,7 +69,7 @@ templ supportListBody(bankID, bankName string, rows []SupportRowView, flash, err
 		if errMsg != "" {
 			<div class="alert alert-err mb-4">{ errMsg }</div>
 		}
-		<form method="post" action={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/hapus") } class="card overflow-hidden" data-client-rows>
+		<form method="post" action={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/referensi/hapus") } class="card overflow-hidden" data-client-rows>
 			@csrfField(csrf)
 			<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
 				<label class="relative block w-full max-w-md">
@@ -109,7 +111,7 @@ templ supportListBody(bankID, bankName string, rows []SupportRowView, flash, err
 								<td class="text-right font-mono text-slate-600">{ fmtInt(r.UsedCount) }</td>
 								<td class="whitespace-nowrap text-right">
 									<div class="row-acts">
-										<a href={ templ.SafeURL("/adm/banksoal/" + bankID + "/referensi/" + r.ID + "/edit") } class="row-act row-act-primary">
+										<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/referensi/" + r.ID + "/edit") } class="row-act row-act-edit">
 											@templ.Raw(iconSVG("pen", ""))
 											Ubah
 										</a>
@@ -138,7 +140,7 @@ templ supportFormBody(s *SupportFormView, kindOptions []SupportKindOption, errMs
 				<h1 class="page-title">{ supportFormTitle(s) }</h1>
 				<p class="mt-1 text-sm text-slate-600">Bank soal: { s.BankName }</p>
 			</div>
-			<a href={ templ.SafeURL("/adm/banksoal/" + s.BankID + "/referensi") } class="btn btn-secondary">
+			<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + s.BankID + "/referensi") } class="btn btn-secondary">
 				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
 				Kembali
 			</a>
@@ -172,19 +174,19 @@ templ supportFormBody(s *SupportFormView, kindOptions []SupportKindOption, errMs
 			</div>
 			<div>
 				<span class="label">Isi bacaan</span>
-				@RichTextEditor("content", s.Content, "Tulis teks bacaan di sini", "/adm/media")
+				@RichTextEditor("content", s.Content, "Tulis teks bacaan di sini", paths.Admin + "/media")
 			</div>
 			if s.MediaID != "" {
 				<div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
 					<p class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Media terpasang</p>
-					<a href={ templ.SafeURL("/adm/media/" + s.MediaID + "/file") } target="_blank" rel="noopener" class="link">
+					<a href={ templ.SafeURL(paths.Admin + "/media/" + s.MediaID + "/file") } target="_blank" rel="noopener" class="link">
 						@templ.Raw(iconSVG("eye", "size-4"))
 						Buka berkas media
 					</a>
 				</div>
 			}
 			<div class="flex justify-between">
-				<a href={ templ.SafeURL("/adm/banksoal/" + s.BankID + "/referensi") } class="btn btn-secondary">Batal</a>
+				<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + s.BankID + "/referensi") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>
 			</div>
 		</form>
@@ -200,9 +202,9 @@ func supportFormTitle(s *SupportFormView) string {
 
 func supportFormAction(s *SupportFormView) string {
 	if s.ID == "" {
-		return "/adm/banksoal/" + s.BankID + "/referensi/baru"
+		return paths.Admin + "/banksoal/" + s.BankID + "/referensi/baru"
 	}
-	return "/adm/banksoal/" + s.BankID + "/referensi/" + s.ID + "/edit"
+	return paths.Admin + "/banksoal/" + s.BankID + "/referensi/" + s.ID + "/edit"
 }
 
 // SupportKindLabel mengembalikan label jenis support.

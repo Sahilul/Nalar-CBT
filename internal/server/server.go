@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"nalar/internal/paths"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -120,7 +122,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	met := metrics.New()
 
 	sessStore := auth.NewSessionStore(rdb, 12*time.Hour)
-	limiter := auth.NewLoginLimiter(rdb, 5, 15*time.Minute)
+	// Login admin: 15 kali salah per 15 menit per (username, IP).
+	limiter := auth.NewLoginLimiter(rdb, 15, 15*time.Minute)
 	authSvc := service.NewAuthService(pool, sessStore, limiter)
 	userSvc := service.NewUserService(pool)
 	permSvc := service.NewPermissionService(pool)
@@ -220,7 +223,7 @@ func (a *App) buildFiber() *fiber.App {
 	a.registerPesertaRoutes(f)
 
 	// Area admin: wajib login, izin dimuat per request.
-	admin := f.Group("/adm", authmw.RequireAuth(a.auth.SessionStore()), authmw.CSRF(), a.loadPermissions)
+	admin := f.Group(paths.Admin, authmw.RequireAuth(a.auth.SessionStore()), authmw.CSRF(), a.loadPermissions)
 	a.registerAdminRoutes(admin)
 	a.registerUserRoutes(admin)
 	a.registerHakAksesRoutes(admin)
@@ -237,9 +240,7 @@ func (a *App) buildFiber() *fiber.App {
 	a.registerScheduleRoutes(admin)
 	a.registerQuestionRoutes(admin)
 	a.registerSupportRoutes(admin)
-	a.registerFocusRoutes(admin)
 	a.registerMediaRoutes(admin)
-	a.registerEditorRoutes(admin)
 	a.registerStyleguideRoutes(admin)
 	a.registerMonitorRoutes(admin)
 	a.registerDeviceRoutes(admin)
@@ -255,6 +256,12 @@ func (a *App) buildFiber() *fiber.App {
 	a.registerPurgeRoutes(admin)
 	a.registerSettingRoutes(admin)
 
+	// Gambar di soal lama ditulis dengan alamat /adm/media/...; alamat admin
+	// sekarang paths.Admin. Hanya alamat berkas media yang diteruskan.
+	f.Get("/adm/media/:id/file", func(c *fiber.Ctx) error {
+		return c.Redirect(paths.Admin+"/media/"+url.PathEscape(c.Params("id"))+"/file", fiber.StatusMovedPermanently)
+	})
+
 	// Alamat lain yang tidak dikenal dibuka di browser: arahkan ke login
 	// peserta. Login admin hanya lewat authmw.LoginPath.
 	f.Use(func(c *fiber.Ctx) error {
@@ -266,14 +273,14 @@ func (a *App) buildFiber() *fiber.App {
 	return f
 }
 
-// isUnknownPageVisit: GET/HEAD halaman oleh browser di luar /api, /adm, dan
+// isUnknownPageVisit: GET/HEAD halaman oleh browser di luar /api, area admin, dan
 // /static. Area admin tetap memakai halaman 404 agar admin tahu alamatnya salah.
 func isUnknownPageVisit(c *fiber.Ctx) bool {
 	if c.Method() != fiber.MethodGet && c.Method() != fiber.MethodHead {
 		return false
 	}
 	p := c.Path()
-	for _, pre := range []string{"/api/", "/adm", "/static/"} {
+	for _, pre := range []string{"/api/", paths.Admin, "/static/"} {
 		if strings.HasPrefix(p, pre) {
 			return false
 		}
@@ -431,8 +438,8 @@ func (a *App) renderError(c *fiber.Ctx, code int, err error) error {
 		msg = strings.ToUpper(fe.Message[:1]) + fe.Message[1:] + "."
 	}
 	home := "/"
-	if strings.HasPrefix(path, "/adm") {
-		home = "/adm/"
+	if strings.HasPrefix(path, paths.Admin) {
+		home = paths.Admin + "/"
 	}
 	c.Status(code)
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)

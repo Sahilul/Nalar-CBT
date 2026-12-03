@@ -90,7 +90,7 @@ func (s Scorer) Score(q Question, a Answer) Result {
 
 func (a Answer) isBlank(t Type) bool {
 	switch t {
-	case TypeSingleChoice, TypeListening, TypeImageChoice:
+	case TypeSingleChoice, TypeListening:
 		return strings.TrimSpace(a.Choice) == ""
 	case TypeMultipleChoice:
 		return len(a.Choices) == 0
@@ -126,7 +126,7 @@ func (a Answer) isBlank(t Type) bool {
 
 func compare(q Question, a Answer) (correct, total int) {
 	switch q.Type {
-	case TypeSingleChoice, TypeListening, TypeImageChoice:
+	case TypeSingleChoice, TypeListening:
 		return boolInt(a.Choice == q.AnswerKey.Choice), 1
 	case TypeMultipleChoice:
 		return compareSet(q.AnswerKey.Choices, a.Choices), len(q.AnswerKey.Choices)

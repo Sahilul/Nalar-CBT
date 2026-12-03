@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"io"
+	"nalar/internal/paths"
 	"net/url"
 	"strconv"
 	"strings"
@@ -92,8 +93,8 @@ func (a *App) handleEventList(c *fiber.Ctx) error {
 	rows, page, per := pageTableRows(c, rows, 25)
 	cfg := web.TableConfig{
 		Title:             "Event",
-		BasePath:          "/adm/event",
-		CreateURL:         "/adm/event/baru",
+		BasePath:          paths.Admin + "/event",
+		CreateURL:         paths.Admin + "/event/baru",
 		CreatePerm:        "event.create",
 		Columns:           eventColumns(),
 		Rows:              rows,
@@ -128,8 +129,8 @@ func eventColumns() []web.TableColumn {
 
 func eventActions() []web.TableAction {
 	return []web.TableAction{
-		{Label: "Detail", Href: "/adm/event/{id}", Perm: "event.view"},
-		{Label: "Ubah", Href: "/adm/event/{id}/edit", Perm: "event.update"},
+		{Label: "Detail", Href: paths.Admin + "/event/{id}", Perm: "event.view"},
+		{Label: "Ubah", Href: paths.Admin + "/event/{id}/edit", Perm: "event.update"},
 	}
 }
 
@@ -156,7 +157,7 @@ func (a *App) handleEventCreate(c *fiber.Ctx) error {
 		return a.renderEventForm(c, eventViewFrom(in, ""), eventErrMsg(err))
 	}
 	a.audit(c, "event.create", id.String(), map[string]any{"code": in.Code})
-	return c.Redirect("/adm/event?ok="+url.QueryEscape("Event ditambahkan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/event?ok="+url.QueryEscape("Event ditambahkan"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleEventEdit(c *fiber.Ctx) error {
@@ -181,19 +182,19 @@ func (a *App) handleEventUpdate(c *fiber.Ctx) error {
 		return a.renderEventForm(c, eventViewFrom(in, id.String()), eventErrMsg(err))
 	}
 	a.audit(c, "event.update", id.String(), map[string]any{"code": in.Code})
-	return c.Redirect("/adm/event?ok="+url.QueryEscape("Event diperbarui"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/event?ok="+url.QueryEscape("Event diperbarui"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleEventDelete(c *fiber.Ctx) error {
 	ids := collectIDs(c)
 	if len(ids) == 0 {
-		return c.Redirect("/adm/event?err="+url.QueryEscape("Tidak ada event dipilih"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape("Tidak ada event dipilih"), fiber.StatusSeeOther)
 	}
 	if err := a.events.DeleteEvents(c.UserContext(), ids); err != nil {
-		return c.Redirect("/adm/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "event.delete", "", map[string]any{"count": len(ids)})
-	return c.Redirect("/adm/event?ok="+url.QueryEscape("Event dihapus"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/event?ok="+url.QueryEscape("Event dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleEventDetail(c *fiber.Ctx) error {
@@ -327,10 +328,10 @@ func (a *App) handleRoomCreate(c *fiber.Ctx) error {
 	}
 	capacity, _ := strconv.ParseInt(c.FormValue("capacity"), 10, 32)
 	if _, err := a.events.CreateRoom(c.UserContext(), eventID, c.FormValue("name"), int32(capacity), c.FormValue("location")); err != nil { //nolint:gosec // dibatasi ParseInt 32 bit
-		return c.Redirect("/adm/event/"+eventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event/"+eventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "event.room.create", eventID.String(), nil)
-	return c.Redirect("/adm/event/"+eventID.String()+"?ok="+url.QueryEscape("Ruang ditambahkan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/event/"+eventID.String()+"?ok="+url.QueryEscape("Ruang ditambahkan"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleRoomDelete(c *fiber.Ctx) error {
@@ -339,10 +340,10 @@ func (a *App) handleRoomDelete(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusNotFound, "ruang tidak ditemukan")
 	}
 	if err := a.events.DeleteRooms(c.UserContext(), []uuid.UUID{id}); err != nil {
-		return c.Redirect("/adm/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "event.room.delete", id.String(), nil)
-	return c.Redirect("/adm/event?ok="+url.QueryEscape("Ruang dihapus"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/event?ok="+url.QueryEscape("Ruang dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleSessionCreate(c *fiber.Ctx) error {
@@ -352,10 +353,10 @@ func (a *App) handleSessionCreate(c *fiber.Ctx) error {
 	}
 	isDefault := c.FormValue("is_default") == "1"
 	if _, err := a.events.CreateSession(c.UserContext(), eventID, c.FormValue("name"), c.FormValue("starts_at"), c.FormValue("ends_at"), isDefault); err != nil {
-		return c.Redirect("/adm/event/"+eventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event/"+eventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "event.session.create", eventID.String(), nil)
-	return c.Redirect("/adm/event/"+eventID.String()+"?ok="+url.QueryEscape("Sesi ditambahkan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/event/"+eventID.String()+"?ok="+url.QueryEscape("Sesi ditambahkan"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleSessionDelete(c *fiber.Ctx) error {
@@ -364,10 +365,10 @@ func (a *App) handleSessionDelete(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusNotFound, "sesi tidak ditemukan")
 	}
 	if err := a.events.DeleteSessions(c.UserContext(), []uuid.UUID{id}); err != nil {
-		return c.Redirect("/adm/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "event.session.delete", id.String(), nil)
-	return c.Redirect("/adm/event?ok="+url.QueryEscape("Sesi dihapus"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/event?ok="+url.QueryEscape("Sesi dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleSessionCopy(c *fiber.Ctx) error {
@@ -377,13 +378,13 @@ func (a *App) handleSessionCopy(c *fiber.Ctx) error {
 	}
 	src, err := a.events.GetSession(c.UserContext(), id)
 	if err != nil {
-		return c.Redirect("/adm/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	if _, err := a.events.CopySession(c.UserContext(), id, c.FormValue("name")); err != nil {
-		return c.Redirect("/adm/event/"+src.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event/"+src.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "event.session.copy", id.String(), nil)
-	return c.Redirect("/adm/event/"+src.EventID.String()+"?ok="+url.QueryEscape("Sesi disalin"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/event/"+src.EventID.String()+"?ok="+url.QueryEscape("Sesi disalin"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleRoomMemberAdd(c *fiber.Ctx) error {
@@ -393,19 +394,19 @@ func (a *App) handleRoomMemberAdd(c *fiber.Ctx) error {
 	}
 	room, err := a.events.GetRoom(c.UserContext(), roomID)
 	if err != nil {
-		return c.Redirect("/adm/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	examNos := strings.Split(c.FormValue("exam_nos"), ",")
 	added, missing, err := a.events.AddRoomMembersByExamNo(c.UserContext(), roomID, examNos)
 	if err != nil {
-		return c.Redirect("/adm/event/"+room.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "event.room.member.add", roomID.String(), map[string]any{"added": added, "missing": len(missing)})
 	msg := "Peserta ditambahkan: " + strconv.Itoa(added)
 	if len(missing) > 0 {
 		msg += ", tidak ditemukan: " + strings.Join(missing, ", ")
 	}
-	return c.Redirect("/adm/event/"+room.EventID.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
 }
 
 func (a *App) handleRoomMemberRemove(c *fiber.Ctx) error {
@@ -415,17 +416,17 @@ func (a *App) handleRoomMemberRemove(c *fiber.Ctx) error {
 	}
 	room, err := a.events.GetRoom(c.UserContext(), roomID)
 	if err != nil {
-		return c.Redirect("/adm/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	studentID, err := uuid.Parse(c.FormValue("student_id"))
 	if err != nil {
-		return c.Redirect("/adm/event/"+room.EventID.String()+"?err="+url.QueryEscape("Peserta tidak valid"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape("Peserta tidak valid"), fiber.StatusSeeOther)
 	}
 	if err := a.events.RemoveRoomMembers(c.UserContext(), roomID, []uuid.UUID{studentID}); err != nil {
-		return c.Redirect("/adm/event/"+room.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "event.room.member.remove", roomID.String(), nil)
-	return c.Redirect("/adm/event/"+room.EventID.String()+"?ok="+url.QueryEscape("Peserta dikeluarkan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?ok="+url.QueryEscape("Peserta dikeluarkan"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleRoomMemberUpload(c *fiber.Ctx) error {
@@ -435,14 +436,14 @@ func (a *App) handleRoomMemberUpload(c *fiber.Ctx) error {
 	}
 	room, err := a.events.GetRoom(c.UserContext(), roomID)
 	if err != nil {
-		return c.Redirect("/adm/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	fh, ferr := c.FormFile("file")
 	if ferr != nil {
-		return c.Redirect("/adm/event/"+room.EventID.String()+"?err="+url.QueryEscape("File wajib diunggah"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape("File wajib diunggah"), fiber.StatusSeeOther)
 	}
 	if fh.Size > maxImportBytes {
-		return c.Redirect("/adm/event/"+room.EventID.String()+"?err="+url.QueryEscape("Ukuran file maksimal 5 MB"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape("Ukuran file maksimal 5 MB"), fiber.StatusSeeOther)
 	}
 	f, oerr := fh.Open()
 	if oerr != nil {
@@ -455,18 +456,18 @@ func (a *App) handleRoomMemberUpload(c *fiber.Ctx) error {
 	}
 	examNos := parseExamNoList(data)
 	if len(examNos) == 0 {
-		return c.Redirect("/adm/event/"+room.EventID.String()+"?err="+url.QueryEscape("Tidak ada nomor ujian pada file"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape("Tidak ada nomor ujian pada file"), fiber.StatusSeeOther)
 	}
 	added, missing, aerr := a.events.AddRoomMembersByExamNo(c.UserContext(), roomID, examNos)
 	if aerr != nil {
-		return c.Redirect("/adm/event/"+room.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(aerr)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(aerr)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "event.room.member.upload", roomID.String(), map[string]any{"added": added, "missing": len(missing)})
 	msg := "Peserta ditambahkan: " + strconv.Itoa(added)
 	if len(missing) > 0 {
 		msg += ", tidak ditemukan: " + strings.Join(missing, ", ")
 	}
-	return c.Redirect("/adm/event/"+room.EventID.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
 }
 
 // parseExamNoList membaca daftar nomor ujian dari file teks/CSV sederhana.
@@ -609,8 +610,8 @@ func (a *App) handleScheduleList(c *fiber.Ctx) error {
 	rows, page, per := pageTableRows(c, rows, 25)
 	cfg := web.TableConfig{
 		Title:             "Jadwal Ujian",
-		BasePath:          "/adm/jadwal",
-		CreateURL:         "/adm/jadwal/baru",
+		BasePath:          paths.Admin + "/jadwal",
+		CreateURL:         paths.Admin + "/jadwal/baru",
 		CreatePerm:        "jadwal.create",
 		Columns:           scheduleColumns(),
 		Rows:              rows,
@@ -675,9 +676,9 @@ func scheduleColumns() []web.TableColumn {
 
 func scheduleActions() []web.TableAction {
 	return []web.TableAction{
-		{Label: "Detail", Href: "/adm/jadwal/{id}", Perm: "jadwal.view"},
-		{Label: "Ubah", Href: "/adm/jadwal/{id}/edit", Perm: "jadwal.update"},
-		{Label: "Duplikat", Href: "/adm/jadwal/{id}/duplikat", Method: "POST", Perm: "jadwal.create"},
+		{Label: "Detail", Href: paths.Admin + "/jadwal/{id}", Perm: "jadwal.view"},
+		{Label: "Ubah", Href: paths.Admin + "/jadwal/{id}/edit", Perm: "jadwal.update"},
+		{Label: "Duplikat", Href: paths.Admin + "/jadwal/{id}/duplikat", Method: "POST", Perm: "jadwal.create"},
 	}
 }
 
@@ -707,7 +708,7 @@ func (a *App) handleScheduleCreate(c *fiber.Ctx) error {
 		return a.renderScheduleForm(c, scheduleViewFrom(in, ""), eventErrMsg(err))
 	}
 	a.audit(c, "jadwal.create", id.String(), map[string]any{"name": in.Name})
-	return c.Redirect("/adm/jadwal?ok="+url.QueryEscape("Jadwal ditambahkan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/jadwal?ok="+url.QueryEscape("Jadwal ditambahkan"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleScheduleEdit(c *fiber.Ctx) error {
@@ -745,19 +746,19 @@ func (a *App) handleScheduleUpdate(c *fiber.Ctx) error {
 		return a.renderScheduleForm(c, scheduleViewFrom(in, id.String()), eventErrMsg(err))
 	}
 	a.audit(c, "jadwal.update", id.String(), map[string]any{"name": in.Name})
-	return c.Redirect("/adm/jadwal?ok="+url.QueryEscape("Jadwal diperbarui"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/jadwal?ok="+url.QueryEscape("Jadwal diperbarui"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleScheduleDelete(c *fiber.Ctx) error {
 	ids := collectIDs(c)
 	if len(ids) == 0 {
-		return c.Redirect("/adm/jadwal?err="+url.QueryEscape("Tidak ada jadwal dipilih"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/jadwal?err="+url.QueryEscape("Tidak ada jadwal dipilih"), fiber.StatusSeeOther)
 	}
 	if err := a.events.DeleteSchedules(c.UserContext(), ids); err != nil {
-		return c.Redirect("/adm/jadwal?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/jadwal?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "jadwal.delete", "", map[string]any{"count": len(ids)})
-	return c.Redirect("/adm/jadwal?ok="+url.QueryEscape("Jadwal dihapus"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/jadwal?ok="+url.QueryEscape("Jadwal dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleScheduleDeleteAll(c *fiber.Ctx) error {
@@ -770,7 +771,7 @@ func (a *App) handleScheduleDeleteAll(c *fiber.Ctx) error {
 	for _, s := range all {
 		ids = append(ids, s.ID)
 	}
-	back := "/adm/jadwal"
+	back := paths.Admin + "/jadwal"
 	if eventID != "" {
 		back += "?event_id=" + url.QueryEscape(eventID) + "&"
 	} else {
@@ -789,19 +790,19 @@ func (a *App) handleScheduleDeleteAll(c *fiber.Ctx) error {
 func (a *App) handleScheduleTransfer(c *fiber.Ctx) error {
 	ids := collectIDs(c)
 	if len(ids) == 0 {
-		return c.Redirect("/adm/jadwal?err="+url.QueryEscape("Tidak ada jadwal dipilih"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/jadwal?err="+url.QueryEscape("Tidak ada jadwal dipilih"), fiber.StatusSeeOther)
 	}
 	evRaw, sessRaw, _ := strings.Cut(c.FormValue("target"), "|")
 	eventID, err := uuid.Parse(evRaw)
 	if err != nil {
-		return c.Redirect("/adm/jadwal?err="+url.QueryEscape("Event tujuan tidak valid"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/jadwal?err="+url.QueryEscape("Event tujuan tidak valid"), fiber.StatusSeeOther)
 	}
 	n, err := a.events.TransferSchedules(c.UserContext(), ids, eventID, sessRaw)
 	if err != nil {
-		return c.Redirect("/adm/jadwal?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/jadwal?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "jadwal.transfer", eventID.String(), map[string]any{"count": n, "session_id": sessRaw})
-	return c.Redirect("/adm/jadwal?event_id="+eventID.String()+"&ok="+url.QueryEscape(strconv.FormatInt(n, 10)+" jadwal dipindahkan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/jadwal?event_id="+eventID.String()+"&ok="+url.QueryEscape(strconv.FormatInt(n, 10)+" jadwal dipindahkan"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleScheduleDuplicate(c *fiber.Ctx) error {
@@ -811,10 +812,10 @@ func (a *App) handleScheduleDuplicate(c *fiber.Ctx) error {
 	}
 	newID, err := a.events.DuplicateSchedule(c.UserContext(), id)
 	if err != nil {
-		return c.Redirect("/adm/jadwal?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/jadwal?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "schedule.duplicate", newID.String(), map[string]any{"source": id.String()})
-	return c.Redirect("/adm/jadwal?ok="+url.QueryEscape("Jadwal diduplikasi"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/jadwal?ok="+url.QueryEscape("Jadwal diduplikasi"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleScheduleToken(c *fiber.Ctx) error {
@@ -822,9 +823,9 @@ func (a *App) handleScheduleToken(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "jadwal tidak ditemukan")
 	}
-	back := "/adm/jadwal/" + id.String()
+	back := paths.Admin + "/jadwal/" + id.String()
 	if c.Query("back") == "token" {
-		back = "/adm/token"
+		back = paths.Admin + "/token"
 	}
 	ttl := a.settings.GetInt(c.UserContext(), "security.token_ttl")
 	if ttl <= 0 {
@@ -847,9 +848,9 @@ func (a *App) handleScheduleTokenRevoke(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "jadwal tidak ditemukan")
 	}
-	back := "/adm/jadwal/" + id.String()
+	back := paths.Admin + "/jadwal/" + id.String()
 	if c.Query("back") == "token" {
-		back = "/adm/token"
+		back = paths.Admin + "/token"
 	}
 	if err := a.events.RevokeToken(c.UserContext(), id); err != nil {
 		return c.Redirect(back+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
@@ -866,14 +867,14 @@ func (a *App) handleScheduleStudentAdd(c *fiber.Ctx) error {
 	examNos := strings.Split(c.FormValue("exam_nos"), ",")
 	added, missing, aerr := a.events.AddScheduleStudentsByExamNo(c.UserContext(), id, examNos)
 	if aerr != nil {
-		return c.Redirect("/adm/jadwal/"+id.String()+"?err="+url.QueryEscape(eventErrMsg(aerr)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?err="+url.QueryEscape(eventErrMsg(aerr)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "jadwal.student.add", id.String(), map[string]any{"added": added, "missing": len(missing)})
 	msg := "Peserta ditambahkan: " + strconv.Itoa(added)
 	if len(missing) > 0 {
 		msg += ", tidak ditemukan: " + strings.Join(missing, ", ")
 	}
-	return c.Redirect("/adm/jadwal/"+id.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
 }
 
 func (a *App) handleScheduleStudentUpload(c *fiber.Ctx) error {
@@ -883,10 +884,10 @@ func (a *App) handleScheduleStudentUpload(c *fiber.Ctx) error {
 	}
 	fh, ferr := c.FormFile("file")
 	if ferr != nil {
-		return c.Redirect("/adm/jadwal/"+id.String()+"?err="+url.QueryEscape("File wajib diunggah"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?err="+url.QueryEscape("File wajib diunggah"), fiber.StatusSeeOther)
 	}
 	if fh.Size > maxImportBytes {
-		return c.Redirect("/adm/jadwal/"+id.String()+"?err="+url.QueryEscape("Ukuran file maksimal 5 MB"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?err="+url.QueryEscape("Ukuran file maksimal 5 MB"), fiber.StatusSeeOther)
 	}
 	f, oerr := fh.Open()
 	if oerr != nil {
@@ -899,18 +900,18 @@ func (a *App) handleScheduleStudentUpload(c *fiber.Ctx) error {
 	}
 	examNos := parseExamNoList(data)
 	if len(examNos) == 0 {
-		return c.Redirect("/adm/jadwal/"+id.String()+"?err="+url.QueryEscape("Tidak ada nomor ujian pada file"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?err="+url.QueryEscape("Tidak ada nomor ujian pada file"), fiber.StatusSeeOther)
 	}
 	added, missing, aerr := a.events.AddScheduleStudentsByExamNo(c.UserContext(), id, examNos)
 	if aerr != nil {
-		return c.Redirect("/adm/jadwal/"+id.String()+"?err="+url.QueryEscape(eventErrMsg(aerr)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?err="+url.QueryEscape(eventErrMsg(aerr)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "jadwal.student.upload", id.String(), map[string]any{"added": added, "missing": len(missing)})
 	msg := "Peserta ditambahkan: " + strconv.Itoa(added)
 	if len(missing) > 0 {
 		msg += ", tidak ditemukan: " + strings.Join(missing, ", ")
 	}
-	return c.Redirect("/adm/jadwal/"+id.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/jadwal/"+id.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
 }
 
 func (a *App) handleScheduleDetail(c *fiber.Ctx) error {

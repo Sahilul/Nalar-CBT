@@ -16,6 +16,5 @@ var questionTypeNames = map[int16]string{
 	12: "Matrix checkbox",
 	13: "Mengelompokkan",
 	14: "Isi rumpang",
-	15: "Pilihan ganda citra",
 	16: "Label gambar",
 }

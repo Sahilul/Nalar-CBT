@@ -1,0 +1,284 @@
+package web
+
+import "nalar/internal/paths"
+
+// questionImportModal adalah modal Import soal di halaman Soal: unduh
+// templat Word, unggah berkas yang sudah diisi, lalu Periksa soal membuka
+// halaman Validasi soal. Word satu-satunya format impor. Perilaku: qimport.js.
+templ questionImportModal(bankID, csrf string) {
+	<div class="modal imp-wrap hidden" data-qi-modal>
+		<div class="imp imp-lg card" role="dialog" aria-modal="true" aria-labelledby="qi-title">
+			<div class="imp-head">
+				<h2 id="qi-title" class="imp-title">Import soal</h2>
+				<button type="button" class="imp-x" data-qi-close aria-label="Tutup">
+					@templ.Raw(iconSVG("x", "size-5"))
+				</button>
+			</div>
+			<form method="post" action={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/import") } enctype="multipart/form-data" class="imp-body" data-qi-form>
+				@csrfField(csrf)
+				<div class="alert alert-err mb-4" role="alert" data-qi-err hidden></div>
+				<ol class="imp-steps">
+					<li class="imp-step">
+						<span class="imp-num" aria-hidden="true">1</span>
+						<div class="min-w-0 flex-1">
+							<p class="imp-step-t">Unduh templat Word</p>
+							<p class="imp-step-d">Berisi semua nomor sesuai komposisi bank, termasuk soal yang sudah ada.</p>
+						</div>
+						<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/import/templat-word") } class="btn btn-secondary btn-sm shrink-0">
+							@templ.Raw(iconSVG("download", "size-4"))
+							Templat Word
+						</a>
+					</li>
+					<li class="imp-step">
+						<span class="imp-num" aria-hidden="true">2</span>
+						<div class="min-w-0 flex-1">
+							<p class="imp-step-t">Unggah berkas yang sudah diisi</p>
+							<p class="imp-step-d">Belum ada soal yang disimpan sebelum Anda memeriksanya di halaman validasi.</p>
+						</div>
+					</li>
+				</ol>
+				<label class="imp-drop" data-import-drop data-qi-drop>
+					@templ.Raw(iconSVG("upload", "imp-drop-ic"))
+					<span class="imp-drop-name" data-qi-name>Pilih berkas Word (.docx)</span>
+					<span class="imp-drop-hint">Klik atau seret berkas ke sini. Maksimal 10 MB.</span>
+					<input type="file" name="file" class="sr-only" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" data-qi-file/>
+				</label>
+				<div class="imp-actions">
+					<button type="button" class="btn btn-secondary" data-qi-close>Batal</button>
+					<button type="submit" class="btn btn-primary" disabled data-qi-check>
+						Periksa soal
+						@templ.Raw(iconSVG("chevron", "size-[18px]"))
+					</button>
+				</div>
+			</form>
+		</div>
+	</div>
+}
+
+// ImportIssueView adalah satu galat atau pengingat beserta letaknya.
+type ImportIssueView struct {
+	Where   string
+	Message string
+}
+
+// ImportMapCell adalah satu kotak di peta nomor halaman validasi.
+type ImportMapCell struct {
+	Number int
+	Status string // ok, warn, bad, none
+	Title  string
+}
+
+// ImportItemView adalah satu kartu soal di halaman validasi.
+type ImportItemView struct {
+	Number     int
+	Where      string
+	TypeName   string
+	Status     string // ok, warn, bad
+	Overwrite  bool
+	HasPreview bool
+	Preview    QuestionPreviewView
+	Errors     []ImportIssueView
+	Warnings   []ImportIssueView
+}
+
+// ImportValidationView berisi data halaman Validasi soal.
+type ImportValidationView struct {
+	BankID     string
+	BankName   string
+	Token      string
+	FileName   string
+	Uploaded   string
+	Filter     string
+	Ready      int
+	Warn       int
+	Bad        int
+	Overwrite  int
+	Map        []ImportMapCell
+	Items      []ImportItemView
+	FileErrors []ImportIssueView
+}
+
+func (v ImportValidationView) base() string {
+	return paths.Admin + "/banksoal/" + v.BankID + "/import/validasi/" + v.Token
+}
+
+func (v ImportValidationView) saveCount() int { return v.Ready + v.Warn }
+
+func importStatusLabel(s string) string {
+	switch s {
+	case "bad":
+		return "Bermasalah"
+	case "warn":
+		return "Ada pengingat"
+	case "none":
+		return "Tidak ada di berkas"
+	}
+	return "Siap"
+}
+
+func importStatusBadge(s string) string {
+	switch s {
+	case "bad":
+		return "badge badge-err"
+	case "warn":
+		return "badge badge-warn"
+	}
+	return "badge badge-ok"
+}
+
+func importMapClass(s string) string {
+	return "imp-no imp-no-" + s
+}
+
+templ ImportValidationPage(sess SessionView, groups []NavGroup, can CanFunc, v ImportValidationView, csrf string) {
+	@AdminLayout("Validasi soal: "+v.BankName, sess, groups, can, importValidationBody(v, csrf))
+}
+
+templ importValidationBody(v ImportValidationView, csrf string) {
+	<div class="space-y-4 pb-24">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<div class="flex min-w-0 items-center gap-3">
+				@pageBack(paths.Admin + "/banksoal/"+v.BankID+"/soal", "Kembali ke daftar soal")
+				<div class="min-w-0">
+					<h1 class="page-title">Validasi soal</h1>
+					<p class="mt-0.5 truncate text-sm text-slate-600">{ v.FileName } · { v.BankName } · diunggah { v.Uploaded }</p>
+				</div>
+			</div>
+		</div>
+		<div class="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
+			Belum ada soal yang disimpan. Periksa setiap nomor, lalu tekan Simpan. Nomor yang bermasalah dilewati, dan soal lama di nomor itu tidak berubah.
+		</div>
+		if len(v.FileErrors) > 0 {
+			<div class="alert alert-err block!" role="alert">
+				<p class="font-bold">Masalah pada berkas</p>
+				<ul class="mt-1 list-disc pl-5 font-normal">
+					for _, e := range v.FileErrors {
+						<li><span class="font-semibold">{ e.Where }:</span> { e.Message }</li>
+					}
+				</ul>
+			</div>
+		}
+		<div class="imp-stats mt-0!">
+			<div class="imp-stat is-ok"><span class="imp-stat-n">{ fmtInt(v.Ready) }</span>Siap disimpan</div>
+			<div class={ "imp-stat", templ.KV("is-warn", v.Warn > 0) }><span class="imp-stat-n">{ fmtInt(v.Warn) }</span>Ada pengingat</div>
+			<div class={ "imp-stat", templ.KV("is-bad", v.Bad > 0) }><span class="imp-stat-n">{ fmtInt(v.Bad) }</span>Bermasalah</div>
+			<div class="imp-stat"><span class="imp-stat-n">{ fmtInt(v.Overwrite) }</span>Menimpa soal lama</div>
+		</div>
+		if len(v.Map) > 0 {
+			<div class="card space-y-3 p-5">
+				<p class="text-xs font-bold uppercase tracking-wide text-slate-500">Peta nomor</p>
+				<div class="flex flex-wrap gap-1.5">
+					for _, m := range v.Map {
+						<a href={ templ.SafeURL(v.base() + "?saring=semua#no-" + fmtInt(m.Number)) } class={ importMapClass(m.Status) } title={ m.Title }>{ fmtInt(m.Number) }</a>
+					}
+				</div>
+				<div class="flex flex-wrap gap-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
+					<span class="flex items-center gap-1.5"><span class="imp-no-dot imp-no-ok"></span>Siap</span>
+					<span class="flex items-center gap-1.5"><span class="imp-no-dot imp-no-warn"></span>Ada pengingat</span>
+					<span class="flex items-center gap-1.5"><span class="imp-no-dot imp-no-bad"></span>Bermasalah, tidak disimpan</span>
+					<span class="flex items-center gap-1.5"><span class="imp-no-dot imp-no-none"></span>Tidak ada di berkas</span>
+				</div>
+			</div>
+		}
+		<nav class="ex-tabs imp-tabs" aria-label="Saring soal">
+			@importFilterTab(v, "bermasalah", "Bermasalah", v.Bad)
+			@importFilterTab(v, "pengingat", "Ada pengingat", v.Warn)
+			@importFilterTab(v, "siap", "Siap", v.Ready)
+			@importFilterTab(v, "semua", "Semua", v.Ready+v.Warn+v.Bad)
+		</nav>
+		if len(v.Items) == 0 {
+			<div class="card p-8 text-center text-sm text-slate-600">Tidak ada nomor dengan status ini. Pilih saringan lain di atas.</div>
+		}
+		for _, it := range v.Items {
+			@importItemCard(it)
+		}
+		<div class="imp-savebar">
+			<form method="post" action={ templ.SafeURL(v.base() + "/batal") }>
+				@csrfField(csrf)
+				<button type="submit" class="btn btn-secondary">Batal</button>
+			</form>
+			<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + v.BankID + "/soal?impor=1") } class="btn btn-secondary">
+				@templ.Raw(iconSVG("upload", "size-[18px]"))
+				Unggah ulang
+			</a>
+			if v.Bad > 0 {
+				<form method="post" action={ templ.SafeURL(v.base() + "/simpan") } class="ml-auto" data-confirm={ importConfirm(v) }>
+					@csrfField(csrf)
+					@importSaveButton(v)
+				</form>
+			} else {
+				<form method="post" action={ templ.SafeURL(v.base() + "/simpan") } class="ml-auto">
+					@csrfField(csrf)
+					@importSaveButton(v)
+				</form>
+			}
+		</div>
+	</div>
+}
+
+templ importSaveButton(v ImportValidationView) {
+	<button type="submit" class="btn btn-primary" disabled?={ v.saveCount() == 0 }>Simpan { fmtInt(v.saveCount()) } soal</button>
+}
+
+func importConfirm(v ImportValidationView) string {
+	if v.Bad == 0 {
+		return ""
+	}
+	return fmtInt(v.Bad) + " nomor bermasalah tidak akan disimpan, dan soal lama di nomor itu tidak berubah. Simpan " + fmtInt(v.saveCount()) + " soal lainnya?"
+}
+
+templ importFilterTab(v ImportValidationView, key, label string, n int) {
+	<a href={ templ.SafeURL(v.base() + "?saring=" + key) } class="ex-tab" aria-selected={ boolAttr(v.Filter == key) }>
+		{ label }
+		<span class="ml-1 font-mono text-xs">{ fmtInt(n) }</span>
+	</a>
+}
+
+templ importItemCard(it ImportItemView) {
+	<article id={ "no-" + fmtInt(it.Number) } class={ "card imp-item imp-item-" + it.Status }>
+		<header class="flex flex-wrap items-center gap-2 border-b border-slate-100 px-5 py-3">
+			<span class="flex size-8 items-center justify-center rounded-full bg-slate-900 text-sm font-bold text-white">
+				if it.Number > 0 {
+					{ fmtInt(it.Number) }
+				} else {
+					-
+				}
+			</span>
+			<div class="min-w-0 flex-1">
+				<p class="font-bold text-slate-900">{ it.TypeName }</p>
+				<p class="text-xs text-slate-500">{ it.Where }</p>
+			</div>
+			<span class={ importStatusBadge(it.Status) }>{ importStatusLabel(it.Status) }</span>
+			if it.Overwrite {
+				<span class="badge badge-info">Menimpa soal lama</span>
+			}
+		</header>
+		<div class="space-y-4 p-5">
+			if len(it.Errors) > 0 {
+				<div class="alert alert-err block!" role="alert">
+					<p class="font-bold">Perlu diperbaiki di Word</p>
+					<ul class="mt-1 list-disc pl-5 font-normal">
+						for _, e := range it.Errors {
+							<li><span class="font-semibold">{ it.Where }, { e.Where }:</span> { e.Message }</li>
+						}
+					</ul>
+				</div>
+			}
+			if len(it.Warnings) > 0 {
+				<div class="alert alert-warn block!">
+					<p class="font-bold">Pengingat</p>
+					<ul class="mt-1 list-disc pl-5 font-normal">
+						for _, w := range it.Warnings {
+							<li><span class="font-semibold">{ w.Where }:</span> { w.Message }</li>
+						}
+					</ul>
+				</div>
+			}
+			if it.HasPreview {
+				<div data-rte-view>
+					@QuestionPreviewContent(it.Preview)
+				</div>
+			}
+		</div>
+	</article>
+}

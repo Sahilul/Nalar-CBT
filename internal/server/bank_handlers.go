@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"nalar/internal/paths"
 	"net/url"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
+	"nalar/internal/domain/question"
 	authmw "nalar/internal/http/authmw"
 	"nalar/internal/service"
 	"nalar/internal/web"
@@ -69,8 +71,8 @@ func (a *App) handleBankList(c *fiber.Ctx) error {
 	rows, page, per := pageTableRows(c, rows, 25)
 	cfg := web.TableConfig{
 		Title:             "Bank Soal",
-		BasePath:          "/adm/banksoal",
-		CreateURL:         "/adm/banksoal/baru",
+		BasePath:          paths.Admin + "/banksoal",
+		CreateURL:         paths.Admin + "/banksoal/baru",
 		CreatePerm:        "bank.create",
 		Columns:           bankColumns(),
 		Rows:              rows,
@@ -88,7 +90,7 @@ func (a *App) handleBankList(c *fiber.Ctx) error {
 		EmptyText:         "Belum ada bank soal",
 		SearchPlaceholder: "Cari kode atau nama bank soal",
 		Uploads: []web.TableUpload{
-			{Label: "Restore backup", URL: "/adm/backup/bank/restore", Perm: "bank.backup", Accept: ".zip", Redirect: "/adm/banksoal/{bank_id}/soal"},
+			{Label: "Restore backup", URL: paths.Admin + "/backup/bank/restore", Perm: "bank.backup", Accept: ".zip", Redirect: paths.Admin + "/banksoal/{bank_id}/soal"},
 		},
 		Filters: []web.TableFilter{
 			{Name: "subject_id", Label: "matpel", Value: f.SubjectID, Options: a.subjectFilterOpts(c)},
@@ -113,10 +115,10 @@ func bankColumns() []web.TableColumn {
 
 func bankActions() []web.TableAction {
 	return []web.TableAction{
-		{Label: "Soal", Href: "/adm/banksoal/{id}/soal", Perm: "soal.view"},
-		{Label: "Ubah", Href: "/adm/banksoal/{id}/edit", Perm: "bank.update"},
-		{Label: "Kunci", Href: "/adm/banksoal/{id}/kunci", Method: "POST", Perm: "bank.key"},
-		{Label: "Duplikat", Href: "/adm/banksoal/{id}/duplikat", Method: "POST", Perm: "bank.duplicate"},
+		{Label: "Soal", Href: paths.Admin + "/banksoal/{id}/soal", Perm: "soal.view"},
+		{Label: "Ubah", Href: paths.Admin + "/banksoal/{id}/edit", Perm: "bank.update"},
+		{Label: "Kunci", Href: paths.Admin + "/banksoal/{id}/kunci", Method: "POST", Perm: "bank.key"},
+		{Label: "Duplikat", Href: paths.Admin + "/banksoal/{id}/duplikat", Method: "POST", Perm: "bank.duplicate"},
 	}
 }
 
@@ -136,7 +138,7 @@ func (a *App) handleBankCreate(c *fiber.Ctx) error {
 		return a.renderBankForm(c, bankViewFrom(in, ""), bankErrMsg(err))
 	}
 	a.audit(c, "bank.create", id.String(), map[string]any{"code": in.Code})
-	return c.Redirect("/adm/banksoal?ok="+url.QueryEscape("Bank soal ditambahkan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/banksoal?ok="+url.QueryEscape("Bank soal ditambahkan"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleBankEdit(c *fiber.Ctx) error {
@@ -172,19 +174,19 @@ func (a *App) handleBankUpdate(c *fiber.Ctx) error {
 		return a.renderBankForm(c, bankViewFrom(in, id.String()), bankErrMsg(err))
 	}
 	a.audit(c, "bank.update", id.String(), map[string]any{"code": in.Code})
-	return c.Redirect("/adm/banksoal?ok="+url.QueryEscape("Bank soal diperbarui"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/banksoal?ok="+url.QueryEscape("Bank soal diperbarui"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleBankDelete(c *fiber.Ctx) error {
 	ids := collectIDs(c)
 	if len(ids) == 0 {
-		return c.Redirect("/adm/banksoal?err="+url.QueryEscape("Tidak ada bank soal dipilih"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/banksoal?err="+url.QueryEscape("Tidak ada bank soal dipilih"), fiber.StatusSeeOther)
 	}
 	if err := a.banks.Delete(c.UserContext(), ids); err != nil {
-		return c.Redirect("/adm/banksoal?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/banksoal?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "bank.delete", "", map[string]any{"count": len(ids)})
-	return c.Redirect("/adm/banksoal?ok="+url.QueryEscape("Bank soal dihapus"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/banksoal?ok="+url.QueryEscape("Bank soal dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleBankLock(c *fiber.Ctx) error {
@@ -197,14 +199,14 @@ func (a *App) handleBankLock(c *fiber.Ctx) error {
 		return a.bankNotFound(err)
 	}
 	if err := a.banks.SetLocked(c.UserContext(), id, !b.IsLocked); err != nil {
-		return c.Redirect("/adm/banksoal?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/banksoal?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
 	}
 	msg := "Bank soal dikunci"
 	if b.IsLocked {
 		msg = "Kunci bank soal dibuka"
 	}
 	a.audit(c, "bank.key", id.String(), map[string]any{"locked": !b.IsLocked})
-	return c.Redirect("/adm/banksoal?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/banksoal?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
 }
 
 func (a *App) handleBankDuplicate(c *fiber.Ctx) error {
@@ -218,10 +220,10 @@ func (a *App) handleBankDuplicate(c *fiber.Ctx) error {
 	}
 	newID, err := a.banks.Duplicate(c.UserContext(), id, authorID)
 	if err != nil {
-		return c.Redirect("/adm/banksoal?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/banksoal?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "bank.duplicate", newID.String(), map[string]any{"source": id.String()})
-	return c.Redirect("/adm/banksoal?ok="+url.QueryEscape("Bank soal diduplikasi"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/banksoal?ok="+url.QueryEscape("Bank soal diduplikasi"), fiber.StatusSeeOther)
 }
 
 func (a *App) renderBankForm(c *fiber.Ctx, b *web.BankFormView, errMsg string) error {
@@ -246,15 +248,27 @@ func bankLimitOptions(b *web.BankFormView) []web.BankLimitOption {
 		existing[l.QuestionType] = l
 	}
 	out := make([]web.BankLimitOption, 0, len(questionTypeNames))
-	for t := int16(1); t <= 16; t++ {
+	for _, qt := range question.AllTypes() {
+		t := int16(qt)
 		o := web.BankLimitOption{QuestionType: t, TypeName: questionTypeNames[t], Weight: "0"}
+		if hasOptionCount(t) {
+			o.OptionCount = service.DefaultOptionCount
+		}
 		if l, ok := existing[t]; ok {
 			o.MaxQuestions = l.MaxQuestions
 			o.Weight = l.Weight
+			if hasOptionCount(t) && l.OptionCount > 0 {
+				o.OptionCount = l.OptionCount
+			}
 		}
 		out = append(out, o)
 	}
 	return out
+}
+
+// hasOptionCount: hanya PG dan PGX yang punya jumlah pilihan bawaan.
+func hasOptionCount(t int16) bool {
+	return t == int16(question.TypeSingleChoice) || t == int16(question.TypeMultipleChoice)
 }
 
 func bankInputFrom(c *fiber.Ctx) service.BankInput {
@@ -266,16 +280,19 @@ func bankInputFrom(c *fiber.Ctx) service.BankInput {
 		Sequence:    int32(seq), //nolint:gosec // nilai dibatasi ParseInt 32 bit
 		Description: strings.TrimSpace(c.FormValue("description")),
 	}
-	for t := int16(1); t <= 16; t++ {
+	for _, qt := range question.AllTypes() {
+		t := int16(qt)
 		maxQ, _ := strconv.ParseInt(c.FormValue(fmt.Sprintf("max_%d", t)), 10, 32)
 		weight, _ := strconv.ParseFloat(c.FormValue(fmt.Sprintf("weight_%d", t)), 64)
 		if maxQ <= 0 && weight <= 0 {
 			continue
 		}
+		opts, _ := strconv.ParseInt(c.FormValue(fmt.Sprintf("options_%d", t)), 10, 16)
 		in.Limits = append(in.Limits, service.BankLimit{
 			QuestionType: t,
 			MaxQuestions: int32(maxQ), //nolint:gosec // nilai dibatasi ParseInt 32 bit
 			Weight:       weight,
+			OptionCount:  int16(opts),
 		})
 	}
 	return in
@@ -296,6 +313,7 @@ func bankViewFrom(in service.BankInput, id string) *web.BankFormView {
 			TypeName:     questionTypeNames[l.QuestionType],
 			MaxQuestions: l.MaxQuestions,
 			Weight:       strconv.FormatFloat(l.Weight, 'f', -1, 64),
+			OptionCount:  l.OptionCount,
 		})
 	}
 	return v
@@ -317,6 +335,7 @@ func bankViewFromService(b *service.QuestionBank) *web.BankFormView {
 			TypeName:     questionTypeNames[l.QuestionType],
 			MaxQuestions: l.MaxQuestions,
 			Weight:       strconv.FormatFloat(l.Weight, 'f', -1, 64),
+			OptionCount:  l.OptionCount,
 		})
 	}
 	return v
@@ -355,10 +374,11 @@ func bankErrMsg(err error) string {
 	case errors.Is(err, service.ErrNotFound):
 		return "Bank soal tidak ditemukan"
 	case errors.Is(err, service.ErrValidation):
+		// Pesan spesifik dari service ("ErrValidation: alasan") ditampilkan.
+		if msg, ok := strings.CutPrefix(err.Error(), service.ErrValidation.Error()+": "); ok && msg != "" {
+			return strings.ToUpper(msg[:1]) + msg[1:] + "."
+		}
 		return "Data tidak valid"
-	}
-	if msg, ok := strings.CutPrefix(err.Error(), service.ErrValidation.Error()+": "); ok {
-		return msg
 	}
 	if service.IsUniqueViolation(err) {
 		return "Kode bank soal sudah dipakai"

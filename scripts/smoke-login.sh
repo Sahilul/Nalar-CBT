@@ -15,11 +15,11 @@ echo "--- login benar ---"
 curl -s -b "$J" -c "$J" -o /dev/null -w "status=%{http_code} loc=%{redirect_url}\n" \
   -d "_csrf=$CSRF&username=admin&password=$ADMIN_PASSWORD" http://localhost:9989/dapur
 
-echo "--- /adm dengan sesi ---"
-curl -s -b "$J" -o /dev/null -w "adm=%{http_code}\n" http://localhost:9989/adm/
+echo "--- /dapur dengan sesi ---"
+curl -s -b "$J" -o /dev/null -w "adm=%{http_code}\n" http://localhost:9989/dapur/
 
-echo "--- /adm tanpa sesi ---"
-curl -s -o /dev/null -w "anon=%{http_code} loc=%{redirect_url}\n" http://localhost:9989/adm/
+echo "--- /dapur tanpa sesi ---"
+curl -s -o /dev/null -w "anon=%{http_code} loc=%{redirect_url}\n" http://localhost:9989/dapur/
 
 echo "--- brute force (6x salah) ---"
 for i in 1 2 3 4 5 6; do

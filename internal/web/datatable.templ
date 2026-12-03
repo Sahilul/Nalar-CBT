@@ -276,14 +276,32 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 
 // rowActClass: aksi pertama yang tidak berbahaya menjadi aksi utama baris.
 func rowActClass(act TableAction, i int) string {
-	switch {
-	case act.Danger:
+	if act.Danger {
 		return "row-act row-act-danger"
-	case i == 0:
-		return "row-act row-act-primary"
-	default:
-		return "row-act"
 	}
+	if t := rowActTone(act.Label); t != "" {
+		return "row-act row-act-" + t
+	}
+	if i == 0 {
+		return "row-act row-act-primary"
+	}
+	return "row-act"
+}
+
+// rowActTone memetakan label aksi ke warna jenis aksi (lihat Acuan UI, Tabel):
+// primary = buka isi, edit = ubah data, state = ubah status, copy = salin.
+func rowActTone(label string) string {
+	switch strings.ToLower(label) {
+	case "soal", "daftar soal", "anggota", "detail", "lihat", "preview":
+		return "primary"
+	case "edit", "ubah":
+		return "edit"
+	case "kunci", "buka kunci", "nonaktifkan", "aktifkan", "regenerate password":
+		return "state"
+	case "duplikat", "salin":
+		return "copy"
+	}
+	return ""
 }
 
 // rowActIcon memilih ikon dari label aksi; label tanpa padanan tampil tanpa ikon.

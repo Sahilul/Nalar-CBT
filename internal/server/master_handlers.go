@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"nalar/internal/paths"
 	"net/url"
 	"strconv"
 	"strings"
@@ -64,8 +65,8 @@ func (a *App) handleReligionList(c *fiber.Ctx) error {
 	paged, page, per := pageTableRows(c, out, 25)
 	cfg := web.TableConfig{
 		Title:       "Agama",
-		BasePath:    "/adm/agama",
-		CreateURL:   "/adm/agama/baru",
+		BasePath:    paths.Admin + "/agama",
+		CreateURL:   paths.Admin + "/agama/baru",
 		CreatePerm:  "agama.create",
 		CreateForm:  web.ReligionFields(),
 		CreateTitle: "Tambah agama",
@@ -93,10 +94,10 @@ func (a *App) handleReligionCreate(c *fiber.Ctx) error {
 		if fromModal(c) {
 			return modalFail(c, masterErrMsg(err))
 		}
-		return c.Redirect("/adm/agama?err="+url.QueryEscape(masterErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/agama?err="+url.QueryEscape(masterErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "religion.create", "", map[string]any{"code": code})
-	return createDone(c, "/adm/agama?ok="+url.QueryEscape("Agama ditambahkan"))
+	return createDone(c, paths.Admin+"/agama?ok="+url.QueryEscape("Agama ditambahkan"))
 }
 
 func (a *App) handleMajorList(c *fiber.Ctx) error {
@@ -121,8 +122,8 @@ func (a *App) handleMajorList(c *fiber.Ctx) error {
 	}
 	cfg := web.TableConfig{
 		Title:       "Jurusan",
-		BasePath:    "/adm/jurusan",
-		CreateURL:   "/adm/jurusan/baru",
+		BasePath:    paths.Admin + "/jurusan",
+		CreateURL:   paths.Admin + "/jurusan/baru",
 		CreatePerm:  "jurusan.create",
 		CreateForm:  web.MajorFields(),
 		CreateTitle: "Tambah jurusan",
@@ -133,7 +134,7 @@ func (a *App) handleMajorList(c *fiber.Ctx) error {
 		Rows:       out,
 		Selectable: true,
 		Actions: []web.TableAction{
-			{Label: "Edit", Href: "/adm/jurusan/{id}/edit", Perm: "jurusan.update"},
+			{Label: "Edit", Href: paths.Admin + "/jurusan/{id}/edit", Perm: "jurusan.update"},
 		},
 		BulkActions: []web.TableAction{
 			{Label: "Hapus terpilih", Method: "delete", Perm: "jurusan.delete", Danger: true},
@@ -165,7 +166,7 @@ func (a *App) handleMajorCreate(c *fiber.Ctx) error {
 		return a.renderMajorForm(c, &service.Major{Code: code, Name: name}, masterErrMsg(err))
 	}
 	a.audit(c, "major.create", "", map[string]any{"code": code})
-	return createDone(c, "/adm/jurusan?ok="+url.QueryEscape("Jurusan ditambahkan"))
+	return createDone(c, paths.Admin+"/jurusan?ok="+url.QueryEscape("Jurusan ditambahkan"))
 }
 
 func (a *App) handleMajorEdit(c *fiber.Ctx) error {
@@ -193,7 +194,7 @@ func (a *App) handleMajorUpdate(c *fiber.Ctx) error {
 		return a.renderMajorForm(c, &service.Major{ID: id, Code: code, Name: name}, masterErrMsg(err))
 	}
 	a.audit(c, "major.update", id.String(), map[string]any{"code": code})
-	return c.Redirect("/adm/jurusan?ok="+url.QueryEscape("Jurusan diperbarui"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/jurusan?ok="+url.QueryEscape("Jurusan diperbarui"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleMajorDelete(c *fiber.Ctx) error {
@@ -202,7 +203,7 @@ func (a *App) handleMajorDelete(c *fiber.Ctx) error {
 		return err
 	}
 	a.audit(c, "major.delete", "", map[string]any{"count": len(ids)})
-	return c.Redirect("/adm/jurusan?ok="+url.QueryEscape("Jurusan dihapus"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/jurusan?ok="+url.QueryEscape("Jurusan dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) renderMajorForm(c *fiber.Ctx, m *service.Major, errMsg string) error {
@@ -260,8 +261,8 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 	}
 	cfg := web.TableConfig{
 		Title:       "Mapel",
-		BasePath:    "/adm/matpel",
-		CreateURL:   "/adm/matpel/baru",
+		BasePath:    paths.Admin + "/matpel",
+		CreateURL:   paths.Admin + "/matpel/baru",
 		CreatePerm:  "matpel.create",
 		CreateTitle: "Tambah mata pelajaran",
 		Columns: []web.TableColumn{
@@ -274,7 +275,7 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 		Rows:       out,
 		Selectable: true,
 		Actions: []web.TableAction{
-			{Label: "Edit", Href: "/adm/matpel/{id}/edit", Perm: "matpel.update"},
+			{Label: "Edit", Href: paths.Admin + "/matpel/{id}/edit", Perm: "matpel.update"},
 		},
 		BulkActions: []web.TableAction{
 			{Label: "Hapus terpilih", Method: "delete", Perm: "matpel.delete", Danger: true},
@@ -289,7 +290,7 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 		CSRF:              csrf,
 		SearchPlaceholder: "Cari kode atau nama",
 		Uploads: []web.TableUpload{
-			{Label: "Import Excel", Title: "Import mata pelajaran", URL: "/adm/matpel/import", Template: "/adm/matpel/template", Perm: "matpel.create", Accept: ".xlsx"},
+			{Label: "Import Excel", Title: "Import mata pelajaran", URL: paths.Admin + "/matpel/import", Template: paths.Admin + "/matpel/template", Perm: "matpel.create", Accept: ".xlsx"},
 		},
 	}
 	if can("matpel.create") {
@@ -316,7 +317,7 @@ func (a *App) handleSubjectCreate(c *fiber.Ctx) error {
 		return a.renderSubjectForm(c, subjectViewFrom(in), masterErrMsg(err))
 	}
 	a.audit(c, "subject.create", "", map[string]any{"code": in.Code})
-	return createDone(c, "/adm/matpel?ok="+url.QueryEscape("Mapel ditambahkan"))
+	return createDone(c, paths.Admin+"/matpel?ok="+url.QueryEscape("Mapel ditambahkan"))
 }
 
 func (a *App) handleSubjectEdit(c *fiber.Ctx) error {
@@ -354,7 +355,7 @@ func (a *App) handleSubjectUpdate(c *fiber.Ctx) error {
 		return a.renderSubjectForm(c, v, masterErrMsg(err))
 	}
 	a.audit(c, "subject.update", id.String(), map[string]any{"code": in.Code})
-	return c.Redirect("/adm/matpel?ok="+url.QueryEscape("Mapel diperbarui"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/matpel?ok="+url.QueryEscape("Mapel diperbarui"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleSubjectDelete(c *fiber.Ctx) error {
@@ -363,7 +364,7 @@ func (a *App) handleSubjectDelete(c *fiber.Ctx) error {
 		return err
 	}
 	a.audit(c, "subject.delete", "", map[string]any{"count": len(ids)})
-	return c.Redirect("/adm/matpel?ok="+url.QueryEscape("Mapel dihapus"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/matpel?ok="+url.QueryEscape("Mapel dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) renderSubjectForm(c *fiber.Ctx, fv *web.SubjectFormView, errMsg string) error {

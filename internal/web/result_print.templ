@@ -1,6 +1,9 @@
 package web
 
-import "strconv"
+import (
+	"nalar/internal/paths"
+	"strconv"
+)
 
 // PrintSchool adalah data kop instansi pada lembar cetak.
 type PrintSchool struct {
@@ -126,7 +129,7 @@ templ ResultPrintPage(p ResultPrint) {
 			@printStyles()
 		</head>
 		<body>
-			@printToolbar("/adm/hasil")
+			@printToolbar(paths.Admin + "/hasil")
 			<div class="sheet">
 				@printKop(p.School)
 				<h1>LEMBAR HASIL UJIAN</h1>
@@ -202,7 +205,7 @@ templ LedgerPrintPage(p LedgerPrint) {
 			<style>@page { size: A4 landscape; }</style>
 		</head>
 		<body>
-			@printToolbar("/adm/ledger")
+			@printToolbar(paths.Admin + "/ledger")
 			<div class="sheet wide">
 				@printKop(p.School)
 				<h1>{ "LEDGER NILAI " + p.Event }</h1>

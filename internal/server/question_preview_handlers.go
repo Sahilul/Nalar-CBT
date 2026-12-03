@@ -1,6 +1,7 @@
 package server
 
 import (
+	"nalar/internal/paths"
 	"net/url"
 	"slices"
 	"strconv"
@@ -72,8 +73,15 @@ func questionPreviewView(q service.Question, number int) web.QuestionPreviewView
 	}
 	v.Distractors = p.Distractors
 	v.Items = p.Items
-	for _, st := range p.Statements {
-		v.Statements = append(v.Statements, web.QuestionPreviewStatement{Text: st.Text, Key: st.Key})
+	for i, st := range p.Statements {
+		key := st.Key
+		if key == "" && q.Type == question.TypeTrueFalseMulti && i < len(q.AnswerKey.Booleans) {
+			key = "Salah"
+			if q.AnswerKey.Booleans[i] {
+				key = "Benar"
+			}
+		}
+		v.Statements = append(v.Statements, web.QuestionPreviewStatement{Text: st.Text, Key: key})
 	}
 	v.Columns = p.Columns
 	v.Rows = p.Rows
@@ -87,7 +95,7 @@ func questionPreviewView(q service.Question, number int) web.QuestionPreviewView
 func answerSummary(q service.Question) string {
 	k := q.AnswerKey
 	switch q.Type {
-	case question.TypeSingleChoice, question.TypeMultipleChoice, question.TypeImageChoice:
+	case question.TypeSingleChoice, question.TypeMultipleChoice:
 		if k.Choice != "" {
 			return k.Choice
 		}
@@ -150,11 +158,11 @@ func (a *App) handleBankTransfer(c *fiber.Ctx) error {
 	raw := strings.TrimSpace(c.FormValue("author_id"))
 	authorID, err := uuid.Parse(raw)
 	if err != nil {
-		return c.Redirect("/adm/banksoal/"+id.String()+"/edit?err="+url.QueryEscape("Pemilik tidak valid"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/banksoal/"+id.String()+"/edit?err="+url.QueryEscape("Pemilik tidak valid"), fiber.StatusSeeOther)
 	}
 	if err := a.banks.TransferOwner(c.UserContext(), id, authorID); err != nil {
-		return c.Redirect("/adm/banksoal/"+id.String()+"/edit?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/banksoal/"+id.String()+"/edit?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "bank.transfer", id.String(), map[string]any{"author": authorID.String()})
-	return c.Redirect("/adm/banksoal/"+id.String()+"/edit?ok="+url.QueryEscape("Pemilik bank soal dipindahkan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/banksoal/"+id.String()+"/edit?ok="+url.QueryEscape("Pemilik bank soal dipindahkan"), fiber.StatusSeeOther)
 }

@@ -1,5 +1,7 @@
 package web
 
+import "nalar/internal/paths"
+
 // ScheduleFormView adalah data form jadwal.
 type ScheduleFormView struct {
 	ID               string
@@ -71,7 +73,7 @@ templ scheduleListBody(cfg TableConfig, can CanFunc, bulk ScheduleBulkView) {
 								<option value={ o.Value }>{ o.Label }</option>
 							}
 						</select>
-						<button type="submit" form="dt-bulk" formaction="/adm/jadwal/transfer" class="btn btn-secondary btn-sm">Pindahkan</button>
+						<button type="submit" form="dt-bulk" formaction={ templ.SafeURL(paths.Admin + "/jadwal/transfer") } class="btn btn-secondary btn-sm">Pindahkan</button>
 					</div>
 				</section>
 			}
@@ -86,7 +88,7 @@ templ scheduleListBody(cfg TableConfig, can CanFunc, bulk ScheduleBulkView) {
 						}
 						Jadwal yang sudah punya peserta mengerjakan tidak dapat dihapus.
 					</p>
-					<form method="post" action="/adm/jadwal/hapus-semua" class="mt-3" data-confirm="Hapus semua jadwal ini? Tindakan tidak dapat dibatalkan.">
+					<form method="post" action={ templ.SafeURL(paths.Admin + "/jadwal/hapus-semua") } class="mt-3" data-confirm="Hapus semua jadwal ini? Tindakan tidak dapat dibatalkan.">
 						@csrfField(cfg.CSRF)
 						<input type="hidden" name="event_id" value={ bulk.EventFilter }/>
 						<button type="submit" class="btn btn-danger-soft btn-sm" disabled?={ bulk.Total == 0 }>Hapus semua</button>
@@ -110,16 +112,16 @@ func scheduleFormTitle(s *ScheduleFormView) string {
 
 func scheduleFormAction(s *ScheduleFormView) string {
 	if s.ID == "" {
-		return "/adm/jadwal/baru"
+		return paths.Admin + "/jadwal/baru"
 	}
-	return "/adm/jadwal/" + s.ID + "/edit"
+	return paths.Admin + "/jadwal/" + s.ID + "/edit"
 }
 
 templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, sessions []SelectOption, rooms []SelectOption, groupsOpt []SelectOption, banks []SelectOption, errMsg string, csrf string) {
 	<div class="mx-auto max-w-4xl">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<h1 class="page-title">{ scheduleFormTitle(s) }</h1>
-			<a href="/adm/jadwal" class="btn btn-secondary">
+			<a href={ templ.SafeURL(paths.Admin + "/jadwal") } class="btn btn-secondary">
 				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
 				Kembali
 			</a>
@@ -221,7 +223,7 @@ templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, sessions []Se
 				</div>
 			</div>
 			<div class="flex justify-between">
-				<a href="/adm/jadwal" class="btn btn-secondary">Batal</a>
+				<a href={ templ.SafeURL(paths.Admin + "/jadwal") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>
 			</div>
 		</form>
@@ -253,11 +255,11 @@ templ scheduleDetailBody(v ScheduleDetailView, errMsg string, csrf string) {
 				</p>
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
-				<a href={ templ.SafeURL("/adm/jadwal/" + v.Schedule.ID + "/edit") } class="btn btn-secondary">
+				<a href={ templ.SafeURL(paths.Admin + "/jadwal/" + v.Schedule.ID + "/edit") } class="btn btn-secondary">
 					@templ.Raw(iconSVG("pen", "size-[18px]"))
 					Ubah
 				</a>
-				<a href="/adm/jadwal" class="btn btn-secondary">
+				<a href={ templ.SafeURL(paths.Admin + "/jadwal") } class="btn btn-secondary">
 				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
 				Kembali
 			</a>
@@ -290,7 +292,7 @@ templ scheduleDetailBody(v ScheduleDetailView, errMsg string, csrf string) {
 				} else {
 					<span class="text-sm text-slate-600">Belum ada token aktif. Buat token sebelum peserta login.</span>
 				}
-				<form method="post" action={ templ.SafeURL("/adm/jadwal/" + v.Schedule.ID + "/token") } class="inline">
+				<form method="post" action={ templ.SafeURL(paths.Admin + "/jadwal/" + v.Schedule.ID + "/token") } class="inline">
 					@csrfField(csrf)
 					<button type="submit" class="btn btn-primary">Buat token</button>
 				</form>
@@ -325,12 +327,12 @@ templ scheduleDetailBody(v ScheduleDetailView, errMsg string, csrf string) {
 		</section>
 		<section class="card p-6" data-client-rows>
 			<h2 class="mb-3 text-lg font-extrabold text-slate-900">Peserta</h2>
-			<form method="post" action={ templ.SafeURL("/adm/jadwal/" + v.Schedule.ID + "/peserta") } class="mb-2 flex flex-wrap items-end gap-2">
+			<form method="post" action={ templ.SafeURL(paths.Admin + "/jadwal/" + v.Schedule.ID + "/peserta") } class="mb-2 flex flex-wrap items-end gap-2">
 				@csrfField(csrf)
 				<input name="exam_nos" placeholder="Nomor ujian, pisahkan koma" aria-label="Nomor ujian peserta" class="field field-sm min-w-48 flex-1"/>
 				<button type="submit" class="btn btn-secondary btn-sm">Tambah peserta</button>
 			</form>
-			<form method="post" action={ templ.SafeURL("/adm/jadwal/" + v.Schedule.ID + "/peserta/unggah") } enctype="multipart/form-data" class="mb-4 flex flex-wrap items-end gap-2">
+			<form method="post" action={ templ.SafeURL(paths.Admin + "/jadwal/" + v.Schedule.ID + "/peserta/unggah") } enctype="multipart/form-data" class="mb-4 flex flex-wrap items-end gap-2">
 				@csrfField(csrf)
 				<input type="file" name="file" accept=".txt,.csv" required aria-label="Berkas daftar peserta (.txt atau .csv)" class="field field-sm flex-1"/>
 				<button type="submit" class="btn btn-secondary btn-sm">Unggah daftar</button>

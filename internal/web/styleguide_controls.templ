@@ -15,6 +15,9 @@ templ sgButtons() {
 				<button type="button" class="btn btn-primary btn-sm">Simpan</button>
 				<button type="button" class="btn btn-secondary btn-sm">Batal</button>
 				<button type="button" class="btn btn-danger-soft btn-sm">Hapus terpilih</button>
+				<button type="button" class="btn btn-danger-soft btn-icon btn-sm" aria-label="Hapus" title="Hapus">
+					@templ.Raw(iconSVG("trash", "size-4"))
+				</button>
 			</div>
 			<div class="flex flex-wrap items-center gap-3">
 				<button type="button" class="btn btn-primary">
@@ -28,9 +31,39 @@ templ sgButtons() {
 				<button type="button" class="btn btn-secondary btn-icon" aria-label="Cari" title="Cari">
 					@templ.Raw(iconSVG("search", "size-[18px]"))
 				</button>
-				<button type="button" class="btn btn-danger-soft btn-icon btn-sm" aria-label="Hapus" title="Hapus">
-					@templ.Raw(iconSVG("trash", "size-4"))
-				</button>
+			</div>
+			<div class="flex flex-wrap items-center gap-3">
+				<div class="btn-group" role="group" aria-label="Kelola">
+					<button type="button" class="btn btn-secondary">
+						@templ.Raw(iconSVG("book", "size-[18px]"))
+						Referensi
+					</button>
+					<button type="button" class="btn btn-secondary">
+						@templ.Raw(iconSVG("upload", "size-[18px]"))
+						Import
+					</button>
+					<button type="button" class="btn btn-secondary">
+						@templ.Raw(iconSVG("archive", "size-[18px]"))
+						Backup
+					</button>
+				</div>
+				<details class="menu" data-menu>
+					<summary class="btn btn-secondary">
+						@templ.Raw(iconSVG("printer", "size-[18px]"))
+						Cetak naskah
+						@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
+					</summary>
+					<div class="menu-panel">
+						<button type="button" class="menu-item">
+							@templ.Raw(iconSVG("clipboard", ""))
+							Tanpa kunci jawaban
+						</button>
+						<button type="button" class="menu-item">
+							@templ.Raw(iconSVG("key", ""))
+							Dengan kunci jawaban
+						</button>
+					</div>
+				</details>
 			</div>
 			<div class="overflow-x-auto">
 				<table class="w-full min-w-[36rem] text-left text-sm">
@@ -45,6 +78,8 @@ templ sgButtons() {
 						@sgRuleRow("btn btn-danger-soft", "Pemicu hapus di toolbar: Hapus terpilih, Reset")
 						@sgRuleRow("btn-sm", "Di dalam card, toolbar tabel, baris daftar")
 						@sgRuleRow("btn-icon", "Tombol ikon saja; wajib aria-label dan title")
+						@sgRuleRow("menu (details data-menu) + menu-item", "Satu aksi dengan beberapa varian (Cetak naskah: tanpa/dengan kunci) cukup satu tombol; variannya muncul sebagai menu. Jangan dijadikan tombol berderet")
+						@sgRuleRow("btn-group", "Header dengan banyak btn-secondary: kelompokkan yang sejenis (mis. Referensi, Import, Backup), role=\"group\" + aria-label. Kembali memakai pageBack di kiri judul")
 						@sgRuleRow("ikon size-[18px] / size-4 (btn-sm)", "Ikon di dalam tombol, di kiri label")
 					</tbody>
 				</table>
@@ -79,7 +114,7 @@ templ sgLinks() {
 					<tbody class="divide-y divide-slate-100">
 						@sgRuleRow("link", "Edit, Ubah, Detail, Kembali, Buka berkas")
 						@sgRuleRow("link-danger", "Hapus, Keluarkan; selalu disertai data-confirm")
-						@sgRuleRow("row-act", "Aksi per baris tabel: tombol kecil berikon di dalam row-acts. Aksi pertama memakai row-act-primary, aksi berbahaya row-act-danger + data-confirm")
+						@sgRuleRow("row-act", "Aksi per baris tabel: tombol kecil berikon di dalam row-acts. Warna menurut jenis aksi: row-act-primary, -edit, -state, -copy, -danger (lihat Tabel). Aksi berbahaya wajib data-confirm")
 					</tbody>
 				</table>
 			</div>
@@ -151,6 +186,17 @@ templ sgStatus() {
 				<div class="alert alert-ok">Peserta ditambahkan.</div>
 				<div class="alert alert-warn">Jadwal belum punya token.</div>
 				<div class="alert alert-err">Kode jurusan sudah dipakai.</div>
+			</div>
+			<div>
+				<p class="mb-2 text-sm font-bold text-slate-900">Status nomor soal</p>
+				<div class="flex flex-wrap items-center gap-1.5">
+					<span class="imp-no imp-no-ok">1</span>
+					<span class="imp-no imp-no-warn">2</span>
+					<span class="imp-no imp-no-bad">3</span>
+					<span class="imp-no imp-no-none">4</span>
+					<span class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600 text-sm font-semibold text-white qslot-incomplete">5</span>
+				</div>
+				<p class="mt-2 text-sm text-slate-600">imp-no-ok / -warn / -bad / -none di peta nomor halaman Validasi soal (siap, pengingat, bermasalah, tidak ada di berkas). qslot-incomplete memberi titik kuning pada nomor yang belum lengkap di halaman Soal. Panel tombol bawah halaman validasi memakai imp-savebar.</p>
 			</div>
 		</div>
 	}

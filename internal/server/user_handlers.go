@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"io"
+	"nalar/internal/paths"
 	"net/url"
 	"strconv"
 
@@ -122,7 +123,7 @@ func (a *App) handleUserCreate(c *fiber.Ctx) error {
 		return renderHTML(c, web.UserFormPage(view, groups, can, false, "", in.Username, in.Email, in.Name, in.RoleCode, in.IsActive, roles, userErrMsg(err), csrf))
 	}
 	a.audit(c, "user.create", in.Username, map[string]any{"role": in.RoleCode})
-	return createDone(c, "/adm/pengguna?ok="+url.QueryEscape("Pengguna dibuat"))
+	return createDone(c, paths.Admin+"/pengguna?ok="+url.QueryEscape("Pengguna dibuat"))
 }
 
 func (a *App) handleUserEdit(c *fiber.Ctx) error {
@@ -176,7 +177,7 @@ func (a *App) handleUserUpdate(c *fiber.Ctx) error {
 		return renderHTML(c, web.UserFormPage(view, groups, can, true, id.String(), in.Username, in.Email, in.Name, in.RoleCode, in.IsActive, roles, userErrMsg(err), csrf))
 	}
 	a.audit(c, "user.update", in.Username, nil)
-	return c.Redirect("/adm/pengguna?ok="+url.QueryEscape("Pengguna diperbarui"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/pengguna?ok="+url.QueryEscape("Pengguna diperbarui"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleUserDelete(c *fiber.Ctx) error {
@@ -196,7 +197,7 @@ func (a *App) handleUserDelete(c *fiber.Ctx) error {
 		return err
 	}
 	a.audit(c, "user.delete", "", map[string]any{"count": n})
-	return c.Redirect("/adm/pengguna?ok="+url.QueryEscape("Pengguna dihapus"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/pengguna?ok="+url.QueryEscape("Pengguna dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleUserImportTemplate(c *fiber.Ctx) error {

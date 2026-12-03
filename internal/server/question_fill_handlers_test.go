@@ -39,7 +39,7 @@ func TestBuildQuestionSlots(t *testing.T) {
 
 func TestBuildQuestionSlotsNoComposition(t *testing.T) {
 	slots := buildQuestionSlots(nil, nil)
-	if len(slots) != 0 || slotsHaveComposition(slots) {
+	if len(slots) != 0 {
 		t.Fatalf("tanpa komposisi tidak boleh ada nomor")
 	}
 }

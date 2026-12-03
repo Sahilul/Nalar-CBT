@@ -42,7 +42,7 @@ var typeCodes = map[string]question.Type{
 	"MCK": question.TypeMatrixCheck,
 	"KLP": question.TypeCategorize,
 	"RPG": question.TypeCloze,
-	"PGC": question.TypeImageChoice,
+	"PGC": question.TypeSingleChoice, // tipe lama, digabung ke PG
 	"LBL": question.TypeImageLabel,
 }
 
@@ -57,7 +57,7 @@ func TypeCodes() []string {
 	out := make([]string, 0, len(typeCodes))
 	for t := question.TypeSingleChoice; t <= question.TypeImageLabel; t++ {
 		for code, ty := range typeCodes {
-			if ty == t {
+			if ty == t && code != "PGC" {
 				out = append(out, code)
 				break
 			}
@@ -217,7 +217,8 @@ func (p *parser) run(lines []string) {
 				p.fail(lineNo, "urutan %q bukan angka", value)
 				continue
 			}
-			p.sequence = int32(n) //nolint:gosec // dibatasi ParseInt 32 bit		case "AUDIO":
+			p.sequence = int32(n) //nolint:gosec // dibatasi ParseInt 32 bit
+		case "AUDIO":
 			p.audioID = value
 		case "PLAY":
 			n, err := strconv.Atoi(value)
@@ -271,8 +272,9 @@ func (p *parser) run(lines []string) {
 
 // handleImage menangani baris IMG.
 func (p *parser) handleImage(value string, lineNo int) {
-	if p.typ == question.TypeImageChoice && len(p.options) > 0 {
-		p.options[len(p.options)-1].MediaID = value
+	// IMG setelah opsi PG/PGX menjadi gambar opsi itu (pengganti tipe PGC).
+	if (p.typ == question.TypeSingleChoice || p.typ == question.TypeMultipleChoice) && len(p.options) > 0 {
+		p.options[len(p.options)-1].Text += question.ImageHTML(value)
 		return
 	}
 	if p.imageID != "" {
@@ -372,7 +374,7 @@ func (p *parser) build() question.Question {
 func (p *parser) buildAnswer(q *question.Question) {
 	lines := p.answerLines
 	switch p.typ {
-	case question.TypeSingleChoice, question.TypeListening, question.TypeImageChoice:
+	case question.TypeSingleChoice, question.TypeListening:
 		if len(lines) > 0 {
 			q.AnswerKey.Choice = strings.TrimSpace(lines[0])
 		}

@@ -266,8 +266,12 @@ JAWAB: A`)
 	if len(q.Payload.Options) != 2 {
 		t.Fatalf("opsi = %d", len(q.Payload.Options))
 	}
-	if q.Payload.Options[0].MediaID != mediaID {
-		t.Fatalf("media opsi 1 = %q", q.Payload.Options[0].MediaID)
+	// PGC sudah digabung ke PG: gambar opsi jadi tag <img> di teks opsi.
+	if q.Type != question.TypeSingleChoice {
+		t.Fatalf("tipe = %v, ingin PG", q.Type)
+	}
+	if want := question.ImageHTML(mediaID); !strings.Contains(q.Payload.Options[0].Text, want) {
+		t.Fatalf("teks opsi 1 = %q, ingin berisi %q", q.Payload.Options[0].Text, want)
 	}
 }
 
@@ -296,8 +300,11 @@ PLAY: 2
 A:) Opsi satu
 B:) Opsi dua
 JAWAB: B`)
-	if len(res.Errors) == 0 {
-		t.Fatal("harus ada error audio tidak terdaftar")
+	if len(res.Errors) > 0 || len(res.Questions) != 1 {
+		t.Fatalf("galat=%v soal=%d", res.Errors, len(res.Questions))
+	}
+	if q := res.Questions[0]; q.Payload.AudioID != mediaID || q.AnswerKey.Choice != "B" {
+		t.Fatalf("audio=%q kunci=%q", q.Payload.AudioID, q.AnswerKey.Choice)
 	}
 }
 
@@ -399,10 +406,10 @@ JAWAB: A`)
 
 func TestTypeCodes(t *testing.T) {
 	codes := TypeCodes()
-	if len(codes) != 16 {
-		t.Fatalf("kode = %d, ingin 16", len(codes))
+	if len(codes) != 15 {
+		t.Fatalf("kode = %d, ingin 15", len(codes))
 	}
-	if codes[0] != "PG" || codes[15] != "LBL" {
+	if codes[0] != "PG" || codes[14] != "LBL" {
 		t.Fatalf("urutan kode = %v", codes)
 	}
 }

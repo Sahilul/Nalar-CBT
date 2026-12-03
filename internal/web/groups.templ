@@ -1,6 +1,9 @@
 package web
 
-import "fmt"
+import (
+	"nalar/internal/paths"
+	"fmt"
+)
 
 // GroupNode adalah group dengan kedalaman untuk tampilan tree.
 type GroupNode struct {
@@ -29,8 +32,8 @@ templ groupListBody(nodes []GroupNode, parents []SelectOption, flash, errMsg, cs
 			<h1 class="page-title">Group</h1>
 			<div class="flex items-center gap-3">
 				if can("group.create") {
-					@ImportDialog(TableUpload{Label: "Import Excel", Title: "Import group", URL: "/adm/group/import", Template: "/adm/group/template", Accept: ".xlsx"}, csrf)
-					@CreateDialog("Tambah group", "/adm/group/baru", csrf, GroupFields(parents))
+					@ImportDialog(TableUpload{Label: "Import Excel", Title: "Import group", URL: paths.Admin + "/group/import", Template: paths.Admin + "/group/template", Accept: ".xlsx"}, csrf)
+					@CreateDialog("Tambah group", paths.Admin + "/group/baru", csrf, GroupFields(parents))
 				}
 			</div>
 		</div>
@@ -40,7 +43,7 @@ templ groupListBody(nodes []GroupNode, parents []SelectOption, flash, errMsg, cs
 		if errMsg != "" {
 			<div class="alert alert-err">{ errMsg }</div>
 		}
-		<form id="grp-bulk" method="post" action="/adm/group/hapus" hidden>
+		<form id="grp-bulk" method="post" action={ templ.SafeURL(paths.Admin + "/group/hapus") } hidden>
 			@csrfField(csrf)
 		</form>
 		<div class="card overflow-hidden" data-client-rows>
@@ -89,16 +92,16 @@ templ groupListBody(nodes []GroupNode, parents []SelectOption, flash, errMsg, cs
 								<td class="text-right font-mono text-slate-600">{ fmtInt(int(n.MemberCount)) }</td>
 								<td class="whitespace-nowrap text-right">
 									<div class="row-acts">
-										<a href={ templ.SafeURL("/adm/group/" + n.ID + "/anggota") } class="row-act row-act-primary">
+										<a href={ templ.SafeURL(paths.Admin + "/group/" + n.ID + "/anggota") } class="row-act row-act-primary">
 											@templ.Raw(iconSVG("users", ""))
 											Anggota
 										</a>
-										<a href={ templ.SafeURL("/adm/group/" + n.ID + "/edit") } class="row-act">
+										<a href={ templ.SafeURL(paths.Admin + "/group/" + n.ID + "/edit") } class="row-act row-act-edit">
 											@templ.Raw(iconSVG("pen", ""))
 											Edit
 										</a>
 										if can("group.delete") {
-											<form method="post" action="/adm/group/hapus" class="contents" data-confirm={ "Hapus group " + n.Name + "? Tindakan ini tidak dapat dibatalkan." }>
+											<form method="post" action={ templ.SafeURL(paths.Admin + "/group/hapus") } class="contents" data-confirm={ "Hapus group " + n.Name + "? Tindakan ini tidak dapat dibatalkan." }>
 												@csrfField(csrf)
 												<input type="hidden" name="ids" value={ n.ID }/>
 												<button type="submit" class="row-act row-act-danger">
@@ -147,7 +150,7 @@ templ groupFormBody(g *GroupFormView, parents []SelectOption, errMsg, csrf strin
 				</select>
 			</div>
 			<div class="flex justify-between">
-				<a href="/adm/group" class="btn btn-secondary">Batal</a>
+				<a href={ templ.SafeURL(paths.Admin + "/group") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>
 			</div>
 		</form>
@@ -170,7 +173,7 @@ templ groupMemberBody(groupName, groupID string, members []GroupMemberView, majo
 	<div class="space-y-5">
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-3">
-				@pageBack("/adm/group", "Kembali ke daftar group")
+				@pageBack(paths.Admin + "/group", "Kembali ke daftar group")
 				<div>
 					<h1 class="page-title">Anggota: { groupName }</h1>
 					<p class="mt-0.5 text-sm text-slate-600"><span class="font-mono font-bold text-slate-900">{ fmtInt(len(members)) }</span> anggota</p>
@@ -198,7 +201,7 @@ templ groupMemberBody(groupName, groupID string, members []GroupMemberView, majo
 		if errMsg != "" {
 			<div class="alert alert-err">{ errMsg }</div>
 		}
-		<form id="gm-bulk" method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota/hapus") } hidden>
+		<form id="gm-bulk" method="post" action={ templ.SafeURL(paths.Admin + "/group/" + groupID + "/anggota/hapus") } hidden>
 			@csrfField(csrf)
 		</form>
 		<div class="card overflow-hidden" data-client-rows>
@@ -246,7 +249,7 @@ templ groupMemberBody(groupName, groupID string, members []GroupMemberView, majo
 								<td class="text-slate-600">{ m.MajorName }</td>
 								if can("group.update") {
 									<td class="whitespace-nowrap text-right">
-										<form method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota/hapus") } class="row-acts" data-confirm={ "Keluarkan " + m.Name + " dari group ini?" }>
+										<form method="post" action={ templ.SafeURL(paths.Admin + "/group/" + groupID + "/anggota/hapus") } class="row-acts" data-confirm={ "Keluarkan " + m.Name + " dari group ini?" }>
 											@csrfField(csrf)
 											<input type="hidden" name="ids" value={ m.ID }/>
 											<button type="submit" class="row-act row-act-danger">
@@ -277,9 +280,9 @@ func groupIndent(depth int) string {
 
 func groupFormAction(g *GroupFormView) string {
 	if g != nil && g.ID != "" {
-		return "/adm/group/" + g.ID + "/edit"
+		return paths.Admin + "/group/" + g.ID + "/edit"
 	}
-	return "/adm/group/baru"
+	return paths.Admin + "/group/baru"
 }
 
 func groupName(g *GroupFormView) string {

@@ -1,6 +1,9 @@
 package web
 
-import "net/url"
+import (
+	"nalar/internal/paths"
+	"net/url"
+)
 
 // AuditRow adalah satu baris log audit.
 type AuditRow struct {
@@ -25,7 +28,7 @@ templ auditBody(rows []AuditRow, q string, page int, total int64, perPage int) {
 		</div>
 		<div class="card overflow-hidden">
 			<div class="border-b border-slate-100 px-5 py-4">
-				<form method="get" action="/adm/audit" data-autosearch class="max-w-md">
+				<form method="get" action={ templ.SafeURL(paths.Admin + "/audit") } data-autosearch class="max-w-md">
 					<label class="relative block">
 						<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
 							@templ.Raw(iconSVG("search", "size-[18px]"))
@@ -72,7 +75,7 @@ templ auditBody(rows []AuditRow, q string, page int, total int64, perPage int) {
 				</table>
 			</div>
 			<div class="border-t border-slate-100 px-5 py-3.5">
-				@pagerSized(page, total, perPage, "/adm/audit?"+url.Values{"q": {q}}.Encode())
+				@pagerSized(page, total, perPage, paths.Admin + "/audit?"+url.Values{"q": {q}}.Encode())
 			</div>
 		</div>
 	</div>

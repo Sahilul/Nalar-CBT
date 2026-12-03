@@ -1,6 +1,7 @@
 package server
 
 import (
+	"nalar/internal/paths"
 	"net/url"
 	"strconv"
 	"strings"
@@ -84,5 +85,5 @@ func (a *App) handleHakAksesSave(c *fiber.Ctx) error {
 		}
 	}
 	a.audit(c, "setting.hak_akses", "", nil)
-	return c.Redirect("/adm/hak-akses?ok="+url.QueryEscape("Hak akses disimpan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/hak-akses?ok="+url.QueryEscape("Hak akses disimpan"), fiber.StatusSeeOther)
 }

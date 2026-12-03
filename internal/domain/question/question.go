@@ -1,4 +1,4 @@
-// Package question mendefinisikan 16 tipe soal Nalar CBT beserta struktur
+// Package question mendefinisikan tipe soal Nalar CBT beserta struktur
 // payload, kunci jawaban, dan validator per tipe.
 //
 // Payload dan kunci jawaban disimpan sebagai JSONB bertipe di kolom
@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"nalar/internal/paths"
+	"strings"
 )
 
 // Type adalah kode tipe soal 1..16 sesuai PLAN.md §1.4.
@@ -31,8 +33,9 @@ const (
 	TypeMatrixCheck    Type = 12 // Table matrix checkbox
 	TypeCategorize     Type = 13 // Mengelompokkan
 	TypeCloze          Type = 14 // Put blank space
-	TypeImageChoice    Type = 15 // Pilihan ganda citra
-	TypeImageLabel     Type = 16 // Image labeling
+	// Kode 15 (pilihan ganda citra) dihapus 2026-12-03 dan digabung ke PG;
+	// lihat LegacyType dan docs/spec/import-word.md §5.
+	TypeImageLabel Type = 16 // Image labeling
 )
 
 // ErrInvalid menandai payload/kunci jawaban yang tidak valid.
@@ -63,20 +66,66 @@ var infos = map[Type]Info{
 	TypeMatrixCheck:    {TypeMatrixCheck, "", "matrix_check", "Matrix checkbox", false, false},
 	TypeCategorize:     {TypeCategorize, "", "categorize", "Mengelompokkan", false, false},
 	TypeCloze:          {TypeCloze, "", "cloze", "Isi rumpang", false, false},
-	TypeImageChoice:    {TypeImageChoice, "", "image_choice", "Pilihan ganda citra", false, false},
 	TypeImageLabel:     {TypeImageLabel, "", "image_label", "Label gambar", false, false},
 }
 
-// AllTypes mengembalikan 16 tipe berurutan.
+// legacyImageChoice adalah kode tipe pilihan ganda citra yang sudah dihapus.
+const legacyImageChoice Type = 15
+
+// AllTypes mengembalikan tipe soal yang berlaku, urut kode.
 func AllTypes() []Type {
-	out := make([]Type, 0, 16)
+	out := make([]Type, 0, len(infos))
 	for t := TypeSingleChoice; t <= TypeImageLabel; t++ {
-		out = append(out, t)
+		if t.Valid() {
+			out = append(out, t)
+		}
 	}
 	return out
 }
 
-// Valid melaporkan apakah t berada pada rentang 1..16.
+// LegacyType memetakan kode tipe lama ke tipe yang berlaku: 15 (pilihan
+// ganda citra) menjadi pilihan ganda. Dipakai importer dan data lama.
+func LegacyType(t Type) Type {
+	if t == legacyImageChoice {
+		return TypeSingleChoice
+	}
+	return t
+}
+
+// UpgradeLegacyPayload mengubah soal bertipe lama ke tipe yang berlaku.
+// Pilihan ganda citra (15) menjadi PG dengan gambar opsi dipindah ke teks
+// opsi, sama dengan migrasi 0024. Tipe lain dikembalikan apa adanya.
+func UpgradeLegacyPayload(t Type, payload json.RawMessage) (Type, json.RawMessage, error) {
+	if t != legacyImageChoice {
+		return t, payload, nil
+	}
+	var p Payload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return 0, nil, fmt.Errorf("payload pilihan ganda citra: %w", err)
+	}
+	for i := range p.Options {
+		p.Options[i].Text += ImageHTML(p.Options[i].MediaID)
+		p.Options[i].MediaID = ""
+	}
+	out, err := json.Marshal(p)
+	if err != nil {
+		return 0, nil, err
+	}
+	return TypeSingleChoice, out, nil
+}
+
+// ImageHTML adalah tag gambar Media untuk disisipkan di teks soal atau opsi,
+// sama dengan yang disisipkan editor. Opsi bergambar ditulis begini (bukan
+// lewat Option.MediaID) supaya bisa disunting di editor PG/PGX.
+func ImageHTML(mediaID string) string {
+	id := strings.TrimSpace(mediaID)
+	if id == "" {
+		return ""
+	}
+	return `<img src="` + paths.Admin + `/media/` + id + `/file" alt="" data-media-id="` + id + `">`
+}
+
+// Valid melaporkan apakah t adalah tipe soal yang berlaku.
 func (t Type) Valid() bool {
 	_, ok := infos[t]
 	return ok

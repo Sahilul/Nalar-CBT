@@ -38,14 +38,33 @@ tanda centang.
 
 1. Buka **Banksoal**, klik **Tambah bank**.
 2. Isi kode, nama, mata pelajaran, dan deskripsi. Kode bank harus unik.
-3. Buka bank, lalu tambah soal. Tipe soal yang tersedia: pilihan ganda,
-   pilihan ganda kompleks, benar/salah, menjodohkan, isian singkat, esai,
-   dan tipe matriks.
-4. Setiap soal bisa diberi media (gambar atau audio) lewat menu **Media**.
-5. Kunci jawaban diisi pada tab **Kunci**. Soal esai tidak punya kunci
-   otomatis dan dikoreksi manual.
-6. Klik **Cetak** untuk membuat naskah siap cetak. Tambahkan `?kunci=1` pada
-   URL untuk menyertakan kunci jawaban.
+3. Isi **Komposisi soal per tipe** (wajib, minimal satu tipe): jumlah soal,
+   bobot, dan untuk pilihan ganda serta pilihan ganda kompleks **jumlah
+   pilihan** jawaban bawaan. Nomor soal disusun dari komposisi ini.
+4. Buka bank, lalu isi soal per nomor. Opsi pilihan ganda boleh berupa gambar.
+5. Soal Listening yang belum punya audio dan soal label gambar yang titiknya
+   belum diatur ditandai titik kuning (belum lengkap). Cek kesiapan jadwal
+   menolaknya sampai dilengkapi.
+6. Klik **Cetak naskah** lalu pilih tanpa atau dengan kunci jawaban.
+
+### Mengisi soal lewat Word
+
+1. Di halaman Soal, klik **Import**, lalu **Unduh templat > Word, sesuai
+   komposisi bank**. Templat berisi satu tabel per nomor; nomor yang sudah
+   berisi soal ikut tertulis.
+2. Isi teks soal, opsi, dan baris **Kunci** di Word. Cara menulis kunci tiap
+   tipe ada di halaman pertama templat. Gambar disisipkan sejajar dengan teks;
+   rumus memakai **Sisipkan > Persamaan**.
+3. Unggah berkasnya di modal **Import**, lalu klik **Periksa soal**.
+4. Halaman **Validasi soal** menampilkan setiap nomor seperti di CBT. Nomor
+   merah bermasalah dan ditunjukkan letaknya di Word (tabel dan baris);
+   nomor kuning berisi pengingat. Perbaiki di Word lalu **Unggah ulang**, atau
+   klik **Simpan** untuk menyimpan nomor yang valid. Nomor yang sudah berisi
+   soal akan ditimpa; nomor yang bermasalah dilewati.
+5. Audio Listening diunggah di editor soal setelah impor.
+
+Berkas Word dari templat aplikasi CBT lain (baris TS, KJ, ABS, KD) juga bisa
+diimpor tanpa diedit.
 
 ## 4. Menyiapkan jadwal ujian
 

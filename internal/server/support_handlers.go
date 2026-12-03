@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"nalar/internal/paths"
 	"net/url"
 	"strings"
 
@@ -98,7 +99,7 @@ func (a *App) handleSupportCreate(c *fiber.Ctx) error {
 		return a.renderSupportForm(c, view, supportErrMsg(err))
 	}
 	a.audit(c, "support.create", id.String(), map[string]any{"bank": bankID.String(), "kind": in.Kind})
-	return c.Redirect("/adm/banksoal/"+bankID.String()+"/referensi?ok="+url.QueryEscape("Referensi ditambahkan"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/banksoal/"+bankID.String()+"/referensi?ok="+url.QueryEscape("Referensi ditambahkan"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleSupportEdit(c *fiber.Ctx) error {
@@ -152,7 +153,7 @@ func (a *App) handleSupportUpdate(c *fiber.Ctx) error {
 		return a.renderSupportForm(c, view, supportErrMsg(err))
 	}
 	a.audit(c, "support.update", sid.String(), map[string]any{"bank": bankID.String()})
-	return c.Redirect("/adm/banksoal/"+bankID.String()+"/referensi?ok="+url.QueryEscape("Referensi diperbarui"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/banksoal/"+bankID.String()+"/referensi?ok="+url.QueryEscape("Referensi diperbarui"), fiber.StatusSeeOther)
 }
 
 func (a *App) handleSupportDelete(c *fiber.Ctx) error {
@@ -162,13 +163,13 @@ func (a *App) handleSupportDelete(c *fiber.Ctx) error {
 	}
 	ids := collectIDs(c)
 	if len(ids) == 0 {
-		return c.Redirect("/adm/banksoal/"+bankID.String()+"/referensi?err="+url.QueryEscape("Tidak ada referensi dipilih"), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/banksoal/"+bankID.String()+"/referensi?err="+url.QueryEscape("Tidak ada referensi dipilih"), fiber.StatusSeeOther)
 	}
 	if err := a.supports.Delete(c.UserContext(), ids); err != nil {
-		return c.Redirect("/adm/banksoal/"+bankID.String()+"/referensi?err="+url.QueryEscape(supportErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(paths.Admin+"/banksoal/"+bankID.String()+"/referensi?err="+url.QueryEscape(supportErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "support.delete", "", map[string]any{"bank": bankID.String(), "count": len(ids)})
-	return c.Redirect("/adm/banksoal/"+bankID.String()+"/referensi?ok="+url.QueryEscape("Referensi dihapus"), fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/banksoal/"+bankID.String()+"/referensi?ok="+url.QueryEscape("Referensi dihapus"), fiber.StatusSeeOther)
 }
 
 func (a *App) renderSupportForm(c *fiber.Ctx, s *web.SupportFormView, errMsg string) error {

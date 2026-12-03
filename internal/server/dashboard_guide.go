@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"nalar/internal/paths"
 
 	"nalar/internal/web"
 )
@@ -24,36 +25,36 @@ func (a *App) dashboardGuide(ctx context.Context, can web.CanFunc) []web.DashGui
 		{
 			Title: "Atur identitas sekolah",
 			Desc:  "Nama, kota, alamat, dan logo dipakai pada kop naskah cetak.",
-			Href:  "/adm/setting",
+			Href:  paths.Admin + "/setting",
 			Done:  a.settingFilled(ctx, "school.name"),
 		},
 		{
 			Title: "Tambah data master",
 			Desc:  "Agama, jurusan, dan mata pelajaran sebagai dasar bank soal.",
-			Href:  "/adm/matpel",
+			Href:  paths.Admin + "/matpel",
 			Done:  a.masterFilled(ctx),
 		},
 		{
 			Title: "Impor peserta",
 			Desc:  "Masukkan data peserta beserta nomor ujian dan foto.",
-			Href:  "/adm/peserta",
+			Href:  paths.Admin + "/peserta",
 			Done:  students > 0,
 		},
 		{
 			Title: "Buat bank soal",
 			Desc:  "Kumpulkan soal per mata pelajaran beserta kunci jawabannya.",
-			Href:  "/adm/banksoal",
+			Href:  paths.Admin + "/banksoal",
 			Done:  banks > 0 && questions > 0,
 		},
 		{
 			Title: "Susun event dan jadwal",
 			Desc:  "Tentukan ruang, sesi, jadwal, dan token ujian.",
-			Href:  "/adm/jadwal",
+			Href:  paths.Admin + "/jadwal",
 			Done:  events > 0 && schedules > 0,
 		}, {
 			Title: "Pantau dan koreksi",
 			Desc:  "Ikuti progres peserta, koreksi esai, lalu terbitkan hasil.",
-			Href:  "/adm/monitor",
+			Href:  paths.Admin + "/monitor",
 			Done:  false,
 		},
 	}
@@ -71,17 +72,17 @@ func (a *App) dashboardGuide(ctx context.Context, can web.CanFunc) []web.DashGui
 // permForHref memetakan href panduan ke izin yang dibutuhkan.
 func permForHref(href string) string {
 	switch href {
-	case "/adm/setting":
+	case paths.Admin + "/setting":
 		return "setting.view"
-	case "/adm/matpel":
+	case paths.Admin + "/matpel":
 		return "matpel.view"
-	case "/adm/peserta":
+	case paths.Admin + "/peserta":
 		return "peserta.view"
-	case "/adm/banksoal":
+	case paths.Admin + "/banksoal":
 		return "bank.view"
-	case "/adm/jadwal":
+	case paths.Admin + "/jadwal":
 		return "jadwal.view"
-	case "/adm/monitor":
+	case paths.Admin + "/monitor":
 		return "monitor.view"
 	}
 	return ""

@@ -35,7 +35,7 @@ async function adminLogin(page) {
   await page.fill('input[name="username"]', ADMIN_USER);
   await page.fill('input[name="password"]', ADMIN_PASS);
   await page.click('button[type="submit"]');
-  await page.waitForURL(/\/adm/);
+  await page.waitForURL(/\/dapur/);
 }
 
 test.describe('alur admin', () => {
@@ -48,14 +48,14 @@ test.describe('alur admin', () => {
   test('halaman jadwal dapat dibuka', async ({ page }) => {
     test.skip(!ADMIN_PASS, 'ADMIN_PASS belum diisi');
     await adminLogin(page);
-    await page.goto(`${BASE}/adm/jadwal`);
+    await page.goto(`${BASE}/dapur/jadwal`);
     await expect(page.locator('body')).toContainText('Jadwal');
   });
 
   test('halaman hasil ujian dapat dibuka', async ({ page }) => {
     test.skip(!ADMIN_PASS, 'ADMIN_PASS belum diisi');
     await adminLogin(page);
-    await page.goto(`${BASE}/adm/hasil`);
+    await page.goto(`${BASE}/dapur/hasil`);
     await expect(page.locator('body')).toContainText('Hasil');
   });
 });

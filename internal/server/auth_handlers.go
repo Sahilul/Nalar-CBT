@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"nalar/internal/paths"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -23,25 +24,43 @@ func (a *App) registerAuthRoutes(f *fiber.App) {
 }
 
 func (a *App) handleLoginForm(c *fiber.Ctx) error {
+	// Sudah login: alamat yang sama menampilkan Dashboard (rute "/" di grup
+	// admin, dijalankan lewat c.Next bersama middleware grupnya).
+	if id := c.Cookies(authmw.CookieName); id != "" {
+		if _, err := a.auth.SessionStore().Get(c.UserContext(), id); err == nil {
+			return c.Next()
+		}
+	}
+	csrf, err := loginCSRF(c)
+	if err != nil {
+		return err
+	}
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.LoginPage(a.loginBrand(c), "", "", csrf))
+}
+
+// loginCSRF memakai token form login yang ada (atau membuat baru bila cookie
+// sudah habis) dan selalu memperpanjang umur cookie-nya. Dipanggil setiap
+// form login dirender, termasuk saat menampilkan pesan galat, supaya form
+// yang tampil tidak pernah membawa token kosong.
+func loginCSRF(c *fiber.Ctx) (string, error) {
 	csrf := c.Cookies(loginCSRFCookie)
 	if csrf == "" {
 		id, err := auth.NewID()
 		if err != nil {
-			return err
+			return "", err
 		}
 		csrf = id
-		c.Cookie(&fiber.Cookie{
-			Name:     loginCSRFCookie,
-			Value:    csrf,
-			HTTPOnly: true,
-			SameSite: fiber.CookieSameSiteLaxMode,
-			Path:     "/",
-			MaxAge:   600,
-		})
 	}
-
-	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.LoginPage(a.loginBrand(c), "", "", csrf))
+	c.Cookie(&fiber.Cookie{
+		Name:     loginCSRFCookie,
+		Value:    csrf,
+		HTTPOnly: true,
+		SameSite: fiber.CookieSameSiteLaxMode,
+		Path:     "/",
+		MaxAge:   2 * 60 * 60,
+	})
+	return csrf, nil
 }
 
 // loginBrand mengambil identitas instansi untuk kepala halaman login.
@@ -95,11 +114,14 @@ func (a *App) handleLoginSubmit(c *fiber.Ctx) error {
 
 	a.log.Info("login berhasil", "username", sess.Username, "role", sess.RoleCode, "ip", c.IP())
 	a.auditAs(c, sess.UserID, sess.Username, "auth.login", "users", sess.UserID, map[string]any{"role": sess.RoleCode})
-	return c.Redirect("/adm/", fiber.StatusFound)
+	return c.Redirect(paths.Admin+"/", fiber.StatusFound)
 }
 
 func (a *App) renderLoginError(c *fiber.Ctx, username, msg string) error {
-	csrf := c.Cookies(loginCSRFCookie)
+	csrf, err := loginCSRF(c)
+	if err != nil {
+		return err
+	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	c.Status(fiber.StatusUnauthorized)
 	return renderHTML(c, web.LoginPage(a.loginBrand(c), username, msg, csrf))

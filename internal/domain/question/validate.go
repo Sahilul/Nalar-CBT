@@ -11,7 +11,7 @@ func invalid(format string, args ...any) error {
 
 func (p Payload) validate(t Type) error {
 	switch t {
-	case TypeSingleChoice, TypeListening, TypeImageChoice:
+	case TypeSingleChoice, TypeListening:
 		return p.validateChoice(t)
 	case TypeEssay, TypeAgreeDisagree:
 		if strings.TrimSpace(p.Text) == "" {
@@ -130,22 +130,34 @@ func (p Payload) validateChoice(t Type) error {
 			return invalid("opsi %q kosong", o.Key)
 		}
 	}
-	if t == TypeImageChoice {
-		for _, o := range p.Options {
-			if strings.TrimSpace(o.MediaID) == "" {
-				return invalid("opsi %q harus berupa gambar", o.Key)
+	// Listening tanpa audio boleh disimpan (mis. hasil impor Word); soal
+	// ditandai belum lengkap dan diblok di cek kesiapan jadwal. Lihat Incomplete.
+	return nil
+}
+
+// Incomplete mengembalikan bagian soal yang masih harus dilengkapi di
+// editor sebelum soal dipakai ujian. Kosong berarti soal lengkap.
+func (q Question) Incomplete() []string {
+	var out []string
+	switch q.Type {
+	case TypeListening:
+		if strings.TrimSpace(q.Payload.AudioID) == "" {
+			out = append(out, "audio belum diunggah")
+		}
+	case TypeImageLabel:
+		for _, l := range q.Payload.Labels {
+			if l.X == 0 && l.Y == 0 {
+				out = append(out, "posisi titik label belum diatur")
+				break
 			}
 		}
 	}
-	if t == TypeListening && strings.TrimSpace(p.AudioID) == "" {
-		return invalid("audio wajib diunggah")
-	}
-	return nil
+	return out
 }
 
 func (k AnswerKey) validate(t Type, p Payload) error {
 	switch t {
-	case TypeSingleChoice, TypeListening, TypeImageChoice:
+	case TypeSingleChoice, TypeListening:
 		if strings.TrimSpace(k.Choice) == "" {
 			return invalid("kunci jawaban wajib dipilih")
 		}

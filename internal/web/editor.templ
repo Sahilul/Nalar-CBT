@@ -1,5 +1,7 @@
 package web
 
+import "nalar/internal/paths"
+
 // RichTextEditor merender editor rich text berbasis contenteditable.
 // Nilai disimpan di hidden input bernama name (HTML), dan pratinjau
 // merender rumus KaTeX dari penanda $...$ / $$...$$.
@@ -58,9 +60,9 @@ templ MediaField(name, value, kind string) {
 		<div class="media-field-preview" data-media-preview>
 			if value != "" {
 				if kind == "audio" {
-					<audio controls preload="none" src={ templ.SafeURL("/adm/media/" + value + "/file") }></audio>
+					<audio controls preload="none" src={ templ.SafeURL(paths.Admin + "/media/" + value + "/file") }></audio>
 				} else {
-					<img src={ templ.SafeURL("/adm/media/" + value + "/file") } alt=""/>
+					<img src={ templ.SafeURL(paths.Admin + "/media/" + value + "/file") } alt=""/>
 				}
 			} else {
 				<span class="text-xs text-slate-500">Belum ada { mediaKindLabel(kind) }</span>

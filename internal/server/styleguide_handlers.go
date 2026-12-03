@@ -2,6 +2,7 @@ package server
 
 import (
 	"github.com/gofiber/fiber/v2"
+	"nalar/internal/paths"
 
 	"nalar/internal/http/authmw"
 	"nalar/internal/web"
@@ -22,7 +23,7 @@ func (a *App) handleStyleguideDemo(c *fiber.Ctx) error {
 	if fromModal(c) {
 		return modalFail(c, msg)
 	}
-	return c.Redirect("/adm/acuan-ui?err=1#modal", fiber.StatusSeeOther)
+	return c.Redirect(paths.Admin+"/acuan-ui?err=1#modal", fiber.StatusSeeOther)
 }
 
 func (a *App) handleStyleguide(c *fiber.Ctx) error {

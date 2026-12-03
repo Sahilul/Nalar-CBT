@@ -1,5 +1,7 @@
 package web
 
+import "nalar/internal/paths"
+
 // UserRow adalah baris tabel pengguna.
 type UserRow struct {
 	ID          string
@@ -55,7 +57,7 @@ func userTableConfig(rows []UserRow, roles []RoleOption, q, roleFilter string, p
 	}
 	return TableConfig{
 		Title:    "Pengguna",
-		BasePath: "/adm/pengguna",
+		BasePath: paths.Admin + "/pengguna",
 		Columns: []TableColumn{
 			{Key: "username", Label: "Username", Mono: true, Nowrap: true},
 			{Key: "name", Label: "Nama"},
@@ -66,7 +68,7 @@ func userTableConfig(rows []UserRow, roles []RoleOption, q, roleFilter string, p
 		},
 		Rows:              out,
 		Selectable:        true,
-		Actions:           []TableAction{{Label: "Edit", Href: "/adm/pengguna/{id}/edit", Perm: "user.update"}},
+		Actions:           []TableAction{{Label: "Edit", Href: paths.Admin + "/pengguna/{id}/edit", Perm: "user.update"}},
 		BulkActions:       []TableAction{{Label: "Hapus terpilih", Method: "post", Perm: "user.delete", Danger: true}},
 		Query:             q,
 		Page:              page,
@@ -77,11 +79,11 @@ func userTableConfig(rows []UserRow, roles []RoleOption, q, roleFilter string, p
 		CSRF:              csrf,
 		EmptyText:         "Belum ada pengguna yang cocok. Ubah pencarian atau tambah pengguna baru.",
 		SearchPlaceholder: "Cari username / nama",
-		CreateURL:         "/adm/pengguna/baru",
+		CreateURL:         paths.Admin + "/pengguna/baru",
 		CreatePerm:        "user.create",
 		CreateForm:        UserFields(roles),
 		CreateTitle:       "Tambah pengguna",
-		Links:             []TableAction{{Label: "Import Excel", Href: "/adm/pengguna/import", Perm: "user.create"}},
+		Links:             []TableAction{{Label: "Import Excel", Href: paths.Admin + "/pengguna/import", Perm: "user.create"}},
 		Filters:           []TableFilter{{Name: "role", Label: "role", Value: roleFilter, Options: roleOpts}},
 	}
 }
@@ -139,7 +141,7 @@ templ userFormBody(isEdit bool, id, username, email, name, roleCode string, isAc
 				Aktif
 			</label>
 			<div class="flex justify-between">
-				<a href="/adm/pengguna" class="btn btn-secondary">Batal</a>
+				<a href={ templ.SafeURL(paths.Admin + "/pengguna") } class="btn btn-secondary">Batal</a>
 				<button type="submit" class="btn btn-primary">Simpan</button>
 			</div>
 		</form>
@@ -148,9 +150,9 @@ templ userFormBody(isEdit bool, id, username, email, name, roleCode string, isAc
 
 func userFormAction(isEdit bool, id string) string {
 	if isEdit {
-		return "/adm/pengguna/" + id + "/edit"
+		return paths.Admin + "/pengguna/" + id + "/edit"
 	}
-	return "/adm/pengguna/baru"
+	return paths.Admin + "/pengguna/baru"
 }
 
 // UserImportPage adalah halaman upload Excel pengguna.
@@ -168,7 +170,7 @@ templ userImportBody(errMsg string, report []ImportError, csrf string) {
 	<div class="mx-auto max-w-2xl">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 			<h1 class="page-title">Import Pengguna</h1>
-			<a href="/adm/pengguna" class="btn btn-secondary">
+			<a href={ templ.SafeURL(paths.Admin + "/pengguna") } class="btn btn-secondary">
 				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
 				Kembali
 			</a>
@@ -176,7 +178,7 @@ templ userImportBody(errMsg string, report []ImportError, csrf string) {
 		if errMsg != "" {
 			<div class="alert alert-err mb-4">{ errMsg }</div>
 		}
-		<form method="post" action="/adm/pengguna/import" enctype="multipart/form-data" class="card space-y-4 p-6">
+		<form method="post" action={ templ.SafeURL(paths.Admin + "/pengguna/import") } enctype="multipart/form-data" class="card space-y-4 p-6">
 			@csrfField(csrf)
 			<p class="text-sm text-slate-600">Format kolom: <code class="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-700">username, nama, email, role, password</code>. Baris pertama adalah header.</p>
 			<div>

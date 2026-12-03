@@ -3,6 +3,9 @@
 (function () {
   "use strict";
 
+  // Alamat dasar area admin (paths.Admin), dari <meta name="admin-base">.
+  var ADM = (document.querySelector('meta[name="admin-base"]') || {}).content || "/dapur";
+
   var root = document.querySelector("[data-page]");
   if (!root) return;
 
@@ -40,7 +43,8 @@
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
     logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4"/><path d="M6 12h10"/>'
   };
-  // rowAct(label, act, variant, icon, attrs): variant "" | "primary" | "danger".
+  // rowAct(label, act, variant, icon, attrs): variant "" | "primary" | "edit" |
+  // "state" | "copy" | "danger" (arti warna: Acuan UI, bagian Tabel).
   function rowAct(label, act, variant, icon, attrs) {
     var svg = icon && ICON[icon] ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[icon] + "</svg>" : "";
     return '<button type="button" class="row-act' + (variant ? " row-act-" + variant : "") + '" data-act="' + act + '"' + (attrs || "") + ">" + svg + esc(label) + "</button>";
@@ -65,7 +69,7 @@
   var TYPES = {
     1: "Pilihan ganda", 2: "Uraian", 3: "Listening", 4: "PG kompleks", 5: "Menjodohkan",
     6: "Isian singkat", 7: "Mengurutkan", 8: "Benar/Salah", 9: "Setuju/Tidak", 10: "Menjodohkan banyak",
-    11: "Matriks teks", 12: "Matriks checkbox", 13: "Mengelompokkan", 14: "Isi rumpang", 15: "PG citra", 16: "Label gambar"
+    11: "Matriks teks", 12: "Matriks checkbox", 13: "Mengelompokkan", 14: "Isi rumpang", 16: "Label gambar"
   };
 
   // ---------- notifikasi ----------
@@ -255,9 +259,9 @@
         var btns = "";
         if (act) {
           if (r.blocked || r.status === "blocked") btns += rowAct("Buka blokir", "unblock", "primary", "lock");
-          if (running) btns += rowAct("Tambah waktu", "extend", "", "clock");
+          if (running) btns += rowAct("Tambah waktu", "extend", "state", "clock");
         }
-        if (fin && running) btns += rowAct("Selesaikan", "finish", "", "filecheck");
+        if (fin && running) btns += rowAct("Selesaikan", "finish", "state", "filecheck");
         if (act) {
           btns += rowAct("Reset", "reset", "danger", "x");
         }
@@ -276,7 +280,7 @@
 
     function loadNotStarted() {
       if (!sid) return;
-      get("/adm/monitor/not-started?schedule_id=" + encodeURIComponent(sid) + sfQS()).then(function (j) {
+      get(ADM + "/monitor/not-started?schedule_id=" + encodeURIComponent(sid) + sfQS()).then(function (j) {
         var list = j.students || [];
         $("[data-role=ns-count]").textContent = j.total != null ? j.total : list.length;
         $("[data-role=not-started]").innerHTML = list.length ? '<ul class="divide-y divide-slate-100">' + list.map(function (s) {
@@ -287,7 +291,7 @@
 
     function loadSnapshot() {
       if (!sid) return;
-      return get("/adm/monitor/snapshot?schedule_id=" + encodeURIComponent(sid) + sfQS()).then(function (j) {
+      return get(ADM + "/monitor/snapshot?schedule_id=" + encodeURIComponent(sid) + sfQS()).then(function (j) {
         snap = j.snapshot;
         setPaused(!!j.paused);
         renderStats();
@@ -308,12 +312,12 @@
         if (!sid) return;
         ask("Jeda seluruh peserta yang sedang mengerjakan jadwal ini? Waktu berhenti sampai dilanjutkan.", true).then(function (y) {
           if (!y) return;
-          post("/adm/monitor/pause", { schedule_id: sid }).then(function (j) { note("Jadwal dijeda (" + j.attempts + " peserta)."); loadSnapshot(); }).catch(fail);
+          post(ADM + "/monitor/pause", { schedule_id: sid }).then(function (j) { note("Jadwal dijeda (" + j.attempts + " peserta)."); loadSnapshot(); }).catch(fail);
         });
       });
       resumeBtn.addEventListener("click", function () {
         if (!sid) return;
-        post("/adm/monitor/resume", { schedule_id: sid }).then(function (j) { note("Jadwal dilanjutkan (" + j.attempts + " peserta)."); loadSnapshot(); }).catch(fail);
+        post(ADM + "/monitor/resume", { schedule_id: sid }).then(function (j) { note("Jadwal dilanjutkan (" + j.attempts + " peserta)."); loadSnapshot(); }).catch(fail);
       });
     }
 
@@ -336,7 +340,7 @@
       if (!sid) return;
       var proto = location.protocol === "https:" ? "wss://" : "ws://";
       try {
-        ws = new WebSocket(proto + location.host + "/adm/monitor/ws?schedule_id=" + encodeURIComponent(sid));
+        ws = new WebSocket(proto + location.host + ADM + "/monitor/ws?schedule_id=" + encodeURIComponent(sid));
       } catch (e) { setLive(false); return; }
       ws.onopen = function () { setLive(true); retry = 0; };
       ws.onmessage = function (ev) {
@@ -395,21 +399,21 @@
       if (act === "reset") {
         ask("Reset peserta ini? Semua jawaban dihapus dan peserta kembali ke belum mulai.", true).then(function (y) {
           if (!y) return;
-          post("/adm/monitor/reset", { attempt_id: aid }).then(function () { note("Peserta direset."); loadSnapshot(); loadNotStarted(); }).catch(fail);
+          post(ADM + "/monitor/reset", { attempt_id: aid }).then(function () { note("Peserta direset."); loadSnapshot(); loadNotStarted(); }).catch(fail);
         });
       } else if (act === "finish") {
         ask("Selesaikan paksa ujian peserta ini? Jawaban yang tersimpan langsung dinilai.", true).then(function (y) {
           if (!y) return;
-          post("/adm/monitor/force-finish", { attempt_id: aid }).then(function () { note("Ujian peserta diselesaikan."); loadSnapshot(); }).catch(fail);
+          post(ADM + "/monitor/force-finish", { attempt_id: aid }).then(function () { note("Ujian peserta diselesaikan."); loadSnapshot(); }).catch(fail);
         });
       } else if (act === "unblock") {
-        post("/adm/monitor/unblock", { attempt_id: aid }).then(function () { note("Blokir dibuka."); loadSnapshot(); }).catch(fail);
+        post(ADM + "/monitor/unblock", { attempt_id: aid }).then(function () { note("Blokir dibuka."); loadSnapshot(); }).catch(fail);
       } else if (act === "extend") {
         NalarUI.prompt("Tambah waktu berapa menit? (1-240)", "5", { type: "number", okText: "Tambah" }).then(function (m) {
           if (m == null) return;
           var n = parseInt(m, 10);
           if (!(n >= 1 && n <= 240)) { note("Menit harus 1-240.", true); return; }
-          post("/adm/monitor/extend?minutes=" + n, { attempt_id: aid }).then(function () { note("Waktu ditambah " + n + " menit."); loadSnapshot(); }).catch(fail);
+          post(ADM + "/monitor/extend?minutes=" + n, { attempt_id: aid }).then(function () { note("Waktu ditambah " + n + " menit."); loadSnapshot(); }).catch(fail);
         });
       }
     });
@@ -419,7 +423,7 @@
       var ta = e.target.message;
       if (!sid) { note("Pilih jadwal dulu.", true); return; }
       if (!ta.value.trim()) return;
-      post("/adm/monitor/broadcast", { schedule_id: sid, message: ta.value.trim() }).then(function () {
+      post(ADM + "/monitor/broadcast", { schedule_id: sid, message: ta.value.trim() }).then(function () {
         note("Pesan terkirim ke peserta.");
         ta.value = "";
       }).catch(fail);
@@ -452,7 +456,7 @@
         var head = '<tr data-attempt="' + esc(r.attempt_id || "") + '" data-student="' + esc(r.student_id) + '"><td class="font-mono">' + esc(r.exam_no) +
           '</td><td class="font-semibold">' + esc(r.name) + "</td><td>" + statusBadge(r.status, r.blocked) + "</td>";
         if (isLogin) {
-          return head + '<td class="whitespace-nowrap text-right">' + rowActs(rowAct("Reset login", "reset-login", "", "logout")) + "</td></tr>";
+          return head + '<td class="whitespace-nowrap text-right">' + rowActs(rowAct("Reset login", "reset-login", "state", "logout")) + "</td></tr>";
         }
         var btn = canReset && r.attempt_id && r.status !== "not_started"
           ? rowAct("Reset ujian", "reset", "danger", "x") : "";
@@ -465,7 +469,7 @@
       if (!sid) return;
       rowsEl.innerHTML = '<tr><td colspan="' + cols + '" class="py-8 text-center text-slate-500">Memuat...</td></tr>';
       var q = encodeURIComponent(sid);
-      Promise.all([get("/adm/monitor/snapshot?schedule_id=" + q + sfQS()), get("/adm/monitor/not-started?schedule_id=" + q + sfQS())]).then(function (res) {
+      Promise.all([get(ADM + "/monitor/snapshot?schedule_id=" + q + sfQS()), get(ADM + "/monitor/not-started?schedule_id=" + q + sfQS())]).then(function (res) {
         var rows = (res[0].snapshot && res[0].snapshot.rows) || [];
         var seen = {};
         list = rows.map(function (r) {
@@ -486,7 +490,7 @@
     var allBtn = $("[data-act=reset-login-all]");
     if (allBtn) allBtn.addEventListener("click", function () {
       ask("Reset login SEMUA peserta? Seluruh peserta yang sedang login harus masuk ulang. Jawaban tidak hilang.", true).then(function (y) {
-        if (y) post("/adm/monitor/reset-login-all", {}).then(function (j) { note("Login direset: " + j.sessions + " sesi."); }).catch(fail);
+        if (y) post(ADM + "/monitor/reset-login-all", {}).then(function (j) { note("Login direset: " + j.sessions + " sesi."); }).catch(fail);
       });
     });
     rowsEl.addEventListener("click", function (e) {
@@ -495,11 +499,11 @@
       var tr = b.closest("tr");
       if (b.getAttribute("data-act") === "reset") {
         ask("Reset ujian peserta ini? Semua jawaban dihapus.", true).then(function (y) {
-          if (y) post("/adm/monitor/reset", { attempt_id: tr.getAttribute("data-attempt") }).then(function () { note("Ujian peserta direset."); load(); }).catch(fail);
+          if (y) post(ADM + "/monitor/reset", { attempt_id: tr.getAttribute("data-attempt") }).then(function () { note("Ujian peserta direset."); load(); }).catch(fail);
         });
       } else {
         ask("Reset login peserta ini?").then(function (y) {
-          if (y) post("/adm/monitor/reset-login", { student_id: tr.getAttribute("data-student") }).then(function () { note("Login peserta direset."); }).catch(fail);
+          if (y) post(ADM + "/monitor/reset-login", { student_id: tr.getAttribute("data-student") }).then(function () { note("Login peserta direset."); }).catch(fail);
         });
       }
     });
@@ -533,7 +537,7 @@
       case 4: return list(ans.choices) || "-";
       case 2: case 6: case 9: {
         var imgs = (ans.images || []).map(function (id) {
-          var u = "/adm/media/" + encodeURIComponent(id) + "/file";
+          var u = ADM + "/media/" + encodeURIComponent(id) + "/file";
           return '<a href="' + u + '" target="_blank" rel="noopener"><img src="' + u + '" alt="Lampiran jawaban" class="size-24 rounded-lg border border-slate-200 object-cover"></a>';
         }).join("");
         var txt = ans.text ? '<div class="whitespace-pre-wrap">' + esc(ans.text) + "</div>" : "";
@@ -576,7 +580,7 @@
       if (!sid) return;
       rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Memuat...</td></tr>';
       var qv = qEl ? qEl.value.trim() : "";
-      get("/adm/hasil/list?schedule_id=" + encodeURIComponent(sid) + "&page=" + page + "&per=" + per + sfQS() + (qv ? "&q=" + encodeURIComponent(qv) : "")).then(function (j) {
+      get(ADM + "/hasil/list?schedule_id=" + encodeURIComponent(sid) + "&page=" + page + "&per=" + per + sfQS() + (qv ? "&q=" + encodeURIComponent(qv) : "")).then(function (j) {
         var list = j.results || [];
         setInfo(rangeInfo(j.page || page, j.per_page || 50, list.length, j.total || 0, "peserta"));
         if (!list.length) {
@@ -598,9 +602,9 @@
       var b = e.target.closest("[data-act=detail]");
       if (!b) return;
       openModal("Detail jawaban", '<p class="text-slate-500">Memuat...</p>');
-      get("/adm/hasil/detail?attempt_id=" + encodeURIComponent(b.getAttribute("data-id"))).then(function (j) {
+      get(ADM + "/hasil/detail?attempt_id=" + encodeURIComponent(b.getAttribute("data-id"))).then(function (j) {
         var d = j.detail || {};
-        var pu = "/adm/hasil/cetak?attempt_id=" + encodeURIComponent(b.getAttribute("data-id"));
+        var pu = ADM + "/hasil/cetak?attempt_id=" + encodeURIComponent(b.getAttribute("data-id"));
         var tools = '<div class="mb-3 flex flex-wrap justify-end gap-2"><a class="btn btn-secondary btn-sm" target="_blank" href="' + pu + '">Cetak hasil</a>' +
           '<a class="btn btn-secondary btn-sm" target="_blank" href="' + pu + '&kunci=1">Cetak dengan kunci</a></div>';
         var head = tools + '<div class="mb-4 grid gap-2 text-sm sm:grid-cols-3">' +
@@ -624,12 +628,12 @@
       sid = v;
       page = 1;
       exportEl.classList.toggle("hidden", !v);
-      exportEl.href = "/adm/hasil/export?schedule_id=" + encodeURIComponent(v) + sfQS();
+      exportEl.href = ADM + "/hasil/export?schedule_id=" + encodeURIComponent(v) + sfQS();
       if (v) load();
     });
     onSF(function () {
       page = 1;
-      exportEl.href = "/adm/hasil/export?schedule_id=" + encodeURIComponent(sid) + sfQS();
+      exportEl.href = ADM + "/hasil/export?schedule_id=" + encodeURIComponent(sid) + sfQS();
       load();
     });
   }
@@ -644,7 +648,7 @@
     function load() {
       if (!sid) return;
       rowsEl.innerHTML = '<div class="card p-8 text-center text-slate-500">Memuat...</div>';
-      get("/adm/koreksi/answers?schedule_id=" + encodeURIComponent(sid) + "&page=" + page + "&per=" + per).then(function (j) {
+      get(ADM + "/koreksi/answers?schedule_id=" + encodeURIComponent(sid) + "&page=" + page + "&per=" + per).then(function (j) {
         var list = j.answers || [];
         setInfo(rangeInfo(j.page || page, j.per_page || 25, list.length, j.total || 0, "jawaban"));
         if (!list.length) {
@@ -674,7 +678,7 @@
     rowsEl.addEventListener("submit", function (e) {
       e.preventDefault();
       var f = e.target;
-      post("/adm/koreksi/save", {
+      post(ADM + "/koreksi/save", {
         attempt_id: f.getAttribute("data-attempt"), question_id: f.getAttribute("data-question"),
         score: f.score.value, note: f.note.value, agreed: "true"
       }).then(function () {
@@ -700,7 +704,7 @@
       return '<span class="badge badge-info">Mudah</span>';
     }
 
-    get("/adm/summary/banks").then(function (j) {
+    get(ADM + "/summary/banks").then(function (j) {
       var banks = j.banks || [];
       bankEl.innerHTML = '<option value="">Pilih bank soal...</option>' + banks.map(function (b) {
         return '<option value="' + esc(b.id) + '">' + esc(b.code + " - " + b.name) + " (" + b.question_count + " soal)</option>";
@@ -718,7 +722,7 @@
       }
       rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Memuat...</td></tr>';
       var q = encodeURIComponent(bid);
-      get("/adm/summary/bank?bank_id=" + q).then(function (j) {
+      get(ADM + "/summary/bank?bank_id=" + q).then(function (j) {
         var s = j.statistic || {};
         var items = [["Sampel", s.sample_size, 0], ["Rata-rata", s.mean], ["Simpangan baku", s.std_dev], ["Terendah", s.min_score],
           ["Tertinggi", s.max_score], ["Reliabilitas", s.reliability, 3], ["Dihitung", null]];
@@ -727,13 +731,13 @@
           return '<div class="card p-3"><div class="text-xs font-semibold text-slate-500">' + it[0] + '</div><div class="mt-1 text-lg font-extrabold">' + v + "</div></div>";
         }).join("");
         exportEl.classList.remove("hidden");
-        exportEl.href = "/adm/summary/export?bank_id=" + q;
+        exportEl.href = ADM + "/summary/export?bank_id=" + q;
       }).catch(function (e) {
         exportEl.classList.add("hidden");
         statsEl.innerHTML = '<div class="card col-span-full p-4 text-sm text-slate-500">' +
           (e.status === 404 ? "Analisis belum dihitung. Klik Hitung analisis." : esc(e.message)) + "</div>";
       });
-      get("/adm/summary/items?bank_id=" + q).then(function (j) {
+      get(ADM + "/summary/items?bank_id=" + q).then(function (j) {
         items = j.items || [];
         sst.page = 1;
         drawItems();
@@ -770,7 +774,7 @@
       if (!bid) return;
       genEl.disabled = true;
       genEl.textContent = "Menghitung...";
-      post("/adm/summary/generate", { bank_id: bid }).then(function () {
+      post(ADM + "/summary/generate", { bank_id: bid }).then(function () {
         note("Analisis selesai dihitung.");
         load();
       }).catch(fail).then(function () {
@@ -804,14 +808,14 @@
       exportEl.classList.toggle("hidden", !id);
       if (printEl) {
         printEl.classList.toggle("hidden", !id);
-        printEl.href = "/adm/ledger/cetak?event_id=" + encodeURIComponent(id) + sfQS();
+        printEl.href = ADM + "/ledger/cetak?event_id=" + encodeURIComponent(id) + sfQS();
       }
       rows = []; cols = []; lst.page = 1;
       localPage(lPager, rows, lst, drawLedger);
       if (!id) { tableEl.innerHTML = '<p class="p-8 text-center text-slate-500">Pilih kegiatan.</p>'; return; }
-      exportEl.href = "/adm/ledger/export?event_id=" + encodeURIComponent(id) + sfQS();
+      exportEl.href = ADM + "/ledger/export?event_id=" + encodeURIComponent(id) + sfQS();
       tableEl.innerHTML = '<p class="p-8 text-center text-slate-500">Memuat...</p>';
-      get("/adm/ledger/event?event_id=" + encodeURIComponent(id) + sfQS()).then(function (j) {
+      get(ADM + "/ledger/event?event_id=" + encodeURIComponent(id) + sfQS()).then(function (j) {
         var l = j.ledger || {};
         cols = l.columns || [];
         rows = l.rows || [];
@@ -847,7 +851,7 @@
     var formEl = $("form[data-role=settings]");
     var editable = formEl.getAttribute("data-editable") === "true";
     function loadSettings() {
-      get("/adm/setting/data").then(function (j) {
+      get(ADM + "/setting/data").then(function (j) {
         var items = j.settings || [], order = [], byGroup = {};
         items.forEach(function (it) {
           if (!byGroup[it.group]) { byGroup[it.group] = []; order.push(it.group); }
@@ -869,7 +873,7 @@
                 input = '<div class="flex items-center gap-3"><span class="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50">' +
                   (v ? '<img src="' + esc(v) + '" alt="Logo" class="max-h-full max-w-full object-contain">' : '<span class="text-xs text-slate-400">Kosong</span>') + "</span>" +
                   '<div class="min-w-0 flex-1"><input id="' + id + '" class="field w-full" type="text" name="' + esc(it.key) + '" value="' + esc(v) + '"' + dis + ">" +
-                  (editable ? '<label class="btn btn-secondary btn-sm mt-2 cursor-pointer">Unggah gambar<input type="file" class="hidden" accept="image/png,image/jpeg,image/gif,image/webp" data-upload-url="/adm/setting/logo" data-csrf="' +
+                  (editable ? '<label class="btn btn-secondary btn-sm mt-2 cursor-pointer">Unggah gambar<input type="file" class="hidden" accept="image/png,image/jpeg,image/gif,image/webp" data-upload-url="' + ADM + '/setting/logo" data-csrf="' +
                     esc(csrf) + '"></label>' : "") + "</div></div>";
               } else if (it.key === "exam.theme") {
                 input = '<select id="' + id + '" class="field w-full" name="' + esc(it.key) + '"' + dis + ">" + ["terang", "gelap"].map(function (o) {
@@ -891,7 +895,7 @@
       var body = {};
       // Checkbox tercentang menimpa input hidden "false" dengan nama sama.
       new FormData(formEl).forEach(function (v, k) { body[k] = v; });
-      post("/adm/setting/save", body).then(function (j) { note("Setting tersimpan (" + j.saved + ")."); }).catch(fail);
+      post(ADM + "/setting/save", body).then(function (j) { note("Setting tersimpan (" + j.saved + ")."); }).catch(fail);
     });
 
     // --- shortcut ---
@@ -899,7 +903,7 @@
     function loadShortcuts() {
       var tb = $("[data-role=shortcuts]");
       if (!tb) return;
-      get("/adm/setting/shortcuts").then(function (j) {
+      get(ADM + "/setting/shortcuts").then(function (j) {
         scList = j.shortcuts || [];
         drawShortcuts();
       }).catch(fail);
@@ -921,7 +925,7 @@
         e.preventDefault();
         var body = {};
         new FormData(scForm).forEach(function (v, k) { body[k] = v; });
-        post("/adm/setting/shortcuts", body).then(function () {
+        post(ADM + "/setting/shortcuts", body).then(function () {
           note("Shortcut ditambahkan.");
           scForm.label.value = "";
           scForm.href.value = "";
@@ -932,7 +936,7 @@
         var b = e.target.closest("[data-act=del-shortcut]");
         if (!b) return;
         ask("Hapus shortcut ini?", true).then(function (y) {
-          if (y) post("/adm/setting/shortcuts/delete", { id: b.getAttribute("data-id") }).then(function () { note("Shortcut dihapus."); loadShortcuts(); }).catch(fail);
+          if (y) post(ADM + "/setting/shortcuts/delete", { id: b.getAttribute("data-id") }).then(function () { note("Shortcut dihapus."); loadShortcuts(); }).catch(fail);
         });
       });
     }
@@ -941,7 +945,7 @@
     function loadDevices() {
       var tb = $("[data-role=devices]");
       if (!tb) return;
-      get("/adm/devices").then(function (j) {
+      get(ADM + "/devices").then(function (j) {
         dvList = j.devices || [];
         drawDevices();
       }).catch(fail);
@@ -956,7 +960,7 @@
             esc(d.name || "-") + '<div class="text-xs text-slate-500">' + esc(d.os || "") + "</div></td><td class=\"font-mono text-xs\">" + esc(d.ip || "-") + "</td><td>" + fmtTime(d.last_seen_at) +
             "</td><td>" + (d.verified ? '<span class="badge badge-ok">Terverifikasi</span>' : '<span class="badge badge-warn">Belum</span>') +
             '</td><td class="whitespace-nowrap text-right">' + rowActs(
-              rowAct(d.verified ? "Batalkan" : "Verifikasi", "verify", d.verified ? "" : "primary", d.verified ? "x" : "check", ' data-id="' + esc(d.id) + '" data-v="' + (!d.verified) + '"') +
+              rowAct(d.verified ? "Batalkan" : "Verifikasi", "verify", d.verified ? "state" : "primary", d.verified ? "x" : "check", ' data-id="' + esc(d.id) + '" data-v="' + (!d.verified) + '"') +
               rowAct("Hapus", "del-device", "danger", "trash", ' data-id="' + esc(d.id) + '"')) + "</td></tr>";
         }).join("") : '<tr><td colspan="6" class="py-6 text-center text-slate-500">Belum ada perangkat tercatat. Perangkat muncul setelah peserta login dari aplikasi ujian.</td></tr>';
       }
@@ -967,10 +971,10 @@
       if (!b) return;
       var id = b.getAttribute("data-id");
       if (b.getAttribute("data-act") === "verify") {
-        post("/adm/devices/verify", { id: id, verified: b.getAttribute("data-v") }).then(function () { note("Status perangkat diperbarui."); loadDevices(); }).catch(fail);
+        post(ADM + "/devices/verify", { id: id, verified: b.getAttribute("data-v") }).then(function () { note("Status perangkat diperbarui."); loadDevices(); }).catch(fail);
       } else {
         ask("Hapus perangkat ini?", true).then(function (y) {
-          if (y) post("/adm/devices/delete", { id: id }).then(function () { note("Perangkat dihapus."); loadDevices(); }).catch(fail);
+          if (y) post(ADM + "/devices/delete", { id: id }).then(function () { note("Perangkat dihapus."); loadDevices(); }).catch(fail);
         });
       }
     });
@@ -980,7 +984,7 @@
     function loadPurge() {
       var el = $("[data-role=purge-counts]");
       if (!el) return;
-      get("/adm/purge").then(function (j) {
+      get(ADM + "/purge").then(function (j) {
         var c = j.counts || {};
         $("[data-role=purge-text]").textContent = j.confirm_text;
         el.innerHTML = '<ul class="grid grid-cols-2 gap-1">' + Object.keys(c).map(function (k) {
@@ -992,7 +996,7 @@
     if (rsForm) rsForm.addEventListener("submit", function (e) {
       e.preventDefault();
       ask("Restore akan menimpa data yang ada. Lanjutkan?", true).then(function (y) {
-        if (y) post("/adm/backup/system/restore", new FormData(rsForm)).then(function () { note("Restore berhasil."); rsForm.reset(); }).catch(fail);
+        if (y) post(ADM + "/backup/system/restore", new FormData(rsForm)).then(function () { note("Restore berhasil."); rsForm.reset(); }).catch(fail);
       });
     });
     var pgForm = $("form[data-role=purge]");
@@ -1000,7 +1004,7 @@
       e.preventDefault();
       ask("Data transaksi akan dihapus permanen. Lanjutkan?", true).then(function (y) {
         if (!y) return;
-        post("/adm/purge", { confirm: pgForm.confirm.value }, true).then(function () {
+        post(ADM + "/purge", { confirm: pgForm.confirm.value }, true).then(function () {
           note("Data transaksi dihapus.");
           pgForm.reset();
           loadPurge();

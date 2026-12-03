@@ -4,6 +4,9 @@
 (function () {
   "use strict";
 
+  // Alamat dasar area admin (paths.Admin), dari <meta name="admin-base">.
+  var ADM = (document.querySelector('meta[name="admin-base"]') || {}).content || "/dapur";
+
   var MATH_DELIMS = [
     { left: "$$", right: "$$", display: true },
     { left: "\\[", right: "\\]", display: true },
@@ -45,7 +48,7 @@
   function pickMedia(opts) {
     opts = opts || {};
     var kind = opts.kind || "image";
-    var base = opts.base || "/adm/media";
+    var base = opts.base || ADM + "/media";
     var label = kind === "audio" ? "audio" : "gambar";
     return new Promise(function (resolve) {
       var ov = el("div", "modal");
@@ -284,7 +287,7 @@
       imgBtn.addEventListener("click", function () {
         var sel = window.getSelection();
         var range = sel.rangeCount && input.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
-        pickMedia({ kind: "image", base: root.getAttribute("data-media-url") || "/adm/media" }).then(function (m) {
+        pickMedia({ kind: "image", base: root.getAttribute("data-media-url") || ADM + "/media" }).then(function (m) {
           if (!m) return;
           input.focus();
           if (range) { var s = window.getSelection(); s.removeAllRanges(); s.addRange(range); }

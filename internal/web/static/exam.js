@@ -89,7 +89,7 @@
   // rich menampilkan HTML jawaban dari editor soal; URL media admin diganti
   // URL peserta hanya untuk tampilan, nilai jawaban tetap string aslinya.
   function rich(s) {
-    return String(s == null ? "" : s).replace(/\/adm\/media\/([0-9a-fA-F-]{36})\/file/g, API + "/media/$1");
+    return String(s == null ? "" : s).replace(/\/(?:adm|dapur)\/media\/([0-9a-fA-F-]{36})\/file/g, API + "/media/$1");
   }
   function richView(s, cls) { return '<span class="rte-view ' + (cls || "") + '">' + rich(s) + "</span>"; }
   function plain(s) {
@@ -1420,10 +1420,19 @@
 
   var RENDER = {};
 
+  // Opsi yang semuanya berupa gambar (tanpa teks) tampil dua kolom.
+  function allImageOptions(opts) {
+    return opts.length > 0 && opts.every(function (o) {
+      var t = String(o.text || "");
+      var hasImg = !!o.media_id || /<img\b/i.test(t);
+      return hasImg && !t.replace(/<img\b[^>]*>/gi, "").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, "").trim();
+    });
+  }
+
   function renderChoice(q, area) {
     var a = getAns(q);
     var opts = q.payload.options || [];
-    area.innerHTML = '<div class="grid gap-3' + (q.type === 15 ? " sm:grid-cols-2" : "") + '">' + opts.map(function (o) {
+    area.innerHTML = '<div class="grid gap-3' + (allImageOptions(opts) ? " sm:grid-cols-2" : "") + '">' + opts.map(function (o) {
       return choiceCard("q", "radio", o.key, a.choice === o.key, optionLabel(o), o.media_id);
     }).join("") + "</div>";
     area.onchange = function (e) {
@@ -1432,7 +1441,7 @@
       math(area);
     };
   }
-  RENDER[1] = RENDER[3] = RENDER[15] = renderChoice;
+  RENDER[1] = RENDER[3] = renderChoice;
 
   RENDER[4] = function (q, area) {
     var a = getAns(q);

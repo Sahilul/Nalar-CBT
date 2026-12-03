@@ -1,6 +1,9 @@
 package web
 
-import "strings"
+import (
+	"nalar/internal/paths"
+	"strings"
+)
 
 // GroupImportRow adalah satu peserta hasil pencocokan nomor ujian.
 type GroupImportRow struct {
@@ -34,7 +37,7 @@ templ groupMemberModals(groupID string, majors []SelectOption, csrf string) {
 					@templ.Raw(iconSVG("x", "size-5"))
 				</button>
 			</div>
-			<form method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota") } class="imp-body" data-gm-add data-src={ "/adm/group/" + groupID + "/anggota/calon" }>
+			<form method="post" action={ templ.SafeURL(paths.Admin + "/group/" + groupID + "/anggota") } class="imp-body" data-gm-add data-src={ paths.Admin + "/group/" + groupID + "/anggota/calon" }>
 				@csrfField(csrf)
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_12rem]">
 					<label class="relative block">
@@ -85,7 +88,7 @@ templ groupMemberModals(groupID string, majors []SelectOption, csrf string) {
 					@templ.Raw(iconSVG("x", "size-5"))
 				</button>
 			</div>
-			<form method="post" action={ templ.SafeURL("/adm/group/" + groupID + "/anggota/impor/cek") } class="imp-body" data-gm-paste>
+			<form method="post" action={ templ.SafeURL(paths.Admin + "/group/" + groupID + "/anggota/impor/cek") } class="imp-body" data-gm-paste>
 				@csrfField(csrf)
 				<div class="alert alert-err mb-4" role="alert" data-gm-err hidden></div>
 				<div class="flex flex-wrap items-end justify-between gap-2">
@@ -129,7 +132,7 @@ templ GroupImportCheckPanel(v GroupImportCheckView, csrf string) {
 			<p class="mt-1 text-sm">Periksa salah ketik, atau tambahkan pesertanya dulu di menu Peserta.</p>
 		</div>
 	}
-	<form method="post" action={ templ.SafeURL("/adm/group/" + v.GroupID + "/anggota") } data-gm-confirm>
+	<form method="post" action={ templ.SafeURL(paths.Admin + "/group/" + v.GroupID + "/anggota") } data-gm-confirm>
 		@csrfField(csrf)
 		if len(v.Rows) == 0 {
 			<p class="mt-4 rounded-xl border border-slate-200 p-6 text-center text-sm text-slate-600">Tidak ada nomor ujian yang cocok dengan data peserta. Ubah daftar lalu cek lagi.</p>

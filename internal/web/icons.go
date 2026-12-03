@@ -46,6 +46,7 @@ var iconPaths = map[string]string{
 	"search":    `<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>`,
 	"plus":      `<path d="M12 5v14M5 12h14"/>`,
 	"chevron":   `<path d="M9 6l6 6-6 6"/>`,
+	"printer":   `<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>`,
 	"upload":    `<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>`,
 	"eye":       `<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>`,
 	"x":         `<path d="M6 6l12 12M18 6 6 18"/>`,
