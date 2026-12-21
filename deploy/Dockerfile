@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 
-# Build stage
-FROM golang:1.23-bookworm AS build
+# Build stage. Berjalan di platform mesin build; Go mengompilasi silang ke
+# TARGETOS/TARGETARCH, jadi image arm64 bisa dibangun di mesin amd64 tanpa
+# emulasi QEMU.
+FROM --platform=$BUILDPLATFORM golang:1.23-bookworm AS build
 WORKDIR /src
 
 ENV CGO_ENABLED=0 GOOS=linux
@@ -14,8 +16,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 COPY . .
 
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+# Tanpa nilai bawaan: nilai bawaan mengalahkan isian BuildKit, sehingga image
+# arm64 berisi binary amd64.
+ARG TARGETOS
+ARG TARGETARCH
 ARG VERSION=dev
 
 RUN --mount=type=cache,target=/go/pkg/mod \
