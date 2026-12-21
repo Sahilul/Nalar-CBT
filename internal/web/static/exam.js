@@ -38,6 +38,7 @@
     submitOpenAt: 0,  // waktu server (ms) ujian boleh dikumpulkan; 0 = tidak diketahui
     unloading: false, // halaman sedang di-reload/ditutup
     picking: 0,       // waktu pemilih gambar jawaban dibuka
+    away: false,      // fokus sedang hilang dan sudah dicatat
     lastBlurAt: 0,
   };
 
@@ -477,6 +478,7 @@
     var notes = [fresh ? "Waktu mulai berjalan setelah kamu menekan Mulai ujian." : "Waktu tetap berjalan sejak kamu pertama kali mulai."];
     notes.push("Jawaban tersimpan otomatis setiap kali kamu memilih atau mengetik.");
     if (S.config.fullscreen) notes.push("Ujian dikerjakan dalam layar penuh. Keluar dari layar penuh dicatat sebagai keluar halaman.");
+    notes.push("Membuka aplikasi lain, panel notifikasi, atau jendela lain dicatat sebagai keluar halaman.");
     var label = fresh ? "Mulai ujian" : "Lanjutkan ujian";
 
     root.innerHTML = topbar() + '<main class="mx-auto max-w-3xl px-4 py-6 sm:py-8">' +
@@ -2151,14 +2153,48 @@
   }
 
   document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "hidden") { onLeave(); return; }
+    if (document.visibilityState === "hidden") {
+      // Fokus sudah hilang dan tercatat (mis. dari panel notifikasi lalu
+      // membuka aplikasi lain): satu kejadian, dicatat sekali.
+      if (S.away) { if (S.status === "in_progress" && S.tick) flushAll(); return; }
+      S.away = true;
+      onLeave();
+      return;
+    }
     // Kembali dari pemilih gambar: change/cancel biasanya sudah mereset; ini cadangan.
     if (S.picking) setTimeout(function () { S.picking = 0; }, 1000);
   });
 
   window.addEventListener("focus", function () {
+    focusBack();
     if (S.picking) setTimeout(function () { S.picking = 0; }, 1000);
   });
+
+  // Fokus hilang tanpa halaman tersembunyi: panel notifikasi atau pengaturan
+  // cepat ditarik, jendela mengambang, aplikasi berdampingan, atau jendela
+  // lain di laptop. visibilitychange tidak terpicu pada kasus itu, jadi
+  // dipakai blur ditambah pemeriksaan document.hasFocus() tiap detik untuk
+  // perangkat yang tidak mengirim blur. Satu kali hilang fokus dicatat sekali.
+  // Di halaman ujian tidak ada popup <select> bawaan (ui.js menggantinya
+  // dengan dropdown sendiri), jadi tidak ada jendela sah yang mengambil fokus.
+  function focusLost() {
+    if (S.away || S.status !== "in_progress" || !S.tick) return;
+    S.away = true;
+    onLeave();
+  }
+
+  function focusBack() { S.away = false; }
+
+  // Fokus yang pindah ke iframe di dalam halaman tetap dihitung fokus oleh
+  // document.hasFocus(). Jeda 300 ms melewatkan kedipan fokus dari sistem,
+  // misalnya saat animasi masuk layar penuh.
+  window.addEventListener("blur", function () {
+    setTimeout(function () { if (!document.hasFocus()) focusLost(); }, 300);
+  });
+  setInterval(function () {
+    if (document.visibilityState !== "visible") return;
+    if (document.hasFocus()) focusBack(); else focusLost();
+  }, 1000);
 
   // Penanda unload. Di Chrome urutannya beforeunload, lalu visibilitychange
   // (hidden) saat dokumen baru dimuat. Penanda dilepas lagi bila halaman

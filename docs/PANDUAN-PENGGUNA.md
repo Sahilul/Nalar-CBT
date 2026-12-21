@@ -211,6 +211,7 @@ dilewati dan dilaporkan pada ringkasan akhir.
 |---|---|---|
 | Menu tidak muncul | Izin peran kurang | Periksa **Hak akses** |
 | Peserta tidak bisa login | Sesi lama masih aktif | **Monitor peserta**, tombol ⋯ di baris peserta, **Reset login** |
+| Peserta terblokir padahal merasa tidak pindah aplikasi | Panel notifikasi ditarik, jendela chat mengambang muncul, atau layar terbagi; semuanya dihitung keluar layar | Minta peserta menyalakan mode Jangan Ganggu sebelum mulai, lalu **Buka blokir** di **Monitor peserta** |
 | Token ditolak | Token sudah berganti dan lewat masa tenggang, atau dicabut | Buka **Token**, umumkan token yang tampil |
 | Nilai esai kosong | Belum dikoreksi | Buka **Koreksi** |
 | Cetak tanpa kop | Identitas sekolah kosong | Isi di menu **Instansi** |
