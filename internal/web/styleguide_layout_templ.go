@@ -222,7 +222,51 @@ func sgTable() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</tbody></table></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</tbody></table></div><h3 class=\"mt-8 text-sm font-bold text-slate-900\">Menu cetak di tabel</h3><p class=\"mt-1 text-sm text-slate-600\">Cetak dengan beberapa varian memakai satu menu, di header tabel (TableConfig.Menus) dan bila perlu per baris (RowMenu di TableRow.Comps). Lembar cetak dibuka di tab baru.</p><div class=\"mt-4 flex flex-wrap items-center gap-4\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = tableMenu(TableMenu{Label: "Cetak kartu", Icon: "printer", Items: []TableMenuItem{
+				{Label: "Semua hasil saringan", Icon: "users", Href: "#tabel", NewTab: true},
+				{Label: "Peserta terpilih", Icon: "check", Href: "#tabel", Selected: true, NewTab: true},
+				{Label: "Peserta terpilih dengan password baru", Icon: "key", Href: "#tabel", Selected: true, Confirm: "Buat password baru untuk peserta terpilih lalu cetak kartunya? Password lama dan kartu lama tidak berlaku lagi."},
+			}}, func(string) bool { return true }).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = RowMenu("Cetak", "printer", []TableMenuItem{
+				{Label: "Berita acara", Icon: "clipboard", Href: "#tabel", NewTab: true},
+				{Label: "Berita acara kosong", Icon: "clipboard", Href: "#tabel", NewTab: true},
+				{Label: "Daftar hadir", Icon: "list", Href: "#tabel", NewTab: true},
+			}).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</div><div class=\"mt-4 overflow-x-auto\"><table class=\"w-full min-w-[36rem] text-left text-sm\"><tbody class=\"divide-y divide-slate-100\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("TableMenu + TableMenuItem", "Item biasa adalah tautan (mis. semua hasil saringan, isi query saringan). Item Selected mengirim baris terpilih lewat form dt-bulk (POST); tanpa baris terpilih, ui.js menampilkan pesan dan tidak mengirim").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("TableMenuItem.NewTab", "Lembar cetak dibuka di tab baru. Item dengan Confirm (aksi yang mengubah data, mis. password baru) dibuka di tab yang sama, karena tab baru setelah dialog konfirmasi diblokir browser").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("RowMenu(label, ikon, item)", "Satu tombol row-act-primary berisi varian aksi baris, panel menu-float").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("TableFilter.Required", "Saringan utama yang selalu terisi (mis. Event): tanpa pilihan Semua").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = sgRuleRow("TableConfig.Notice", "Satu alert-warn di bawah judul untuk data yang membuat hasil aksi tidak lengkap, dengan jumlah nyata dan tautan ke tempat memperbaikinya").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</tbody></table></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -257,7 +301,7 @@ func sgActRow(variant, icon, label, use string) templ.Component {
 			templ_7745c5c3_Var10 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<tr><td class=\"w-40 py-2.5 pr-4\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<tr><td class=\"w-40 py-2.5 pr-4\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -266,7 +310,7 @@ func sgActRow(variant, icon, label, use string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "<span class=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<span class=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -279,7 +323,7 @@ func sgActRow(variant, icon, label, use string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -290,18 +334,18 @@ func sgActRow(variant, icon, label, use string) templ.Component {
 		var templ_7745c5c3_Var13 string
 		templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_layout.templ`, Line: 93, Col: 11}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_layout.templ`, Line: 118, Col: 11}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</span></td><td class=\"py-2.5 pr-4 font-mono text-xs text-slate-500\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</span></td><td class=\"py-2.5 pr-4 font-mono text-xs text-slate-500\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if variant == "" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "row-act")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "row-act")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -309,27 +353,27 @@ func sgActRow(variant, icon, label, use string) templ.Component {
 			var templ_7745c5c3_Var14 string
 			templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs("row-act " + variant)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_layout.templ`, Line: 100, Col: 26}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_layout.templ`, Line: 125, Col: 26}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</td><td class=\"py-2.5 text-slate-600\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</td><td class=\"py-2.5 text-slate-600\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var15 string
 		templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(use)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_layout.templ`, Line: 103, Col: 41}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_layout.templ`, Line: 128, Col: 41}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</td></tr>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</td></tr>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -376,7 +420,7 @@ func sgPager(page, per int) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "<div class=\"space-y-4\"><div class=\"rounded-2xl border border-slate-100 px-5 py-3.5\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "<div class=\"space-y-4\"><div class=\"rounded-2xl border border-slate-100 px-5 py-3.5\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -384,7 +428,7 @@ func sgPager(page, per int) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</div><div class=\"rounded-2xl border border-slate-100 px-5 py-3.5\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "</div><div class=\"rounded-2xl border border-slate-100 px-5 py-3.5\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -392,7 +436,7 @@ func sgPager(page, per int) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "</div></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "</div></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -474,7 +518,7 @@ func sgModalFields() templ.Component {
 			templ_7745c5c3_Var20 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "<div><label class=\"label\" for=\"new-sg-code\">Kode</label> <input id=\"new-sg-code\" name=\"code\" class=\"field w-full\" required></div><div><label class=\"label\" for=\"new-sg-name\">Nama</label> <input id=\"new-sg-name\" name=\"name\" class=\"field w-full\" required></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "<div><label class=\"label\" for=\"new-sg-code\">Kode</label> <input id=\"new-sg-code\" name=\"code\" class=\"field w-full\" required></div><div><label class=\"label\" for=\"new-sg-name\">Nama</label> <input id=\"new-sg-name\" name=\"name\" class=\"field w-full\" required></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -515,12 +559,12 @@ func sgReplace() templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<div class=\"overflow-x-auto\"><table class=\"w-full min-w-[40rem] text-left text-sm\"><thead class=\"text-xs uppercase text-slate-500\"><tr><th class=\"py-2 pr-4\">Jangan</th><th class=\"py-2 pr-4\">Pakai</th><th class=\"py-2\">Dulu ada di</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "<div class=\"overflow-x-auto\"><table class=\"w-full min-w-[40rem] text-left text-sm\"><thead class=\"text-xs uppercase text-slate-500\"><tr><th class=\"py-2 pr-4\">Jangan</th><th class=\"py-2 pr-4\">Pakai</th><th class=\"py-2\">Dulu ada di</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			for _, r := range sgOld {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "<tr><td class=\"py-2.5 pr-4 align-top\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "<tr><td class=\"py-2.5 pr-4 align-top\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -528,7 +572,7 @@ func sgReplace() templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "</td><td class=\"py-2.5 pr-4 align-top\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "</td><td class=\"py-2.5 pr-4 align-top\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -536,25 +580,25 @@ func sgReplace() templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "</td><td class=\"py-2.5 align-top text-slate-600\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "</td><td class=\"py-2.5 align-top text-slate-600\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var23 string
 				templ_7745c5c3_Var23, templ_7745c5c3_Err = templ.JoinStringErrs(r[2])
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_layout.templ`, Line: 155, Col: 57}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/styleguide_layout.templ`, Line: 182, Col: 57}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var23))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "</td></tr>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "</td></tr>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "</tbody></table></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</tbody></table></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -594,6 +638,7 @@ var sgOld = [][3]string{
 	{"daftar koreksi campur tanpa tanda sudah/belum", "per soal / per peserta + tab Belum/Sudah + meter", "Koreksi"},
 	{"kotak centang berderet untuk memilih satu nilai", "select field (dropdown)", "Bank soal di form jadwal"},
 	{"select tunggal + isian nomor ujian tambahan", "select multiple field (dropdown pilih banyak)", "Target group di form jadwal"},
+	{"tombol Kartu peserta dan Daftar hadir + kartu saringan cetak di detail event", "menu Pelaksanaan > Kartu ujian dan Administrasi (TableConfig.Menus, RowMenu)", "Detail event"},
 }
 
 // sgMonitorParts: komponen tabel pantau (Monitor peserta) yang bisa dipakai
@@ -631,7 +676,7 @@ func sgMonitorParts() templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "<div class=\"sched-cards mb-5\"><div class=\"sched-card is-on\"><span class=\"sched-card-main\"><span class=\"sched-card-title\">Matematika</span> <span class=\"sched-card-sub\">PAS · Sesi 1</span> <span class=\"sched-card-stats\"><strong>28</strong>/32 mengerjakan · 3 belum · 1 selesai</span> <span class=\"sched-card-flags\"><span class=\"badge badge-err\">1 perlu perhatian</span></span></span> <span class=\"row-act\" aria-hidden=\"true\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "<div class=\"sched-cards mb-5\"><div class=\"sched-card is-on\"><span class=\"sched-card-main\"><span class=\"sched-card-title\">Matematika</span> <span class=\"sched-card-sub\">PAS · Sesi 1</span> <span class=\"sched-card-stats\"><strong>28</strong>/32 mengerjakan · 3 belum · 1 selesai</span> <span class=\"sched-card-flags\"><span class=\"badge badge-err\">1 perlu perhatian</span></span></span> <span class=\"row-act\" aria-hidden=\"true\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -639,7 +684,7 @@ func sgMonitorParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</span></div><div class=\"sched-card\"><span class=\"sched-card-main\"><span class=\"sched-card-title\">Bahasa Inggris</span> <span class=\"sched-card-sub\">PAS · Sesi 1</span> <span class=\"sched-card-stats\"><strong>30</strong>/30 mengerjakan · 0 belum · 0 selesai</span> <span class=\"sched-card-flags\"><span class=\"badge badge-warn\">Dijeda</span></span></span> <span class=\"row-act\" aria-hidden=\"true\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "</span></div><div class=\"sched-card\"><span class=\"sched-card-main\"><span class=\"sched-card-title\">Bahasa Inggris</span> <span class=\"sched-card-sub\">PAS · Sesi 1</span> <span class=\"sched-card-stats\"><strong>30</strong>/30 mengerjakan · 0 belum · 0 selesai</span> <span class=\"sched-card-flags\"><span class=\"badge badge-warn\">Dijeda</span></span></span> <span class=\"row-act\" aria-hidden=\"true\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -647,7 +692,7 @@ func sgMonitorParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "</span></div></div><div class=\"overflow-hidden rounded-2xl border border-slate-100\"><div class=\"tabs-count\" role=\"tablist\" aria-label=\"Contoh tab berangka\"><button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"true\">Semua <span class=\"tab-count\">30</span></button> <button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"false\" data-alert>Perlu perhatian <span class=\"tab-count\">2</span></button> <button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"false\">Mengerjakan <span class=\"tab-count\">20</span></button> <button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"false\">Selesai <span class=\"tab-count\">8</span></button></div><div class=\"flex flex-wrap gap-2 border-b border-slate-100 px-5 py-2.5\"><span class=\"chip\">Jurusan: IPA <button type=\"button\" class=\"-mr-1 grid size-6 place-items-center rounded-full hover:bg-slate-100\" aria-label=\"Hapus filter Jurusan\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "</span></div></div><div class=\"overflow-hidden rounded-2xl border border-slate-100\"><div class=\"tabs-count\" role=\"tablist\" aria-label=\"Contoh tab berangka\"><button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"true\">Semua <span class=\"tab-count\">30</span></button> <button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"false\" data-alert>Perlu perhatian <span class=\"tab-count\">2</span></button> <button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"false\">Mengerjakan <span class=\"tab-count\">20</span></button> <button type=\"button\" class=\"tab-c\" role=\"tab\" aria-selected=\"false\">Selesai <span class=\"tab-count\">8</span></button></div><div class=\"flex flex-wrap gap-2 border-b border-slate-100 px-5 py-2.5\"><span class=\"chip\">Jurusan: IPA <button type=\"button\" class=\"-mr-1 grid size-6 place-items-center rounded-full hover:bg-slate-100\" aria-label=\"Hapus filter Jurusan\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -655,7 +700,7 @@ func sgMonitorParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "</button></span></div><div class=\"bulk-bar\"><span class=\"bulk-count\">2 dipilih</span><div class=\"flex flex-wrap items-center gap-2\"><button type=\"button\" class=\"btn btn-secondary btn-sm\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "</button></span></div><div class=\"bulk-bar\"><span class=\"bulk-count\">2 dipilih</span><div class=\"flex flex-wrap items-center gap-2\"><button type=\"button\" class=\"btn btn-secondary btn-sm\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -663,7 +708,7 @@ func sgMonitorParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "Tambah waktu</button> <span class=\"btn btn-secondary btn-sm btn-icon\" aria-hidden=\"true\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 41, "Tambah waktu</button> <span class=\"btn btn-secondary btn-sm btn-icon\" aria-hidden=\"true\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -671,7 +716,7 @@ func sgMonitorParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "</span> <button type=\"button\" class=\"link\">Batal pilih</button></div></div><div class=\"flex flex-wrap items-start justify-between gap-4 p-5\"><div class=\"row-acts\"><span class=\"row-act row-act-primary\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "</span> <button type=\"button\" class=\"link\">Batal pilih</button></div></div><div class=\"flex flex-wrap items-start justify-between gap-4 p-5\"><div class=\"row-acts\"><span class=\"row-act row-act-primary\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -679,7 +724,7 @@ func sgMonitorParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 41, "Buka blokir</span> <span class=\"row-act\" aria-label=\"Aksi lain\" title=\"Aksi lain\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "Buka blokir</span> <span class=\"row-act\" aria-label=\"Aksi lain\" title=\"Aksi lain\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -687,7 +732,7 @@ func sgMonitorParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "</span></div><div class=\"menu-panel static w-60\" role=\"menu\" aria-label=\"Contoh menu aksi baris\"><span class=\"menu-item\" role=\"menuitem\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "</span></div><div class=\"menu-panel static w-60\" role=\"menu\" aria-label=\"Contoh menu aksi baris\"><span class=\"menu-item\" role=\"menuitem\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -695,7 +740,7 @@ func sgMonitorParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "Tambah waktu</span> <span class=\"menu-item text-red-700\" role=\"menuitem\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "Tambah waktu</span> <span class=\"menu-item text-red-700\" role=\"menuitem\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -703,7 +748,7 @@ func sgMonitorParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "Reset ujian</span></div></div></div><div class=\"mt-5 overflow-x-auto\"><table class=\"w-full min-w-[36rem] text-left text-sm\"><thead class=\"text-xs uppercase text-slate-500\"><tr><th class=\"py-2 pr-4\">Kelas</th><th class=\"py-2 pr-4\">Dipakai untuk</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "Reset ujian</span></div></div></div><div class=\"mt-5 overflow-x-auto\"><table class=\"w-full min-w-[36rem] text-left text-sm\"><thead class=\"text-xs uppercase text-slate-500\"><tr><th class=\"py-2 pr-4\">Kelas</th><th class=\"py-2 pr-4\">Dipakai untuk</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -731,7 +776,7 @@ func sgMonitorParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "</tbody></table></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "</tbody></table></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -779,7 +824,7 @@ func sgSessionParts() templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "<div class=\"flex flex-wrap items-center gap-4\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "<div class=\"flex flex-wrap items-center gap-4\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -791,7 +836,7 @@ func sgSessionParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "<details class=\"menu\" data-menu data-menu-float><summary class=\"sess-state\" aria-label=\"Contoh menu sesi\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 49, "<details class=\"menu\" data-menu data-menu-float><summary class=\"sess-state\" aria-label=\"Contoh menu sesi\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -803,7 +848,7 @@ func sgSessionParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "</summary><div class=\"menu-panel menu-float\"><button type=\"button\" class=\"menu-item\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, "</summary><div class=\"menu-panel menu-float\"><button type=\"button\" class=\"menu-item\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -811,7 +856,7 @@ func sgSessionParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 49, "Buka Sesi 2</button> <button type=\"button\" class=\"menu-item\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 51, "Buka Sesi 2</button> <button type=\"button\" class=\"menu-item\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -819,7 +864,7 @@ func sgSessionParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, "Tutup</button></div></details></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 52, "Tutup</button></div></details></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -867,7 +912,7 @@ func sgEvalParts() templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 51, "<div class=\"card stat-strip\"><div class=\"stat\"><span class=\"stat-label\">Peserta</span><span class=\"stat-value\">32</span></div><div class=\"stat\"><span class=\"stat-label\">Rata-rata</span><span class=\"stat-value\">74,5</span></div><div class=\"stat\"><span class=\"stat-label\">Reliabilitas</span><span class=\"stat-value\">0,78</span><span class=\"stat-note\">baik</span></div><div class=\"stat\"><span class=\"stat-label\">Menunggu koreksi</span><span class=\"stat-value text-amber-700\">4</span><a class=\"link text-xs\" href=\"#ringkasan\">Koreksi sekarang</a></div></div><div class=\"mt-5 grid gap-5 md:grid-cols-2\"><div class=\"space-y-3\"><div class=\"btn-group\" role=\"group\" aria-label=\"Contoh cara koreksi\"><button type=\"button\" class=\"btn btn-secondary\" aria-pressed=\"true\">Per soal</button> <button type=\"button\" class=\"btn btn-secondary\" aria-pressed=\"false\">Per peserta</button></div><div class=\"flex flex-wrap gap-1.5\"><button type=\"button\" class=\"chip\" aria-pressed=\"true\">No 3 <span class=\"tab-count\">5</span></button> <button type=\"button\" class=\"chip\">No 4 <span class=\"tab-count\">2</span></button> <button type=\"button\" class=\"chip chip-done\">No 7</button></div><div><div class=\"mb-1.5 flex justify-between text-sm text-slate-600\"><span><strong class=\"text-slate-900\">28</strong> dari 40 jawaban dikoreksi</span><span class=\"font-semibold\">70%</span></div><div class=\"meter\" role=\"progressbar\" aria-label=\"Contoh progres\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"70\"><span style=\"width:70%\"></span></div></div><p class=\"flex items-center gap-2 text-sm font-bold text-slate-700\">Koreksi <span class=\"nav-badge\">12</span></p></div><div class=\"space-y-3\"><div class=\"dist\" aria-label=\"Contoh sebaran pengecoh\"><span>A</span><span class=\"dist-bar\"><span style=\"width:20%\"></span></span><span>6</span> <span class=\"dist-key\" title=\"Kunci\">B</span><span class=\"dist-bar\"><span style=\"width:55%\"></span></span><span>17</span> <span>C</span><span class=\"dist-bar\"><span style=\"width:15%\"></span></span><span>5</span> <span>D</span><span class=\"dist-bar\"><span style=\"width:10%\"></span></span><span>3</span></div><form class=\"kform rounded-xl border border-slate-200 p-3\" onsubmit=\"return false\"><input type=\"number\" min=\"0\" max=\"100\" class=\"field field-sm kscore\" value=\"80\" aria-label=\"Contoh nilai\"> <span class=\"text-sm text-slate-500\">/ 100</span> <span class=\"inline-flex gap-1\"><button type=\"button\" class=\"chip\">0</button><button type=\"button\" class=\"chip\">50</button><button type=\"button\" class=\"chip\">100</button></span> <button type=\"submit\" class=\"btn btn-primary btn-sm\">Simpan</button></form></div></div><div class=\"mt-5 overflow-x-auto\"><table class=\"w-full min-w-[36rem] text-left text-sm\"><thead class=\"text-xs uppercase text-slate-500\"><tr><th class=\"py-2 pr-4\">Kelas</th><th class=\"py-2 pr-4\">Dipakai untuk</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 53, "<div class=\"card stat-strip\"><div class=\"stat\"><span class=\"stat-label\">Peserta</span><span class=\"stat-value\">32</span></div><div class=\"stat\"><span class=\"stat-label\">Rata-rata</span><span class=\"stat-value\">74,5</span></div><div class=\"stat\"><span class=\"stat-label\">Reliabilitas</span><span class=\"stat-value\">0,78</span><span class=\"stat-note\">baik</span></div><div class=\"stat\"><span class=\"stat-label\">Menunggu koreksi</span><span class=\"stat-value text-amber-700\">4</span><a class=\"link text-xs\" href=\"#ringkasan\">Koreksi sekarang</a></div></div><div class=\"mt-5 grid gap-5 md:grid-cols-2\"><div class=\"space-y-3\"><div class=\"btn-group\" role=\"group\" aria-label=\"Contoh cara koreksi\"><button type=\"button\" class=\"btn btn-secondary\" aria-pressed=\"true\">Per soal</button> <button type=\"button\" class=\"btn btn-secondary\" aria-pressed=\"false\">Per peserta</button></div><div class=\"flex flex-wrap gap-1.5\"><button type=\"button\" class=\"chip\" aria-pressed=\"true\">No 3 <span class=\"tab-count\">5</span></button> <button type=\"button\" class=\"chip\">No 4 <span class=\"tab-count\">2</span></button> <button type=\"button\" class=\"chip chip-done\">No 7</button></div><div><div class=\"mb-1.5 flex justify-between text-sm text-slate-600\"><span><strong class=\"text-slate-900\">28</strong> dari 40 jawaban dikoreksi</span><span class=\"font-semibold\">70%</span></div><div class=\"meter\" role=\"progressbar\" aria-label=\"Contoh progres\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"70\"><span style=\"width:70%\"></span></div></div><p class=\"flex items-center gap-2 text-sm font-bold text-slate-700\">Koreksi <span class=\"nav-badge\">12</span></p></div><div class=\"space-y-3\"><div class=\"dist\" aria-label=\"Contoh sebaran pengecoh\"><span>A</span><span class=\"dist-bar\"><span style=\"width:20%\"></span></span><span>6</span> <span class=\"dist-key\" title=\"Kunci\">B</span><span class=\"dist-bar\"><span style=\"width:55%\"></span></span><span>17</span> <span>C</span><span class=\"dist-bar\"><span style=\"width:15%\"></span></span><span>5</span> <span>D</span><span class=\"dist-bar\"><span style=\"width:10%\"></span></span><span>3</span></div><form class=\"kform rounded-xl border border-slate-200 p-3\" onsubmit=\"return false\"><input type=\"number\" min=\"0\" max=\"100\" class=\"field field-sm kscore\" value=\"80\" aria-label=\"Contoh nilai\"> <span class=\"text-sm text-slate-500\">/ 100</span> <span class=\"inline-flex gap-1\"><button type=\"button\" class=\"chip\">0</button><button type=\"button\" class=\"chip\">50</button><button type=\"button\" class=\"chip\">100</button></span> <button type=\"submit\" class=\"btn btn-primary btn-sm\">Simpan</button></form></div></div><div class=\"mt-5 overflow-x-auto\"><table class=\"w-full min-w-[36rem] text-left text-sm\"><thead class=\"text-xs uppercase text-slate-500\"><tr><th class=\"py-2 pr-4\">Kelas</th><th class=\"py-2 pr-4\">Dipakai untuk</th></tr></thead> <tbody class=\"divide-y divide-slate-100\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -899,7 +944,7 @@ func sgEvalParts() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 52, "</tbody></table></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 54, "</tbody></table></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

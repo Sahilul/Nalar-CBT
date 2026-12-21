@@ -46,6 +46,9 @@ var settingRegistry = []SettingDef{
 	{Key: "school.address", Label: "Alamat", Group: "identitas", Kind: SettingText, Default: ""},
 	{Key: "school.logo", Label: "Logo instansi", Group: "identitas", Kind: SettingText, Default: "", Help: "Unggah gambar PNG/JPG maks. 2 MB, atau isi URL gambar."},
 	{Key: "school.header", Label: "Kop cetak", Group: "identitas", Kind: SettingText, Default: "", Help: "Teks kop surat pada cetakan; satu baris per baris kop."},
+	{Key: "school.head_name", Label: "Nama kepala sekolah", Group: "identitas", Kind: SettingText, Default: "", Help: "Penanda tangan kartu ujian. Kosong: garis titik-titik untuk ditulis tangan."},
+	{Key: "school.head_nip", Label: "NIP kepala sekolah", Group: "identitas", Kind: SettingText, Default: ""},
+	{Key: "school.head_title", Label: "Jabatan penanda tangan kartu", Group: "identitas", Kind: SettingText, Default: "Kepala Sekolah", Help: "Mis. Kepala Madrasah."},
 
 	// Tampilan ujian (F10.3).
 	{Key: "exam.theme", Label: "Tema ujian", Group: "tampilan", Kind: SettingText, Default: "terang"},

@@ -383,9 +383,11 @@ type Participant struct {
 	ExamNo      string
 	StudentName string
 	MajorName   string
+	RoomID      uuid.UUID
 	RoomName    string
 	SessionName string
 	SeatNo      int32
+	PhotoPath   string
 }
 
 // ListParticipants mengambil peserta event, opsional difilter per ruang dan
@@ -406,12 +408,20 @@ func (s *EventService) ListParticipants(ctx context.Context, eventID, roomID, se
 			ExamNo:      r.ExamNo,
 			StudentName: r.StudentName,
 			MajorName:   r.MajorName,
+			RoomID:      r.RoomID,
 			RoomName:    r.RoomName,
 			SessionName: r.SessionName,
 			SeatNo:      r.SeatNo,
+			PhotoPath:   r.PhotoPath,
 		})
 	}
 	return out, nil
+}
+
+// CountStudentsWithoutRoom menghitung peserta jadwal event yang belum
+// ditempatkan di ruang mana pun pada event itu.
+func (s *EventService) CountStudentsWithoutRoom(ctx context.Context, eventID uuid.UUID) (int64, error) {
+	return s.q.CountEventStudentsWithoutRoom(ctx, eventID)
 }
 
 // AddRoomMembersByExamNo menambahkan peserta ke ruang berdasarkan nomor ujian.

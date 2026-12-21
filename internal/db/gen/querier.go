@@ -29,6 +29,9 @@ type Querier interface {
 	// Hasil (attempt dinilai) dari jadwal yang memakai bank ini setelah waktu tertentu.
 	CountBankResultsSince(ctx context.Context, arg CountBankResultsSinceParams) (int64, error)
 	CountDevices(ctx context.Context) (int64, error)
+	// Peserta jadwal event (anggota group target) yang belum ditempatkan di ruang
+	// mana pun pada event itu. Kartunya tidak bisa dicetak dari menu Kartu ujian.
+	CountEventStudentsWithoutRoom(ctx context.Context, eventID uuid.UUID) (int64, error)
 	CountExamSessions(ctx context.Context, q_ pgtype.Text) (int64, error)
 	CountExamTokens(ctx context.Context) (int64, error)
 	CountMajors(ctx context.Context, q_ pgtype.Text) (int64, error)
@@ -134,6 +137,11 @@ type Querier interface {
 	InsertSubjectReligion(ctx context.Context, arg InsertSubjectReligionParams) error
 	// Peserta terdaftar di jadwal bila anggota salah satu group target.
 	IsStudentEnrolled(ctx context.Context, arg IsStudentEnrolledParams) (bool, error)
+	// Peserta satu jadwal untuk berita acara dan daftar hadir: anggota group
+	// target atau yang sudah punya attempt. Ruang mengikuti ListMonitorRows
+	// (ruang attempt, lalu ruang peserta di event jadwal, lalu ruang jadwal);
+	// sesi memakai sesi attempt, lalu sesi peserta. Tanpa ruang/sesi = uuid nol.
+	ListAdminSheetRoster(ctx context.Context, scheduleID uuid.UUID) ([]ListAdminSheetRosterRow, error)
 	ListAnswers(ctx context.Context, attemptID uuid.UUID) ([]ListAnswersRow, error)
 	ListAttemptAnswerDetails(ctx context.Context, attemptID uuid.UUID) ([]ListAttemptAnswerDetailsRow, error)
 	ListAttemptsBySchedule(ctx context.Context, scheduleID uuid.UUID) ([]ListAttemptsByScheduleRow, error)

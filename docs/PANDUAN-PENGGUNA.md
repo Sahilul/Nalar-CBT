@@ -26,7 +26,9 @@ tanda centang.
 
 1. **Atur identitas sekolah** di menu **Instansi**. Isi nama sekolah, kota,
    alamat, logo, dan teks kop. Nilai ini dipakai pada kop naskah cetak dan
-   halaman login peserta.
+   halaman login peserta. Isi juga nama, NIP, dan jabatan kepala sekolah:
+   ketiganya dicetak sebagai penanda tangan kartu ujian (kosong = garis
+   titik-titik untuk ditulis tangan).
 2. **Tambah data master** di menu **Agama**, **Jurusan**, **Sesi**, dan
    **Matpel**. Mata pelajaran wajib ada sebelum membuat bank soal; sesi wajib
    ada sebelum menambah peserta.
@@ -100,6 +102,18 @@ diimpor tanpa diedit.
    Setting > Keamanan (0 = hanya lewat tombol); halaman Token menampilkan hitung
    mundurnya. Token sebelumnya masih diterima selama satu interval. Peserta
    yang sudah mulai tidak perlu token lagi saat melanjutkan ujian.
+7. Cetak kartu peserta di **Pelaksanaan > Kartu ujian**. Pilih event; saring
+   per ruang, sesi, jurusan, atau group bila perlu. Tombol **Cetak kartu**
+   berisi tiga pilihan:
+   - **Semua hasil saringan**: kartu tanpa password, 8 kartu per halaman A4.
+   - **Peserta terpilih**: centang baris dulu, misalnya untuk mencetak ulang
+     kartu yang hilang.
+   - **Peserta terpilih dengan password baru**: password peserta terpilih
+     dibuat ulang lalu dicetak di kartu. Password lama dan kartu lama tidak
+     berlaku lagi. Lembar ini satu-satunya salinan password baru, jadi cetak
+     sebelum menutup tab.
+   Peserta tanpa ruang di event tidak punya kartu; halaman memberi tahu
+   jumlahnya. Peserta tanpa foto dicetak dengan kotak tempel foto.
 
 ## 5. Saat ujian berlangsung
 
@@ -123,6 +137,18 @@ diimpor tanpa diedit.
 - **Jeda jadwal** menghentikan waktu semua peserta yang sedang mengerjakan.
 - Menu **Lainnya** berisi **Kirim pesan ke peserta** (beserta riwayat pesan)
   dan **Reset login semua peserta** jadwal itu.
+- **Pelaksanaan > Administrasi** berisi berita acara dan daftar hadir. Satu
+  baris adalah satu jadwal di satu ruang dan satu sesi; tanggal ujian hari ini
+  terpilih otomatis. Tombol **Cetak** di tiap baris berisi:
+  - **Berita acara**: jumlah hadir, nomor peserta tidak hadir, serta jam mulai
+    dan selesai diisi dari data ujian. Jam selesai baru terisi setelah semua
+    peserta yang hadir mengumpulkan.
+  - **Berita acara kosong**: angka dan jam berupa titik-titik, untuk dibawa
+    pengawas ke ruang sebelum ujian mulai.
+  - **Daftar hadir**: daftar peserta ruang itu dengan kolom tanda tangan.
+  Centang beberapa baris lalu pakai **Cetak terpilih** untuk mencetak semuanya
+  dalam satu dokumen, satu lembar per baris. Hadir dihitung dari peserta yang
+  sudah mulai mengerjakan, termasuk yang kemudian diblokir.
 - Bila peserta terputus, jawaban yang sudah tersimpan tetap ada. Peserta bisa
   masuk kembali dengan nomor ujian dan password yang sama.
 

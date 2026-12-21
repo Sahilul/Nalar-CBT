@@ -1,44 +1,48 @@
 package web
 
-import "nalar/internal/paths"
-
-// PrintCardRow adalah satu kartu peserta.
-type PrintCardRow struct {
+// PrintCard adalah satu kartu peserta ujian.
+type PrintCard struct {
 	ExamNo      string
 	StudentName string
 	MajorName   string
 	RoomName    string
 	SessionName string
-	EventName   string
-	Schedule    string
-	SeatNo      int32
+	PhotoURL    string // kosong: kotak tempel foto
+	Password    string // hanya varian password baru
 }
 
-// PrintAttendanceRow adalah satu baris daftar hadir.
-type PrintAttendanceRow struct {
-	Number      int
-	ExamNo      string
-	StudentName string
-	MajorName   string
-	RoomName    string
-	SessionName string
-	SeatNo      int32
-}
-
-// PrintCards adalah data halaman kartu peserta.
+// PrintCards adalah data lembar kartu peserta (8 kartu per halaman A4).
 type PrintCards struct {
-	EventID   string
-	EventName string
-	Rows      []PrintCardRow
+	School       PrintSchool
+	EventName    string
+	LoginHost    string
+	HeadTitle    string
+	HeadName     string
+	HeadNIP      string
+	Back         string
+	WithPassword bool
+	Cards        []PrintCard
 }
 
-// PrintAttendance adalah data halaman daftar hadir.
-type PrintAttendance struct {
-	EventID   string
-	EventName   string
-	RoomName    string
-	SessionName string
-	Rows        []PrintAttendanceRow
+const cardsPerPage = 8
+
+// cardPages membagi kartu per halaman A4 supaya pemisah halaman tidak
+// bergantung pada pemotongan grid oleh browser.
+func cardPages(cards []PrintCard) [][]PrintCard {
+	out := [][]PrintCard{}
+	for len(cards) > 0 {
+		n := min(cardsPerPage, len(cards))
+		out = append(out, cards[:n])
+		cards = cards[n:]
+	}
+	return out
+}
+
+func orDots(s, dots string) string {
+	if s == "" {
+		return dots
+	}
+	return s
 }
 
 templ PrintCardsPage(p PrintCards) {
@@ -48,121 +52,117 @@ templ PrintCardsPage(p PrintCards) {
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ "Kartu Peserta " + p.EventName }</title>
+			@printStyles()
 			<style>
-				@page { size: A4; margin: 12mm; }
-				body { font-family: system-ui, sans-serif; font-size: 11pt; color: #111; margin: 0; }
-				.sheet { max-width: 186mm; margin: 0 auto; padding: 6mm 0; }
-				.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
-				.card { border: 1px solid #333; border-radius: 3mm; padding: 4mm; page-break-inside: avoid; }
-				.card h2 { font-size: 11pt; margin: 0 0 1mm; }
-				.card .sub { font-size: 9pt; color: #555; margin-bottom: 3mm; }
-				.card dl { display: grid; grid-template-columns: 26mm 1fr; gap: 1mm 2mm; font-size: 10pt; margin: 0; }
-				.card dt { color: #555; }
-				.card dd { margin: 0; font-weight: 600; }
-				.toolbar { position: fixed; top: 8px; right: 8px; display: flex; gap: 8px; }
-				.toolbar a, .toolbar button { font-size: 12px; padding: 6px 12px; border-radius: 4px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; text-decoration: none; color: #0f172a; }
-				@media print { .toolbar { display: none; } }
+				@page { size: A4; margin: 10mm; }
+				.page { width: 190mm; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 64mm; gap: 4mm; break-after: page; }
+				.page:last-child { break-after: auto; }
+				.kartu { border: 1px dashed #888; padding: 3mm 3.5mm; display: flex; flex-direction: column; overflow: hidden; }
+				.k-head { display: flex; align-items: center; gap: 2.5mm; border-bottom: 1.2px solid #111; padding-bottom: 1.4mm; }
+				.k-logo { width: 9mm; height: 9mm; object-fit: contain; flex: none; }
+				.k-head-text { min-width: 0; line-height: 1.15; }
+				.k-school { font-size: 7.5pt; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+				.k-title { font-size: 9.5pt; font-weight: bold; letter-spacing: 0.05em; }
+				.k-event { font-size: 7pt; color: #333; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+				.k-body { display: flex; gap: 3mm; margin-top: 2mm; }
+				.k-photo { width: 20mm; height: 26mm; flex: none; object-fit: cover; border: 1px solid #555; }
+				.k-photo-empty { display: flex; align-items: center; justify-content: center; text-align: center; font-size: 6.5pt; color: #666; padding: 1mm; box-sizing: border-box; }
+				.k-info { min-width: 0; flex: 1; }
+				.k-label { font-size: 6.5pt; color: #555; }
+				.k-no { font-family: ui-monospace, Consolas, "Liberation Mono", monospace; font-size: 15pt; font-weight: bold; line-height: 1.1; }
+				.k-fields { display: grid; grid-template-columns: 13mm 1fr; gap: 0.5mm 1.5mm; margin: 1.2mm 0 0; font-size: 8pt; line-height: 1.2; }
+				.k-fields dt { color: #555; }
+				.k-fields dd { margin: 0; font-weight: bold; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+				.k-pass { font-family: ui-monospace, Consolas, "Liberation Mono", monospace; font-size: 10pt; }
+				.k-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 2mm; font-size: 7pt; line-height: 1.25; }
+				.k-login { color: #333; max-width: 42mm; overflow-wrap: anywhere; }
+				.k-sign { text-align: center; width: 40mm; flex: none; }
+				.k-sign-space { height: 7mm; }
+				.k-sign-name { font-weight: bold; text-decoration: underline; }
+				.empty { font-family: system-ui, sans-serif; text-align: center; color: #475569; margin: 30mm auto; max-width: 120mm; }
+				@media screen {
+					body { background: #e2e8f0; }
+					.page { background: #fff; padding: 10mm; margin: 14mm auto; box-shadow: 0 2px 10px rgb(0 0 0 / 0.12); width: 190mm; }
+				}
 			</style>
 		</head>
 		<body>
-			<div class="toolbar">
-				<button type="button" onclick="window.print()">Cetak</button>
-				<a href={ templ.SafeURL(paths.Admin + "/event/" + p.EventID) }>Kembali</a>
-			</div>
-			<div class="sheet">
-				<div class="cards">
-					for _, r := range p.Rows {
-						<div class="card">
-							<h2>{ r.EventName }</h2>
-							<div class="sub">Kartu Peserta Ujian</div>
-							<dl>
-								<dt>No ujian</dt>
-								<dd>{ r.ExamNo }</dd>
-								<dt>Nama</dt>
-								<dd>{ r.StudentName }</dd>
-								<dt>Jurusan</dt>
-								<dd>{ r.MajorName }</dd>
-								<dt>Ruang</dt>
-								<dd>{ r.RoomName }</dd>
-								<dt>Sesi</dt>
-								<dd>{ r.SessionName }</dd>
-								<dt>Jadwal</dt>
-								<dd>{ r.Schedule }</dd>
-							</dl>
-						</div>
+			@printToolbar(p.Back)
+			if len(p.Cards) == 0 {
+				<p class="empty">Tidak ada peserta untuk dicetak. Kembali ke halaman Kartu ujian, lalu periksa saringan atau centang peserta lebih dulu.</p>
+			}
+			for _, page := range cardPages(p.Cards) {
+				<div class="page">
+					for _, c := range page {
+						@printCard(p, c)
 					}
 				</div>
-			</div>
+			}
 		</body>
 	</html>
 }
 
-templ PrintAttendancePage(p PrintAttendance) {
-	<!DOCTYPE html>
-	<html lang="id">
-		<head>
-			<meta charset="utf-8"/>
-			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<title>{ "Daftar Hadir " + p.EventName }</title>
-			<style>
-				@page { size: A4; margin: 14mm; }
-				body { font-family: system-ui, sans-serif; font-size: 11pt; color: #111; margin: 0; }
-				.sheet { max-width: 182mm; margin: 0 auto; padding: 6mm 0; }
-				h1 { font-size: 13pt; margin: 0 0 1mm; text-align: center; }
-				.meta { text-align: center; font-size: 10pt; color: #555; margin-bottom: 5mm; }
-				table { border-collapse: collapse; width: 100%; font-size: 10pt; }
-				th, td { border: 1px solid #666; padding: 1.5mm 2mm; text-align: left; }
-				th { background: #f1f5f9; }
-				td.num { text-align: right; width: 10mm; }
-				td.sign { width: 40mm; }
-				.toolbar { position: fixed; top: 8px; right: 8px; display: flex; gap: 8px; }
-				.toolbar a, .toolbar button { font-size: 12px; padding: 6px 12px; border-radius: 4px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; text-decoration: none; color: #0f172a; }
-				@media print { .toolbar { display: none; } }
-			</style>
-		</head>
-		<body>
-			<div class="toolbar">
-				<button type="button" onclick="window.print()">Cetak</button>
-				<a href={ templ.SafeURL(paths.Admin + "/event/" + p.EventID) }>Kembali</a>
+templ printCard(p PrintCards, c PrintCard) {
+	<div class="kartu">
+		<div class="k-head">
+			if p.School.Logo != "" {
+				<img class="k-logo" src={ templ.SafeURL(p.School.Logo) } alt=""/>
+			}
+			<div class="k-head-text">
+				if p.School.Name != "" {
+					<div class="k-school">{ p.School.Name }</div>
+				}
+				<div class="k-title">KARTU PESERTA</div>
+				<div class="k-event">{ p.EventName }</div>
 			</div>
-			<div class="sheet">
-				<h1>Daftar Hadir Peserta</h1>
-				<div class="meta">
-					<span>{ p.EventName }</span>
-					if p.RoomName != "" {
-						<span> | Ruang: { p.RoomName }</span>
+		</div>
+		<div class="k-body">
+			if c.PhotoURL != "" {
+				<img class="k-photo" src={ templ.SafeURL(c.PhotoURL) } alt={ "Foto " + c.StudentName }/>
+			} else {
+				<div class="k-photo k-photo-empty">Tempel foto 3×4</div>
+			}
+			<div class="k-info">
+				<div class="k-label">Nomor ujian</div>
+				<div class="k-no">{ c.ExamNo }</div>
+				<dl class="k-fields">
+					<dt>Nama</dt>
+					<dd>{ c.StudentName }</dd>
+					if c.MajorName != "" {
+						<dt>Jurusan</dt>
+						<dd>{ c.MajorName }</dd>
 					}
-					if p.SessionName != "" {
-						<span> | { p.SessionName }</span>
-					}
-				</div>
-				<table>
-					<thead>
-						<tr>
-							<th class="num">No</th>
-							<th>No ujian</th>
-							<th>Nama</th>
-							<th>Jurusan</th>
-							<th>Ruang</th>
-							<th>Sesi</th>
-							<th class="sign">Tanda tangan</th>
-						</tr>
-					</thead>
-					<tbody>
-						for _, r := range p.Rows {
-							<tr>
-								<td class="num">{ fmtInt(r.Number) }</td>
-								<td>{ r.ExamNo }</td>
-								<td>{ r.StudentName }</td>
-								<td>{ r.MajorName }</td>
-								<td>{ r.RoomName }</td>
-								<td>{ r.SessionName }</td>
-								<td class="sign"></td>
-							</tr>
+					<dt>Ruang</dt>
+					<dd>
+						{ c.RoomName }
+						if c.SessionName != "" {
+							{ " · " + c.SessionName }
 						}
-					</tbody>
-				</table>
+					</dd>
+					if p.WithPassword {
+						<dt>Password</dt>
+						<dd class="k-pass">{ c.Password }</dd>
+					}
+				</dl>
 			</div>
-		</body>
-	</html>
+		</div>
+		<div class="k-foot">
+			<div class="k-login">
+				if p.LoginHost != "" {
+					Login di { p.LoginHost }
+				}
+			</div>
+			<div class="k-sign">
+				<div>{ orDots(p.School.City, "..........") + ", .................." }</div>
+				<div>{ p.HeadTitle }</div>
+				<div class="k-sign-space"></div>
+				if p.HeadName != "" {
+					<div class="k-sign-name">{ p.HeadName }</div>
+				} else {
+					<div>...............................</div>
+				}
+				<div>{ "NIP " + orDots(p.HeadNIP, "........................") }</div>
+			</div>
+		</div>
+	</div>
 }

@@ -1,0 +1,44 @@
+package web
+
+import (
+	"nalar/internal/paths"
+	"strconv"
+)
+
+// KartuNotice adalah data yang membuat kartu tidak lengkap pada event terpilih.
+type KartuNotice struct {
+	EventID      string
+	WithoutRoom  int64
+	WithoutPhoto int
+}
+
+// KartuPage adalah halaman Pelaksanaan > Kartu ujian.
+templ KartuPage(sess SessionView, groups []NavGroup, can CanFunc, cfg TableConfig) {
+	@AdminLayout("Kartu ujian", sess, groups, can, DataTable(cfg, can))
+}
+
+// AdministrasiPage adalah halaman Pelaksanaan > Administrasi.
+templ AdministrasiPage(sess SessionView, groups []NavGroup, can CanFunc, cfg TableConfig) {
+	@AdminLayout("Administrasi", sess, groups, can, DataTable(cfg, can))
+}
+
+templ KartuNoticeText(n KartuNotice, can CanFunc) {
+	<div class="space-y-1">
+		if n.WithoutRoom > 0 {
+			<p>
+				{ strconv.FormatInt(n.WithoutRoom, 10) } peserta jadwal event ini belum punya ruang, jadi kartunya belum bisa dicetak.
+				if can("event.view") {
+					<a class="font-bold underline" href={ templ.SafeURL(paths.Admin + "/event/" + n.EventID) }>Atur ruang di detail event</a>
+				}
+			</p>
+		}
+		if n.WithoutPhoto > 0 {
+			<p>
+				{ strconv.Itoa(n.WithoutPhoto) } peserta belum punya foto; kartunya dicetak dengan kotak tempel foto.
+				if can("peserta.update") {
+					<a class="font-bold underline" href={ templ.SafeURL(paths.Admin + "/peserta") }>Unggah foto di menu Peserta</a>
+				}
+			</p>
+		}
+	</div>
+}

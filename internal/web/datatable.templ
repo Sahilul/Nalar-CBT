@@ -40,24 +40,24 @@ type TableAction struct {
 
 // TableConfig mengatur tabel generik.
 type TableConfig struct {
-	Title       string
-	BasePath    string
-	Columns     []TableColumn
-	Rows        []TableRow
-	Actions     []TableAction
-	Selectable  bool
-	BulkActions []TableAction
-	Query       string
-	Page        int
-	PerPage     int
-	Total       int64
-	Flash       string
-	Error       string
-	CSRF        string
-	EmptyText   string
+	Title             string
+	BasePath          string
+	Columns           []TableColumn
+	Rows              []TableRow
+	Actions           []TableAction
+	Selectable        bool
+	BulkActions       []TableAction
+	Query             string
+	Page              int
+	PerPage           int
+	Total             int64
+	Flash             string
+	Error             string
+	CSRF              string
+	EmptyText         string
 	SearchPlaceholder string
-	CreateURL   string
-	CreatePerm  string
+	CreateURL         string
+	CreatePerm        string
 	// CreateForm, jika diisi, membuat tombol Tambah membuka modal berisi isian ini
 	// (dikirim ke CreateURL) alih-alih pindah ke halaman form.
 	CreateForm  templ.Component
@@ -71,6 +71,35 @@ type TableConfig struct {
 	// PerPageChoice menampilkan pilihan baris per halaman (pagerSized).
 	// Handler wajib membaca ?per= lewat ParsePerPage.
 	PerPageChoice bool
+	// Menus adalah tombol menu di header (details.menu), mis. Cetak kartu ▾.
+	Menus []TableMenu
+	// Notice tampil sebagai alert-warn di bawah judul: keadaan data yang
+	// membuat hasil aksi tidak lengkap (mis. peserta tanpa ruang).
+	Notice templ.Component
+}
+
+// TableMenu adalah satu tombol menu di header tabel. Varian satu aksi
+// dikumpulkan di sini, bukan dijadikan tombol berderet.
+type TableMenu struct {
+	Label string
+	Icon  string
+	Perm  string
+	Items []TableMenuItem
+}
+
+// TableMenuItem adalah satu pilihan menu. Item Selected mengirim baris
+// terpilih (form dt-bulk, POST) ke Href; item lain adalah tautan biasa.
+type TableMenuItem struct {
+	Label    string
+	Icon     string
+	Href     string
+	Perm     string
+	Selected bool
+	// NewTab membuka hasil di tab baru (lembar cetak). Item dengan Confirm
+	// selalu dibuka di tab yang sama: tab baru yang dibuka setelah dialog
+	// konfirmasi diblokir browser.
+	NewTab  bool
+	Confirm string
 }
 
 // TableFilter adalah satu dropdown filter (nilai dikirim sebagai query Name).
@@ -80,6 +109,9 @@ type TableFilter struct {
 	Type    string // "" = select, "date"
 	Value   string
 	Options []SelectOption
+	// Required menghilangkan pilihan "Semua ...": saringan utama halaman
+	// (mis. Event di Kartu ujian) yang selalu terisi.
+	Required bool
 }
 
 // filterQuery menyusun query string q + filter aktif untuk paginasi.
@@ -125,6 +157,11 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 						<a href={ templ.SafeURL(l.Href) } class="btn btn-secondary">{ l.Label }</a>
 					}
 				}
+				for _, m := range cfg.Menus {
+					if m.Perm == "" || can(m.Perm) {
+						@tableMenu(m, can)
+					}
+				}
 				for _, u := range cfg.Uploads {
 					if u.Perm == "" || can(u.Perm) {
 						if u.Template != "" || u.Dialog {
@@ -150,6 +187,11 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 		if cfg.Error != "" {
 			<div class="alert alert-err mb-4">{ cfg.Error }</div>
 		}
+		if cfg.Notice != nil {
+			<div class="alert alert-warn mb-4">
+				@cfg.Notice
+			</div>
+		}
 		<div class="card overflow-hidden">
 			<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
 				<form method="get" action={ cfg.BasePath } data-autosearch class={ "flex w-full flex-wrap items-center gap-2", templ.KV("max-w-md", len(cfg.Filters) == 0) }>
@@ -158,7 +200,9 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 							<input type="date" name={ f.Name } value={ f.Value } title={ f.Label } class="field w-40"/>
 						} else {
 							<select name={ f.Name } class="field w-44" aria-label={ f.Label }>
-								<option value="">{ "Semua " + f.Label }</option>
+								if !f.Required {
+									<option value="">{ "Semua " + f.Label }</option>
+								}
 								for _, o := range f.Options {
 									<option value={ o.Value } selected?={ o.Value == f.Value }>{ o.Label }</option>
 								}
@@ -180,7 +224,11 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 						<span class="text-sm font-semibold text-slate-500"><span data-selcount>0</span> dipilih</span>
 						for _, ba := range cfg.BulkActions {
 							if ba.Perm == "" || can(ba.Perm) {
-								<button type="submit" form={ "dt-bulk" } name="action" value={ ba.Method }
+								<button
+									type="submit"
+									form={ "dt-bulk" }
+									name="action"
+									value={ ba.Method }
 									if ba.Href != "" {
 										formaction={ templ.SafeURL(ba.Href) }
 									}
@@ -190,7 +238,8 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 										data-confirm={ bulkConfirm(ba) }
 										data-confirm-ok="Ya, lanjutkan"
 									}
-									class={ "btn btn-sm", templ.KV("btn-danger-soft", ba.Danger), templ.KV("btn-secondary", !ba.Danger) }>
+									class={ "btn btn-sm", templ.KV("btn-danger-soft", ba.Danger), templ.KV("btn-secondary", !ba.Danger) }
+								>
 									{ ba.Label }
 								</button>
 							}
@@ -239,8 +288,8 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 									for _, col := range cfg.Columns {
 										<td class={ alignClass(col.Align), templ.KV("font-mono font-bold text-slate-900", col.Mono), templ.KV("whitespace-nowrap", col.Nowrap) }>
 											if comp, ok := row.Comps[col.Key]; ok && comp != nil {
-											@comp
-										} else if badge, ok := row.Badge[col.Key]; ok && badge != "" {
+												@comp
+											} else if badge, ok := row.Badge[col.Key]; ok && badge != "" {
 												<span class={ "badge", badgeClass(badge) }>{ row.Cells[col.Key] }</span>
 											} else {
 												{ row.Cells[col.Key] }
@@ -254,14 +303,25 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 													if act.Perm == "" || can(act.Perm) {
 														if strings.EqualFold(act.Method, "post") {
 															if act.Danger {
-																<button type="submit" name="action" value={ act.Method } formaction={ templ.SafeURL(rowURL(act.Href, row.ID)) }
-																	class={ rowActClass(act, i) } data-confirm={ act.Label + " data ini? Tindakan ini tidak dapat dibatalkan." }>
+																<button
+																	type="submit"
+																	name="action"
+																	value={ act.Method }
+																	formaction={ templ.SafeURL(rowURL(act.Href, row.ID)) }
+																	class={ rowActClass(act, i) }
+																	data-confirm={ act.Label + " data ini? Tindakan ini tidak dapat dibatalkan." }
+																>
 																	@templ.Raw(rowActIcon(act))
 																	{ act.Label }
 																</button>
 															} else {
-																<button type="submit" name="action" value={ act.Method } formaction={ templ.SafeURL(rowURL(act.Href, row.ID)) }
-																	class={ rowActClass(act, i) }>
+																<button
+																	type="submit"
+																	name="action"
+																	value={ act.Method }
+																	formaction={ templ.SafeURL(rowURL(act.Href, row.ID)) }
+																	class={ rowActClass(act, i) }
+																>
 																	@templ.Raw(rowActIcon(act))
 																	{ act.Label }
 																</button>
@@ -480,4 +540,86 @@ func importTitle(u TableUpload) string {
 		return u.Title
 	}
 	return u.Label
+}
+
+templ tableMenu(m TableMenu, can CanFunc) {
+	<details class="menu" data-menu>
+		<summary class="btn btn-secondary">
+			if m.Icon != "" {
+				@templ.Raw(iconSVG(m.Icon, "size-[18px]"))
+			}
+			{ m.Label }
+			@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
+		</summary>
+		<div class="menu-panel">
+			for _, it := range m.Items {
+				if it.Perm == "" || can(it.Perm) {
+					@tableMenuItem(it)
+				}
+			}
+		</div>
+	</details>
+}
+
+// tableMenuItem: item Selected adalah tombol pengirim form dt-bulk.
+// data-need-selection membuat ui.js menolak kiriman tanpa baris terpilih.
+templ tableMenuItem(it TableMenuItem) {
+	if it.Selected {
+		<button
+			type="submit"
+			form="dt-bulk"
+			formmethod="post"
+			formaction={ templ.SafeURL(it.Href) }
+			class="menu-item"
+			data-need-selection
+			if it.Confirm != "" {
+				data-confirm={ it.Confirm }
+				data-confirm-ok="Ya, lanjutkan"
+			}
+			else
+			if it.NewTab {
+				formtarget="_blank"
+			}
+		>
+			if it.Icon != "" {
+				@templ.Raw(iconSVG(it.Icon, ""))
+			}
+			{ it.Label }
+		</button>
+	} else {
+		<a
+			href={ templ.SafeURL(it.Href) }
+			class="menu-item"
+			if it.NewTab {
+				target="_blank"
+				rel="noopener"
+			}
+		>
+			if it.Icon != "" {
+				@templ.Raw(iconSVG(it.Icon, ""))
+			}
+			{ it.Label }
+		</a>
+	}
+}
+
+// RowMenu adalah tombol menu di sel tabel (TableRow.Comps), untuk satu aksi
+// baris dengan beberapa varian, mis. Cetak ▾ berisi Berita acara dan Daftar
+// hadir. Item berupa tautan; panel memakai menu-float supaya tidak terpotong
+// overflow tabel.
+templ RowMenu(label, icon string, items []TableMenuItem) {
+	<details class="menu" data-menu data-menu-float>
+		<summary class="row-act row-act-primary">
+			if icon != "" {
+				@templ.Raw(iconSVG(icon, ""))
+			}
+			{ label }
+			@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
+		</summary>
+		<div class="menu-panel menu-float">
+			for _, it := range items {
+				@tableMenuItem(it)
+			}
+		</div>
+	</details>
 }

@@ -322,6 +322,20 @@
     });
   }, true);
 
+  // Item menu yang mengirim baris terpilih (data-need-selection, DataTable
+  // Menus) tidak dikirim selama belum ada baris dipilih. Didaftarkan sebelum
+  // handler data-confirm supaya dialog konfirmasi tidak muncul lebih dulu.
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-need-selection]");
+    if (!b || !b.form) return;
+    if (b.form.querySelector("input[name=ids]:checked")) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    var menu = b.closest("details[data-menu]");
+    if (menu) menu.open = false;
+    window.NalarUI.alert("Belum ada baris yang dipilih. Centang baris di tabel dulu.");
+  }, true);
+
   // Tombol submit dengan data-confirm (mis. aksi massal berbahaya) meminta konfirmasi; formaction tombol tetap dipakai.
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("button[data-confirm]");

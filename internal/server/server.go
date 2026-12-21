@@ -306,6 +306,8 @@ func (a *App) buildFiber() *fiber.App {
 	a.registerMediaRoutes(admin)
 	a.registerStyleguideRoutes(admin)
 	a.registerMonitorRoutes(admin)
+	a.registerKartuRoutes(admin)
+	a.registerAdministrasiRoutes(admin)
 	a.registerDeviceRoutes(admin)
 	a.registerQRRoutes(admin)
 	a.registerCorrectionRoutes(admin)

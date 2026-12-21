@@ -225,105 +225,46 @@ func (a *App) handleEventDetail(c *fiber.Ctx) error {
 	v := web.EventDetailView{Event: *eventViewFromService(e)}
 	for _, r := range rooms {
 		v.Rooms = append(v.Rooms, web.RoomFormView{
-			ID:       r.ID.String(),
-			EventID:  r.EventID.String(),
-			Name:     r.Name,
-			Capacity: r.Capacity,
-			Location: r.Location,
+			ID:          r.ID.String(),
+			EventID:     r.EventID.String(),
+			Name:        r.Name,
+			Capacity:    r.Capacity,
+			Location:    r.Location,
+			MemberCount: r.MemberCount,
 		})
 	}
 	for _, s := range sessions {
 		v.Sessions = append(v.Sessions, sessionView(s))
 	}
-	v.Majors = a.majorFilterOpts(c)
-	v.Groups = a.groupFilterOpts(c)
 	v.Flash = c.Query("ok")
 	return renderHTML(c, web.EventDetailPage(sess, groups, can, v, c.Query("err"), csrf))
 }
 
+// handleEventPrintCards mengalihkan alamat cetak kartu lama (tautan yang
+// tersimpan di bookmark) ke menu Kartu ujian dengan saringan yang sama.
 func (a *App) handleEventPrintCards(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "event tidak ditemukan")
-	}
-	e, err := a.events.GetEvent(c.UserContext(), id)
-	if err != nil {
-		return a.eventNotFound(err)
-	}
-	roomID := uuid.Nil
-	if raw := c.Query("ruang"); raw != "" {
-		if parsed, perr := uuid.Parse(raw); perr == nil {
-			roomID = parsed
-		}
-	}
-	parts, err := a.events.ListParticipants(c.UserContext(), id, roomID, queryUUID(c, "sesi"))
-	if err != nil {
-		return err
-	}
-	set, err := a.studentSetFromQuery(c)
-	if err != nil {
-		return err
-	}
-	p := web.PrintCards{EventID: e.ID.String(), EventName: e.Name}
-	for _, r := range parts {
-		if set != nil && !set[r.StudentID] {
-			continue
-		}
-		p.Rows = append(p.Rows, web.PrintCardRow{
-			ExamNo:      r.ExamNo,
-			StudentName: r.StudentName,
-			MajorName:   r.MajorName,
-			RoomName:    r.RoomName,
-			SessionName: r.SessionName,
-			EventName:   e.Name,
-			SeatNo:      r.SeatNo,
-		})
-	}
-	return renderHTML(c, web.PrintCardsPage(p))
+	return c.Redirect(paths.Admin+"/kartu?"+legacyPrintQuery(c).Encode(), fiber.StatusMovedPermanently)
 }
 
+// handleEventPrintAttendance mengalihkan alamat daftar hadir lama ke menu
+// Administrasi; daftar hadir kini dicetak per jadwal, ruang, dan sesi.
 func (a *App) handleEventPrintAttendance(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "event tidak ditemukan")
+	return c.Redirect(paths.Admin+"/administrasi?"+legacyPrintQuery(c).Encode(), fiber.StatusMovedPermanently)
+}
+
+// legacyPrintQuery menerjemahkan query cetak lama (?ruang=, ?sesi=) ke nama
+// saringan menu baru.
+func legacyPrintQuery(c *fiber.Ctx) url.Values {
+	v := url.Values{}
+	if id, err := uuid.Parse(c.Params("id")); err == nil {
+		v.Set("event_id", id.String())
 	}
-	e, err := a.events.GetEvent(c.UserContext(), id)
-	if err != nil {
-		return a.eventNotFound(err)
-	}
-	roomID := uuid.Nil
-	roomName := ""
-	if raw := c.Query("ruang"); raw != "" {
-		if parsed, perr := uuid.Parse(raw); perr == nil {
-			roomID = parsed
-			if room, rerr := a.events.GetRoom(c.UserContext(), parsed); rerr == nil {
-				roomName = room.Name
-			}
+	for from, to := range map[string]string{"ruang": "room_id", "sesi": "session_id", "major_id": "major_id", "group_id": "group_id"} {
+		if s := uuidQuery(c, from); s != "" {
+			v.Set(to, s)
 		}
 	}
-	sessionID := queryUUID(c, "sesi")
-	parts, err := a.events.ListParticipants(c.UserContext(), id, roomID, sessionID)
-	if err != nil {
-		return err
-	}
-	p := web.PrintAttendance{EventID: e.ID.String(), EventName: e.Name, RoomName: roomName}
-	if sessionID != uuid.Nil {
-		if ss, serr := a.events.GetSession(c.UserContext(), sessionID); serr == nil {
-			p.SessionName = ss.Name
-		}
-	}
-	for i, r := range parts {
-		p.Rows = append(p.Rows, web.PrintAttendanceRow{
-			Number:      i + 1,
-			ExamNo:      r.ExamNo,
-			StudentName: r.StudentName,
-			MajorName:   r.MajorName,
-			RoomName:    r.RoomName,
-			SessionName: r.SessionName,
-			SeatNo:      r.SeatNo,
-		})
-	}
-	return renderHTML(c, web.PrintAttendancePage(p))
+	return v
 }
 
 func (a *App) handleRoomCreate(c *fiber.Ctx) error {

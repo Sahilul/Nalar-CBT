@@ -87,6 +87,17 @@ func tanggalID(t time.Time) string {
 
 func serverDate() string { return tanggalID(time.Now()) }
 
+// HariID mengembalikan nama hari bahasa Indonesia, mis. "Senin".
+func HariID(t time.Time) string { return hariID[t.Weekday()] }
+
+// TanggalPanjangID memformat tanggal tanpa nama hari, mis. "21 Desember 2026".
+func TanggalPanjangID(t time.Time) string {
+	return strconv.Itoa(t.Day()) + " " + bulanID[t.Month()-1] + " " + strconv.Itoa(t.Year())
+}
+
+// TanggalID memformat tanggal dengan nama hari, mis. "Senin, 21 Desember 2026".
+func TanggalID(t time.Time) string { return tanggalID(t) }
+
 func instName(s SessionView) string {
 	if s.InstName != "" {
 		return s.InstName

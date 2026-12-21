@@ -230,9 +230,11 @@ ON CONFLICT (schedule_id, group_id) DO NOTHING;
 -- berarti semua sesi.
 SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
        COALESCE(mj.name, '') AS major_name,
+       r.id AS room_id,
        COALESCE(r.name, '') AS room_name,
        COALESCE(ss.name, '') AS session_name,
-       COALESCE(m.seat_no, 0)::int AS seat_no
+       COALESCE(m.seat_no, 0)::int AS seat_no,
+       s.photo_path
 FROM event_room_members m
 JOIN event_rooms r ON r.id = m.room_id
 JOIN students s ON s.id = m.student_id
@@ -242,6 +244,64 @@ WHERE r.event_id = sqlc.arg(event_id)::uuid
   AND (sqlc.arg(room_id)::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR r.id = sqlc.arg(room_id)::uuid)
   AND (sqlc.arg(session_id)::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR ss.id = sqlc.arg(session_id)::uuid)
 ORDER BY r.name, m.seat_no, s.name;
+
+-- name: CountEventStudentsWithoutRoom :one
+-- Peserta jadwal event (anggota group target) yang belum ditempatkan di ruang
+-- mana pun pada event itu. Kartunya tidak bisa dicetak dari menu Kartu ujian.
+SELECT count(DISTINCT gm.student_id)::bigint
+FROM exam_schedules sc
+JOIN exam_schedule_groups sg ON sg.schedule_id = sc.id
+JOIN group_members gm ON gm.group_id = sg.group_id
+WHERE sc.event_id = sqlc.arg(event_id)::uuid
+  AND NOT EXISTS (
+      SELECT 1 FROM event_room_members rm
+      JOIN event_rooms er ON er.id = rm.room_id
+      WHERE er.event_id = sc.event_id AND rm.student_id = gm.student_id);
+
+-- name: ListAdminSheetRoster :many
+-- Peserta satu jadwal untuk berita acara dan daftar hadir: anggota group
+-- target atau yang sudah punya attempt. Ruang mengikuti ListMonitorRows
+-- (ruang attempt, lalu ruang peserta di event jadwal, lalu ruang jadwal);
+-- sesi memakai sesi attempt, lalu sesi peserta. Tanpa ruang/sesi = uuid nol.
+WITH sch AS (
+    SELECT id, event_id, room_id FROM exam_schedules WHERE id = sqlc.arg(schedule_id)::uuid
+), members AS (
+    SELECT gm.student_id FROM exam_schedule_groups sg
+    JOIN group_members gm ON gm.group_id = sg.group_id
+    WHERE sg.schedule_id = sqlc.arg(schedule_id)::uuid
+    UNION
+    SELECT ea.student_id FROM exam_attempts ea WHERE ea.schedule_id = sqlc.arg(schedule_id)::uuid
+), placed AS (
+    SELECT m.student_id,
+           COALESCE(
+               a.room_id,
+               (SELECT rm.room_id FROM event_room_members rm
+                JOIN event_rooms er ON er.id = rm.room_id
+                WHERE rm.student_id = m.student_id AND er.event_id = sch.event_id
+                ORDER BY er.name LIMIT 1),
+               sch.room_id) AS room_id,
+           a.session_id AS attempt_session_id,
+           a.started_at, a.submitted_at
+    FROM members m
+    CROSS JOIN sch
+    LEFT JOIN exam_attempts a ON a.schedule_id = sch.id AND a.student_id = m.student_id
+)
+SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
+       COALESCE(mj.name, '')::text AS major_name,
+       COALESCE(r.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS room_id,
+       COALESCE(r.name, '')::text AS room_name,
+       COALESCE(rm.seat_no, 0)::int AS seat_no,
+       COALESCE(ses.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS session_id,
+       COALESCE(ses.name, '')::text AS session_name,
+       COALESCE(ses.position, 0)::int AS session_position,
+       p.started_at, p.submitted_at
+FROM placed p
+JOIN students s ON s.id = p.student_id
+LEFT JOIN majors mj ON mj.id = s.major_id
+LEFT JOIN event_rooms r ON r.id = p.room_id
+LEFT JOIN event_room_members rm ON rm.room_id = p.room_id AND rm.student_id = s.id
+LEFT JOIN exam_sessions ses ON ses.id = COALESCE(p.attempt_session_id, s.session_id)
+ORDER BY r.name NULLS LAST, ses.position NULLS LAST, rm.seat_no NULLS LAST, s.exam_no;
 
 
 -- name: ListRunningScheduleIDs :many

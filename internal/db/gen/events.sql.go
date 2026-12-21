@@ -68,6 +68,27 @@ func (q *Queries) AddSchedulePart(ctx context.Context, arg AddSchedulePartParams
 	return err
 }
 
+const countEventStudentsWithoutRoom = `-- name: CountEventStudentsWithoutRoom :one
+SELECT count(DISTINCT gm.student_id)::bigint
+FROM exam_schedules sc
+JOIN exam_schedule_groups sg ON sg.schedule_id = sc.id
+JOIN group_members gm ON gm.group_id = sg.group_id
+WHERE sc.event_id = $1::uuid
+  AND NOT EXISTS (
+      SELECT 1 FROM event_room_members rm
+      JOIN event_rooms er ON er.id = rm.room_id
+      WHERE er.event_id = sc.event_id AND rm.student_id = gm.student_id)
+`
+
+// Peserta jadwal event (anggota group target) yang belum ditempatkan di ruang
+// mana pun pada event itu. Kartunya tidak bisa dicetak dari menu Kartu ujian.
+func (q *Queries) CountEventStudentsWithoutRoom(ctx context.Context, eventID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countEventStudentsWithoutRoom, eventID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createEvent = `-- name: CreateEvent :one
 INSERT INTO events (code, name, description, starts_on, ends_on, is_active)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -406,12 +427,108 @@ func (q *Queries) GetExamSchedule(ctx context.Context, id uuid.UUID) (GetExamSch
 	return i, err
 }
 
+const listAdminSheetRoster = `-- name: ListAdminSheetRoster :many
+WITH sch AS (
+    SELECT id, event_id, room_id FROM exam_schedules WHERE id = $1::uuid
+), members AS (
+    SELECT gm.student_id FROM exam_schedule_groups sg
+    JOIN group_members gm ON gm.group_id = sg.group_id
+    WHERE sg.schedule_id = $1::uuid
+    UNION
+    SELECT ea.student_id FROM exam_attempts ea WHERE ea.schedule_id = $1::uuid
+), placed AS (
+    SELECT m.student_id,
+           COALESCE(
+               a.room_id,
+               (SELECT rm.room_id FROM event_room_members rm
+                JOIN event_rooms er ON er.id = rm.room_id
+                WHERE rm.student_id = m.student_id AND er.event_id = sch.event_id
+                ORDER BY er.name LIMIT 1),
+               sch.room_id) AS room_id,
+           a.session_id AS attempt_session_id,
+           a.started_at, a.submitted_at
+    FROM members m
+    CROSS JOIN sch
+    LEFT JOIN exam_attempts a ON a.schedule_id = sch.id AND a.student_id = m.student_id
+)
+SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
+       COALESCE(mj.name, '')::text AS major_name,
+       COALESCE(r.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS room_id,
+       COALESCE(r.name, '')::text AS room_name,
+       COALESCE(rm.seat_no, 0)::int AS seat_no,
+       COALESCE(ses.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS session_id,
+       COALESCE(ses.name, '')::text AS session_name,
+       COALESCE(ses.position, 0)::int AS session_position,
+       p.started_at, p.submitted_at
+FROM placed p
+JOIN students s ON s.id = p.student_id
+LEFT JOIN majors mj ON mj.id = s.major_id
+LEFT JOIN event_rooms r ON r.id = p.room_id
+LEFT JOIN event_room_members rm ON rm.room_id = p.room_id AND rm.student_id = s.id
+LEFT JOIN exam_sessions ses ON ses.id = COALESCE(p.attempt_session_id, s.session_id)
+ORDER BY r.name NULLS LAST, ses.position NULLS LAST, rm.seat_no NULLS LAST, s.exam_no
+`
+
+type ListAdminSheetRosterRow struct {
+	StudentID       uuid.UUID          `json:"student_id"`
+	ExamNo          string             `json:"exam_no"`
+	StudentName     string             `json:"student_name"`
+	MajorName       string             `json:"major_name"`
+	RoomID          uuid.UUID          `json:"room_id"`
+	RoomName        string             `json:"room_name"`
+	SeatNo          int32              `json:"seat_no"`
+	SessionID       uuid.UUID          `json:"session_id"`
+	SessionName     string             `json:"session_name"`
+	SessionPosition int32              `json:"session_position"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	SubmittedAt     pgtype.Timestamptz `json:"submitted_at"`
+}
+
+// Peserta satu jadwal untuk berita acara dan daftar hadir: anggota group
+// target atau yang sudah punya attempt. Ruang mengikuti ListMonitorRows
+// (ruang attempt, lalu ruang peserta di event jadwal, lalu ruang jadwal);
+// sesi memakai sesi attempt, lalu sesi peserta. Tanpa ruang/sesi = uuid nol.
+func (q *Queries) ListAdminSheetRoster(ctx context.Context, scheduleID uuid.UUID) ([]ListAdminSheetRosterRow, error) {
+	rows, err := q.db.Query(ctx, listAdminSheetRoster, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAdminSheetRosterRow{}
+	for rows.Next() {
+		var i ListAdminSheetRosterRow
+		if err := rows.Scan(
+			&i.StudentID,
+			&i.ExamNo,
+			&i.StudentName,
+			&i.MajorName,
+			&i.RoomID,
+			&i.RoomName,
+			&i.SeatNo,
+			&i.SessionID,
+			&i.SessionName,
+			&i.SessionPosition,
+			&i.StartedAt,
+			&i.SubmittedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEventParticipants = `-- name: ListEventParticipants :many
 SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
        COALESCE(mj.name, '') AS major_name,
+       r.id AS room_id,
        COALESCE(r.name, '') AS room_name,
        COALESCE(ss.name, '') AS session_name,
-       COALESCE(m.seat_no, 0)::int AS seat_no
+       COALESCE(m.seat_no, 0)::int AS seat_no,
+       s.photo_path
 FROM event_room_members m
 JOIN event_rooms r ON r.id = m.room_id
 JOIN students s ON s.id = m.student_id
@@ -434,9 +551,11 @@ type ListEventParticipantsRow struct {
 	ExamNo      string    `json:"exam_no"`
 	StudentName string    `json:"student_name"`
 	MajorName   string    `json:"major_name"`
+	RoomID      uuid.UUID `json:"room_id"`
 	RoomName    string    `json:"room_name"`
 	SessionName string    `json:"session_name"`
 	SeatNo      int32     `json:"seat_no"`
+	PhotoPath   string    `json:"photo_path"`
 }
 
 // Anggota ruang event beserta sesi peserta. session_id kosong (uuid nol)
@@ -455,9 +574,11 @@ func (q *Queries) ListEventParticipants(ctx context.Context, arg ListEventPartic
 			&i.ExamNo,
 			&i.StudentName,
 			&i.MajorName,
+			&i.RoomID,
 			&i.RoomName,
 			&i.SessionName,
 			&i.SeatNo,
+			&i.PhotoPath,
 		); err != nil {
 			return nil, err
 		}

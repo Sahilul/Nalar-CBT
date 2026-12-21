@@ -23,6 +23,8 @@ func MenuGroups(active string) []NavGroup {
 			{Label: "Jadwal", Href: paths.Admin + "/jadwal", Perm: "jadwal.view", Icon: "calendar", Active: active == "jadwal"},
 			{Label: "Token", Href: paths.Admin + "/token", Perm: "token.view", Icon: "key", Active: active == "token"},
 			{Label: "Monitor peserta", Href: paths.Admin + "/monitor", Perm: "monitor.view", Icon: "monitor", Active: active == "monitor"},
+			{Label: "Kartu ujian", Href: paths.Admin + "/kartu", Perm: "kartu.view", Icon: "idcard", Active: active == "kartu"},
+			{Label: "Administrasi", Href: paths.Admin + "/administrasi", Perm: "administrasi.view", Icon: "clipboard", Active: active == "administrasi"},
 		}},
 		{Label: "Evaluasi", Icon: "chart", Color: "indigo", Items: []NavItem{
 			{Label: "Koreksi", Href: paths.Admin + "/koreksi", Perm: "koreksi.view", Icon: "check", Active: active == "koreksi"},

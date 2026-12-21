@@ -1,0 +1,288 @@
+package web
+
+import "strconv"
+
+// PrintSheetRow adalah satu peserta pada daftar hadir.
+type PrintSheetRow struct {
+	Number      int
+	ExamNo      string
+	StudentName string
+	MajorName   string
+}
+
+// PrintSheet adalah satu lembar administrasi: satu jadwal di satu ruang dan
+// satu sesi. Isian kosong dicetak sebagai titik-titik untuk ditulis tangan.
+type PrintSheet struct {
+	EventName    string
+	ScheduleName string
+	DayName      string // "Senin"; kosong bila jadwal tanpa tanggal
+	DateText     string // "21 Desember 2026"
+	StartClock   string // "07.31"; kosong = belum diketahui
+	EndClock     string
+	RoomName     string
+	SessionName  string
+	Total        int
+	// Filled: jumlah hadir dan nomor tidak hadir diisi dari data ujian.
+	Filled    bool
+	Present   int
+	AbsentNos []string
+	Rows      []PrintSheetRow
+}
+
+// PrintSheets adalah data lembar berita acara atau daftar hadir.
+type PrintSheets struct {
+	School PrintSchool
+	Title  string
+	Back   string
+	Sheets []PrintSheet
+}
+
+const (
+	dotsShort = "........"
+	dotsMid   = "...................."
+	dotsLong  = "........................................"
+)
+
+func sheetPlace(s PrintSchool, date string) string {
+	return orDots(s.City, dotsShort) + ", " + orDots(date, dotsMid)
+}
+
+func absentText(nos []string) string {
+	if len(nos) == 0 {
+		return "-"
+	}
+	out := ""
+	for i, n := range nos {
+		if i > 0 {
+			out += ", "
+		}
+		out += n
+	}
+	return out
+}
+
+templ printSheetStyles() {
+	@printStyles()
+	<style>
+		@page { size: A4; margin: 15mm 16mm; }
+		.lembar { max-width: 178mm; margin: 0 auto; break-after: page; }
+		.lembar:last-child { break-after: auto; }
+		.doc-title { font-size: 13pt; font-weight: bold; text-align: center; margin: 0; }
+		.doc-sub { font-size: 12pt; font-weight: bold; text-align: center; margin: 0 0 6mm; text-transform: uppercase; }
+		.ba-text { line-height: 1.7; text-align: justify; margin: 0 0 4mm; }
+		table.ba { border-collapse: collapse; width: 100%; margin-bottom: 5mm; }
+		table.ba td { padding: 1.2mm 0; vertical-align: top; }
+		table.ba td.no { width: 7mm; }
+		table.ba td.lbl { width: 72mm; }
+		table.ba td.sep { width: 4mm; }
+		.notes-title { margin: 0 0 2mm; }
+		.notes-line { border-bottom: 1px dotted #444; height: 8mm; }
+		.place { text-align: right; margin: 8mm 0 0; }
+		.signs { display: flex; justify-content: space-between; gap: 12mm; margin-top: 3mm; break-inside: avoid; }
+		.signs > div { flex: 1; text-align: center; }
+		.sign-space { height: 20mm; }
+		.sign-line { text-align: left; display: inline-block; min-width: 62mm; line-height: 1.6; }
+		table.info { margin-bottom: 3mm; }
+		table.hadir { border-collapse: collapse; width: 100%; font-size: 10.5pt; table-layout: fixed; }
+		table.hadir thead { display: table-header-group; }
+		table.hadir th, table.hadir td { border: 1px solid #444; padding: 1.4mm 2mm; text-align: left; vertical-align: middle; }
+		table.hadir th { background: #f1f5f9; text-align: center; }
+		table.hadir tr { break-inside: avoid; }
+		table.hadir td.c { text-align: center; white-space: nowrap; }
+		table.hadir td.ttd { height: 8mm; font-size: 9pt; vertical-align: top; }
+		.totals { margin-top: 3mm; }
+		.empty { font-family: system-ui, sans-serif; text-align: center; color: #475569; margin: 30mm auto; max-width: 120mm; }
+		@media screen {
+			body { background: #e2e8f0; }
+			.lembar { background: #fff; padding: 15mm 16mm; margin: 14mm auto; box-shadow: 0 2px 10px rgb(0 0 0 / 0.12); }
+		}
+	</style>
+}
+
+templ sheetSigners(left, right string) {
+	<div class="signs">
+		<div>
+			<div>{ left }</div>
+			<div class="sign-space"></div>
+			<div class="sign-line">
+				{ "Nama " + dotsLong }
+				<br/>
+				{ "NIP " + dotsLong }
+			</div>
+		</div>
+		<div>
+			<div>{ right }</div>
+			<div class="sign-space"></div>
+			<div class="sign-line">
+				{ "Nama " + dotsLong }
+				<br/>
+				{ "NIP " + dotsLong }
+			</div>
+		</div>
+	</div>
+}
+
+// PrintMinutesPage adalah lembar berita acara pelaksanaan ujian.
+templ PrintMinutesPage(p PrintSheets) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ p.Title }</title>
+			@printSheetStyles()
+		</head>
+		<body>
+			@printToolbar(p.Back)
+			if len(p.Sheets) == 0 {
+				<p class="empty">Tidak ada lembar untuk dicetak. Kembali ke halaman Administrasi, lalu periksa saringan event dan tanggal.</p>
+			}
+			for _, s := range p.Sheets {
+				<section class="lembar">
+					@printKop(p.School)
+					<p class="doc-title">BERITA ACARA PELAKSANAAN</p>
+					<p class="doc-sub">{ s.EventName }</p>
+					<p class="ba-text">
+						{ "Pada hari ini " + orDots(s.DayName, dotsShort) + ", tanggal " + orDots(s.DateText, dotsMid) +
+							", telah dilaksanakan " + s.EventName + " mata pelajaran " + s.ScheduleName +
+							" dari pukul " + orDots(s.StartClock, dotsShort) + " sampai pukul " + orDots(s.EndClock, dotsShort) + "." }
+					</p>
+					<table class="ba">
+						<tr><td class="no">1.</td><td class="lbl">Ruang</td><td class="sep">:</td><td>{ orDots(s.RoomName, dotsMid) }</td></tr>
+						<tr><td class="no">2.</td><td class="lbl">Sesi</td><td class="sep">:</td><td>{ orDots(s.SessionName, dotsMid) }</td></tr>
+						<tr><td class="no">3.</td><td class="lbl">Jumlah peserta seharusnya</td><td class="sep">:</td><td>{ strconv.Itoa(s.Total) } orang</td></tr>
+						<tr>
+							<td class="no">4.</td>
+							<td class="lbl">Jumlah peserta hadir</td>
+							<td class="sep">:</td>
+							<td>
+								if s.Filled {
+									{ strconv.Itoa(s.Present) } orang
+								} else {
+									{ dotsShort } orang
+								}
+							</td>
+						</tr>
+						<tr>
+							<td class="no">5.</td>
+							<td class="lbl">Jumlah peserta tidak hadir</td>
+							<td class="sep">:</td>
+							<td>
+								if s.Filled {
+									{ strconv.Itoa(len(s.AbsentNos)) } orang
+								} else {
+									{ dotsShort } orang
+								}
+							</td>
+						</tr>
+						<tr>
+							<td class="no">6.</td>
+							<td class="lbl">Nomor ujian peserta tidak hadir</td>
+							<td class="sep">:</td>
+							<td>
+								if s.Filled {
+									{ absentText(s.AbsentNos) }
+								} else {
+									{ dotsLong }
+									<br/>
+									{ dotsLong }
+								}
+							</td>
+						</tr>
+					</table>
+					<p class="notes-title">Catatan selama pelaksanaan ujian:</p>
+					<div class="notes-line"></div>
+					<div class="notes-line"></div>
+					<div class="notes-line"></div>
+					<div class="notes-line"></div>
+					<p class="place">
+						if s.Filled {
+							{ sheetPlace(p.School, s.DateText) }
+						} else {
+							{ sheetPlace(p.School, "") }
+						}
+					</p>
+					@sheetSigners("Proktor", "Pengawas")
+				</section>
+			}
+		</body>
+	</html>
+}
+
+// PrintAttendancePage adalah daftar hadir peserta per jadwal, ruang, sesi.
+// Kolom tanda tangan berselang-seling kiri (nomor ganjil) dan kanan (nomor
+// genap) supaya tanda tangan tidak saling tumpuk.
+templ PrintAttendancePage(p PrintSheets) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ p.Title }</title>
+			@printSheetStyles()
+		</head>
+		<body>
+			@printToolbar(p.Back)
+			if len(p.Sheets) == 0 {
+				<p class="empty">Tidak ada lembar untuk dicetak. Kembali ke halaman Administrasi, lalu periksa saringan event dan tanggal.</p>
+			}
+			for _, s := range p.Sheets {
+				<section class="lembar">
+					@printKop(p.School)
+					<p class="doc-title">DAFTAR HADIR PESERTA</p>
+					<p class="doc-sub">{ s.EventName }</p>
+					<table class="info">
+						<tr><td>Mata pelajaran</td><td>:</td><td>{ s.ScheduleName }</td></tr>
+						<tr><td>Hari, tanggal</td><td>:</td><td>{ orDots(s.DayName, dotsShort) + ", " + orDots(s.DateText, dotsMid) }</td></tr>
+						<tr><td>Ruang</td><td>:</td><td>{ orDots(s.RoomName, dotsMid) }</td></tr>
+						<tr><td>Sesi</td><td>:</td><td>{ orDots(s.SessionName, dotsMid) }</td></tr>
+					</table>
+					<table class="hadir">
+						<colgroup>
+							<col style="width:9mm"/>
+							<col style="width:25mm"/>
+							<col/>
+							<col style="width:20mm"/>
+							<col style="width:24mm"/>
+							<col style="width:24mm"/>
+							<col style="width:14mm"/>
+						</colgroup>
+						<thead>
+							<tr>
+								<th>No</th>
+								<th>No ujian</th>
+								<th>Nama peserta</th>
+								<th>Jurusan</th>
+								<th colspan="2">Tanda tangan</th>
+								<th>Ket.</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, r := range s.Rows {
+								<tr>
+									<td class="c">{ strconv.Itoa(r.Number) }</td>
+									<td class="c">{ r.ExamNo }</td>
+									<td>{ r.StudentName }</td>
+									<td>{ r.MajorName }</td>
+									if r.Number%2 == 1 {
+										<td class="ttd">{ strconv.Itoa(r.Number) + "." }</td>
+										<td class="ttd"></td>
+									} else {
+										<td class="ttd"></td>
+										<td class="ttd">{ strconv.Itoa(r.Number) + "." }</td>
+									}
+									<td></td>
+								</tr>
+							}
+						</tbody>
+					</table>
+					<p class="totals">
+						{ "Jumlah peserta seharusnya " + strconv.Itoa(s.Total) + " orang, hadir " + dotsShort + " orang, tidak hadir " + dotsShort + " orang." }
+					</p>
+					<p class="place">{ sheetPlace(p.School, "") }</p>
+					@sheetSigners("Pengawas 1", "Pengawas 2")
+				</section>
+			}
+		</body>
+	</html>
+}
