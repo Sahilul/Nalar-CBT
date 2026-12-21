@@ -6,7 +6,7 @@
 *.out
 
 # Go
-vendor/
+/vendor/
 
 # Env & secrets
 .env
