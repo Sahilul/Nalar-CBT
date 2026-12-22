@@ -1005,6 +1005,22 @@ Login → Daftar jadwal → Detail jadwal (+ token) → Mengerjakan → Konfirma
 Saat dibuka atau dimuat ulang: ambil `/config`, lalu `/status`. Bila ada ujian yang
 berjalan, langsung kembali ke soal. Bila tidak, ke daftar jadwal. Bila belum login, ke login.
 
+### Susunan menurut lebar layar
+
+Gaya ditulis untuk HP lebih dulu. Layar yang lebih lebar hanya menambah aturan di `exam.css`:
+
+| Lebar | Susunan |
+|---|---|
+| di bawah 700px | HP, satu kolom penuh |
+| 700px ke atas | Satu kolom di tengah |
+| 760px ke atas | Login dua panel: lembar jawaban di kiri, formulir di kanan |
+| 960px ke atas | Laptop dan komputer lab: jadwal dan detail dua kolom, daftar nomor selalu tampil di samping soal, konfirmasi kumpulkan dua kolom |
+| 960px ke atas, tinggi sampai 760px | Jarak dirapatkan supaya layar pesan muat tanpa digulir |
+
+- Setiap layar memberi nama susunannya lewat `kolom` (`masuk`, `jadwal`, `detail`, `ujian`), yang menjadi kelas `app-<nama>`.
+- Panel samping di layar soal (`.samping`) digambar `drawSide()`, dipanggil dari `renderNav()`, hanya bila lebarnya 960px ke atas. Di bawah itu daftar nomor dibuka dari garis nomor.
+- Lebar kolom tabel jawaban dihitung ulang saat ukuran jendela berubah.
+
 ### 10.1 Login
 
 - Isian nomor ujian dan password. Tampilkan logo, nama sekolah, kota, dan teks sambutan dari `/config`.

@@ -167,7 +167,7 @@
 
   // paint mengganti seluruh layar dan melepas penangan layar sebelumnya.
   // o.warna: layar satu warna (tinta, kuning, merah, tipis); o.tepi: garis
-  // penanda di tepi kiri; o.kolom: "kecil" atau "lebar".
+  // penanda di tepi kiri; o.kolom: nama susunan, menjadi kelas app-<nama>.
   function paint(html, o) {
     o = o || {};
     closeSheets();
@@ -316,6 +316,23 @@
     return '<svg class="lg-kisi mono" role="img" aria-label="Kata Nalar diisi pada kisi nama lembar jawaban" viewBox="0 0 350 140" width="350" height="140">' + h + "</svg>";
   }
 
+  // nalarSheet: kisi yang sama untuk layar lebar, satu kolom untuk satu huruf
+  // seperti lembar jawaban sungguhan. Kolomnya sengaja lebih dari lebar panel.
+  function nalarSheet() {
+    var abc = "ABCDEFGHIJKLMNOPQR", h = "", isi = "";
+    for (var k = 0; k < 26; k++) {
+      var c = "NALAR"[k] || "", x = 22 + 44 * k;
+      h += '<rect x="' + (x - 18) + '" y="1.5" width="36" height="42"/>';
+      if (c) isi += '<rect x="' + (x - 18) + '" y="1.5" width="36" height="42" fill="#fff"/><text x="' + x + '" y="32" font-size="27" font-weight="800" fill="var(--pensil)">' + c + "</text>";
+      for (var i = 0; i < abc.length; i++) {
+        var y = 76 + 40 * i;
+        if (abc[i] === c) isi += '<circle cx="' + x + '" cy="' + y + '" r="16" fill="#fff"/>';
+        else h += '<circle cx="' + x + '" cy="' + y + '" r="14"/><text x="' + x + '" y="' + (y + 5) + '" font-size="14">' + abc[i] + "</text>";
+      }
+    }
+    return '<div class="lg-lembar" aria-hidden="true"><svg class="mono" viewBox="0 0 1144 774" text-anchor="middle"><g class="lg-kosong">' + h + "</g>" + isi + "</svg></div>";
+  }
+
   var LOGIN_TEXT = {
     LOGIN_FAILED: "Nomor ujian atau password salah. Cocokkan lagi dengan kartu ujianmu.",
     INACTIVE: "Akunmu sedang nonaktif. Minta pengawas mengaktifkannya.",
@@ -344,7 +361,7 @@
     paint('<header class="lg-atas"><div class="lg-sekolah">' +
       (c.school_logo ? '<img src="' + esc(c.school_logo) + '" alt="" width="48" height="48">' : "") +
       '<div><p class="lg-nama">' + esc(c.school_name || "Nalar CBT") + "</p>" +
-      '<p class="lg-kota">' + esc(c.school_city || (c.school_name ? "" : "Ujian berbasis komputer")) + "</p></div></div>" + nalarGrid() + "</header>" +
+      '<p class="lg-kota">' + esc(c.school_city || (c.school_name ? "" : "Ujian berbasis komputer")) + "</p></div></div>" + nalarGrid() + nalarSheet() + "</header>" +
       '<main class="lg-isi"><h1>Masuk ke ujian</h1>' +
       '<p class="lg-sambut">' + esc(c.welcome_text || "Selamat datang. Kerjakan dengan tenang dan jujur.") + "</p>" +
       '<div data-role="err">' + (err ? alertBox(err) : "") + "</div>" +
@@ -356,7 +373,7 @@
       '<button type="button" data-act="togglepw" aria-pressed="false" aria-label="Lihat password">Lihat</button></div></div>' +
       '<button type="submit" class="tb">Masuk</button></form>' +
       '<p class="lg-kaki">Nomor dan password ada di kartu ujianmu. Kartu hilang? Tanyakan ke pengawas ruangan.<br>Nalar CBT ' + esc(root.dataset.version || "") + "</p></main>",
-      { kolom: "kecil" });
+      { kolom: "masuk" });
     var f = root.querySelector("[data-form=login]");
     var box = root.querySelector("[data-role=err]");
     var btn = f.querySelector("button[type=submit]");
@@ -509,8 +526,9 @@
   }
 
   function accountBar() {
-    var u = S.user || {};
-    return '<header class="akun"><div><p class="akun-nama">' + esc(u.name || "Peserta") + '</p><p class="akun-no mono">' + esc(u.exam_no || "") + "</p></div>" +
+    var u = S.user || {}, c = S.config;
+    return '<header class="akun"><p class="akun-sekolah">' + (c.school_logo ? '<img src="' + esc(c.school_logo) + '" alt="" width="44" height="44">' : "") + "<span>" + esc(c.school_name || "Nalar CBT") + "</span></p>" +
+      '<div><p class="akun-nama">' + esc(u.name || "Peserta") + '</p><p class="akun-no mono">' + esc(u.exam_no || "") + "</p></div>" +
       '<button type="button" data-act="logout" class="tb-keluar">' + icon("keluar", 20) + "Keluar</button></header>";
   }
 
@@ -606,14 +624,14 @@
     if (S.config.fullscreen) note += " Ujian ini tampil layar penuh.";
     var label = retake ? "Kerjakan ulang" : fresh ? "Mulai ujian" : "Lanjutkan";
     var go = '<button type="submit" class="tb">' + label + "</button>";
-    paint('<header class="dt-kepala"><button type="button" data-act="back" class="kembali">' + icon("kiri", 28, 2.6) + "Jadwal</button></header>" +
-      '<main class="dt-isi"><h1>' + esc(s.name) + '</h1><dl class="daftar-fakta">' + facts(rows) + '</dl><p class="dt-catatan">' + esc(note) + "</p>" +
+    paint(accountBar() + '<header class="dt-kepala"><button type="button" data-act="back" class="kembali">' + icon("kiri", 28, 2.6) + "Jadwal</button></header>" +
+      '<main class="dt-isi"><h1>' + esc(s.name) + '</h1><dl class="daftar-fakta">' + facts(rows) + '</dl><div class="dt-samping"><p class="dt-catatan">' + esc(note) + "</p>" +
       '<form data-form="start" class="dt-mulai' + (needToken ? " panel" : "") + '" autocomplete="off" novalidate>' +
       (needToken
         ? '<label class="label" for="det-token">Token dari pengawas</label><div class="kh" data-n="6" style="--n:6">' +
           '<input id="det-token" name="token" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="det-err"></div>'
         : "") +
-      '<p id="det-err" class="dt-galat" role="alert"></p>' + go + "</form></main>");
+      '<p id="det-err" class="dt-galat" role="alert"></p>' + go + "</form></div></main>", { kolom: "detail" });
     var f = root.querySelector("[data-form=start]");
     var err = document.getElementById("det-err");
     var btn = f.querySelector("button[type=submit]");
@@ -631,6 +649,7 @@
       }
     }
     root.onclick = function (e) {
+      if (e.target.closest("[data-act=logout]")) { logout(); return; }
       if (!e.target.closest("[data-act=back]")) return;
       // Detail dibuka dari daftar: mundur di riwayat (popstate merender daftar).
       if (history.state && history.state.sch === s.id) history.back();
@@ -697,7 +716,7 @@
     S.tab = tab;
     S.listHtml = "";
     paint(accountBar() + tabsHtml(tab) + '<main id="ex-tabbody" class="jd" role="tabpanel" aria-labelledby="ex-tab-' + tab + '" aria-busy="true">' +
-      loadingBox(tab === "hasil" ? "Memuat hasil ujian…" : "Memuat jadwal…") + "</main>");
+      loadingBox(tab === "hasil" ? "Memuat hasil ujian…" : "Memuat jadwal…") + "</main>", { kolom: "jadwal" });
     root.onclick = function (e) {
       if (e.target.closest("[data-act=logout]")) { logout(); return; }
       if (e.target.closest("[data-act=retry]")) { showSchedules(null, S.tab); return; }
@@ -772,8 +791,10 @@
       } else {
         html += '<h1 class="sr">Jadwal ujian</h1>' + day;
       }
-      html += open.map(scheduleCard).join("");
-      if (rest.length) html += (open.length ? '<h2 class="jd-hari jd-lagi">' + (must ? "Jadwal lain" : "Setelah ini") + "</h2>" : "") + "<ul>" + rest.map(scheduleRow).join("") + "</ul>";
+      if (open.length) html += '<div class="jd-kini">' + open.map(scheduleCard).join("") + "</div>";
+      if (rest.length) html += '<div class="jd-nanti">' + (open.length ? '<h2 class="jd-hari jd-lagi">' + (must ? "Jadwal lain" : "Setelah ini") + "</h2>" : "") + "<ul>" + rest.map(scheduleRow).join("") + "</ul></div>";
+      main.classList.toggle("jd-dua", !!(open.length && rest.length && !must));
+      main.classList.toggle("jd-wajib", must);
       if (html !== S.listHtml) {
         var at = document.activeElement && main.contains(document.activeElement) ? document.activeElement.getAttribute("data-open-sch") : "";
         main.innerHTML = html;
@@ -1282,7 +1303,10 @@
     if (S.status === "transition") transitionView(part);
     else if (S.status === "paused") pausedView();
     else if (S.status === "blocked") blockedView();
-    else paint(examLayout(part), { kolom: "lebar" });
+    else {
+      paint(examLayout(part), { kolom: "ujian" });
+      if (headSize) { headSize.disconnect(); headSize.observe(root.querySelector(".kepala")); }
+    }
     bindExam();
     tick();
     drawPita();
@@ -1375,13 +1399,16 @@
     }).join("") + "</div>";
   }
 
+  function legend(c) {
+    return '<ul class="legenda"><li><i class="is-isi"></i>' + c.done + ' terjawab</li><li><i></i>' + c.empty.length + ' kosong</li><li><i class="is-ragu"></i>' + c.doubt + ' ragu</li><li><i class="is-buka"></i>Sedang dibuka</li></ul>';
+  }
+
   function openNav() {
     var c = countAnswers(), u = S.user || {};
     var next = c.empty.filter(function (i) { return i > S.idx; })[0];
     if (next === undefined) next = c.empty[0];
     var sh = openSheet('<div class="lembar-kepala"><h1 id="ex-nav-t">Daftar nomor</h1><button type="button" data-v="0" class="tb-kotak" aria-label="Tutup daftar nomor">' + icon("silang", 26) + "</button></div>" +
-      '<ul class="legenda"><li><i class="is-isi"></i>' + c.done + ' terjawab</li><li><i></i>' + c.empty.length + ' kosong</li><li><i class="is-ragu"></i>' + c.doubt + ' ragu</li><li><i class="is-buka"></i>Sedang dibuka</li></ul>' +
-      numberGrid() +
+      legend(c) + numberGrid() +
       '<div class="tb-pasang">' + (next === undefined ? "" : '<button type="button" data-go="' + next + '" class="tb tb-putih">Ke nomor kosong</button>') +
       '<button type="button" data-act="finish" class="tb">' + (isLastPart() ? "Kumpulkan" : "Selesai Bagian " + (S.part + 1)) + "</button></div>" +
       '<p data-role="lock-note" class="kunci-catatan" hidden></p>' +
@@ -1416,9 +1443,43 @@
       '<button type="button" data-act="font" class="tb-huruf" aria-label="Ukuran huruf"><span>A</span><span>A</span></button></div>' +
       '<div id="ex-q" class="ex-q ex-noselect"></div></main>' +
       '<footer class="kaki"><div id="ex-baki" class="ex-noselect"></div><p data-role="lock-note" class="kunci-catatan" hidden></p><div class="pindah">' +
-      '<button type="button" data-act="prev" aria-label="Soal sebelumnya">' + icon("kiri", 24, 2.6) + "</button>" +
+      '<button type="button" data-act="prev" aria-label="Soal sebelumnya">' + icon("kiri", 24, 2.6) + '<span aria-hidden="true">Sebelumnya</span></button>' +
       '<button type="button" data-act="ragu" aria-pressed="false">Ragu-ragu</button>' +
-      '<button type="button" data-role="next" class="lanjut"></button></div></footer>';
+      '<button type="button" data-role="next" class="lanjut"></button></div></footer>' + sideHtml();
+  }
+
+  // sideHtml: panel daftar nomor di samping soal, hanya terlihat di layar
+  // lebar. Isinya digambar drawSide.
+  function sideHtml() {
+    var u = S.user || {};
+    return '<aside class="samping" aria-label="Daftar nomor"><div id="ex-samping"></div>' +
+      '<button type="button" data-act="finish" class="tb tb-putih">' + (isLastPart() ? "Kumpulkan" : "Selesai Bagian " + (S.part + 1)) + "</button>" +
+      '<p data-role="lock-note" class="samping-catatan" hidden></p>' +
+      '<p class="nomor-akun"><span>' + esc(u.name || "Peserta") + (u.exam_no ? '<br><span class="mono">' + esc(u.exam_no) + "</span>" : "") + '</span><button type="button" data-act="logout" class="tb-teks">Keluar</button></p></aside>';
+  }
+
+  var WIDE = window.matchMedia ? window.matchMedia("(min-width: 960px)") : { matches: false };
+  if (WIDE.addEventListener) WIDE.addEventListener("change", function () { drawSide(); });
+
+  // Kepala ujian meninggi saat ada pesan; panel nomor menempel tepat di bawahnya.
+  var headSize = window.ResizeObserver ? new ResizeObserver(function (es) {
+    root.style.setProperty("--atas", es[0].target.offsetHeight + "px");
+  }) : null;
+
+  function drawSide() {
+    var el = document.getElementById("ex-samping");
+    if (!el || !WIDE.matches) return;
+    var html = legend(countAnswers()) + '<div class="samping-gulir">' + numberGrid() + "</div>";
+    if (html === S.sideHtml && el.firstChild) return;
+    S.sideHtml = html;
+    var box = el.querySelector(".samping-gulir"), top = box ? box.scrollTop : 0;
+    var at = el.contains(document.activeElement) ? document.activeElement.getAttribute("data-go") : null;
+    el.innerHTML = html;
+    box = el.querySelector(".samping-gulir");
+    var cur = box.querySelector(".is-buka");
+    if (cur) top = Math.max(cur.offsetTop + cur.offsetHeight + 8 - box.clientHeight, Math.min(top, cur.offsetTop - 8));
+    box.scrollTop = top;
+    if (at !== null) box.querySelector('[data-go="' + at + '"]').focus({ preventScroll: true });
   }
 
   var HINT = {
@@ -1455,6 +1516,7 @@
     }).join("") + icon("kisi", 24);
     var c = countAnswers();
     bar.setAttribute("aria-label", "Buka daftar nomor. Soal " + (S.idx + 1) + " dari " + c.total + ", " + c.done + " terjawab" + (c.doubt ? ", " + c.doubt + " ragu" : ""));
+    drawSide();
   }
 
   function getAns(q) { return (S.answers[q.id] && S.answers[q.id].answer) || {}; }
@@ -1559,8 +1621,9 @@
 
   function bindExam() {
     root.onclick = function (e) {
-      var t = e.target.closest("[data-act]");
+      var t = e.target.closest("[data-act],[data-go]");
       if (!t) return;
+      if (t.hasAttribute("data-go")) { go(+t.getAttribute("data-go")); return; }
       var act = t.getAttribute("data-act");
       if (act === "logout") logout();
       else if (act === "prev") go(S.idx - 1);
@@ -1681,6 +1744,7 @@
       var box = sh.el.firstElementChild;
       var at = box.contains(document.activeElement) ? document.activeElement : null;
       var sel = at && (at.hasAttribute("data-v") ? "[data-v]" : at.hasAttribute("data-go") ? "[data-go]" : "");
+      box.classList.toggle("kp-dua", mode === "kumpul");
       box.innerHTML = mode === "kumpul" ? confirmView(c) : needView(c);
       paintTimer(S.deadline ? (S.deadline - Date.now()) / 1000 : 0);
       var f = (sel && box.querySelector(sel)) || box.querySelector("[data-v]");
@@ -1830,7 +1894,7 @@
         (rt && aiWait && !aiLate ? "" : '<div class="layar-kaki"><button type="button" data-act="back" class="tb">Lihat tab Hasil</button>' + home.replace('class="tb"', 'class="tb tb-putih"') + "</div>") + "</main>", { warna: "tipis", tepi: "pensil" });
     } else if (hasScore) {
       var best = rt && rt.score != null && rt.score !== r.score ? fmtScore(rt.score) : "";
-      paint('<main class="layar"><h1>Ujian selesai</h1><p class="layar-teks">' + (state === "passed" ? "Nilaimu sudah mencapai batas lulus. " : "") + esc(text) + "</p>" + lost +
+      paint('<main class="layar layar-nilai"><h1>Ujian selesai</h1><p class="layar-teks">' + (state === "passed" ? "Nilaimu sudah mencapai batas lulus. " : "") + esc(text) + "</p>" + lost +
         '<h2 class="nl-judul">Nilaimu</h2><div class="nl">' + scoreSheet(fmtScore(r.score)) + '<dl class="nl-fakta">' +
         facts([["Ujian", sch.name], ["Dikumpulkan", at ? "Pukul " + at : ""], ["Batas lulus", rt ? fmtScore(rt.kkm) : ""], ["Percobaan", rt && rt.try_no > 1 ? triesText(rt.try_no, rt.max_retakes) : ""], ["Nilai tertinggi", best]]) + "</dl></div>" +
         '<div class="layar-kaki">' + home + "</div></main>", { tepi: "pensil" });
@@ -2179,6 +2243,7 @@
   // o.before: HTML di atas daftar; o.change(values) dipanggil saat berubah.
   function pairBoard(area, o) {
     var vals = o.rows.map(function (_, i) { return o.values[i] || ""; });
+    area.classList.toggle("jawab-dua", !!o.before);
     area.innerHTML = (o.before || "") + '<div class="ps-daftar">' + o.rows.map(function (r, i) {
       return '<button type="button" class="ps" data-i="' + i + '">' + r + '<span class="ps-isi"></span></button>';
     }).join("") + "</div>";
@@ -2367,15 +2432,21 @@
       });
       h += "</tr>";
     });
-    area.innerHTML = h + "</tbody></table></div>";
-    var wrap = area.firstElementChild;
-    if (wrap.scrollWidth > wrap.clientWidth + 1) {
-      wrap.classList.add("mx-geser");
-      wrap.setAttribute("tabindex", "0");
-      wrap.setAttribute("role", "region");
-      wrap.setAttribute("aria-label", "Tabel jawaban, bisa digeser ke samping");
-      wrap.insertAdjacentHTML("afterend", '<p class="hitung">Geser tabel ke samping untuk melihat kolom lainnya.</p>');
+    area.innerHTML = h + '</tbody></table></div><p class="hitung" hidden>Geser tabel ke samping untuk melihat kolom lainnya.</p>';
+    var wrap = area.firstElementChild, note = wrap.nextElementSibling;
+    // Lebar kolom label mengikuti sisa ruang; dihitung lagi saat jendela berubah.
+    function fit() {
+      var w = wrap.clientWidth, rest = w - cols.length * colW, slide = rest < headW;
+      wrap.firstElementChild.style.setProperty("--baris", Math.round(Math.max(headW, Math.min(w * 0.37, rest))) + "px");
+      note.hidden = !slide;
+      if (wrap.classList.toggle("mx-geser", slide)) {
+        wrap.setAttribute("tabindex", "0");
+        wrap.setAttribute("role", "region");
+        wrap.setAttribute("aria-label", "Tabel jawaban, bisa digeser ke samping");
+      } else ["tabindex", "role", "aria-label"].forEach(function (k) { wrap.removeAttribute(k); });
     }
+    fit();
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(wrap);
     function collect() {
       return Array.prototype.map.call(area.querySelectorAll("[data-k]"), function (el) { return kind === "text" ? el.value : el.checked; });
     }
