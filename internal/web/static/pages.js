@@ -1637,7 +1637,7 @@
         aiBlock = '<div class="kitem-ai kitem-ai-err"><strong>Gagal dinilai AI:</strong> ' + esc(it.ai_error) + "</div>";
       }
       var note = byAI ? "" : it.note || ""; // alasan AI sudah tampil di kitem-ai
-      var form = editable ? '<form class="kform" data-attempt="' + esc(it.attempt_id) + '" data-question="' + esc(it.question_id) + '">' +
+      var form = editable ? '<form class="kform" data-attempt="' + esc(it.attempt_id) + '" data-question="' + esc(it.question_id) + '" data-submitted="' + esc(it.submitted_at || "") + '">' +
           '<label class="sr-only" for="ks-' + esc(it.attempt_id + it.question_id) + '">Nilai untuk ' + esc(it.student_name) + "</label>" +
           '<input id="ks-' + esc(it.attempt_id + it.question_id) + '" name="score" type="number" step="any" min="0" max="100" inputmode="decimal" class="field field-sm kscore" value="' + (done ? esc(it.score) : "") + '" required>' +
           '<span class="text-sm text-slate-500">/ 100</span>' +
@@ -1667,7 +1667,7 @@
       var item = f.closest(".kitem"), wasDone = item.classList.contains("is-done");
       post(ADM + "/koreksi/save", {
         attempt_id: f.getAttribute("data-attempt"), question_id: f.getAttribute("data-question"),
-        score: v, note: f.note.value, agreed: "true"
+        submitted_at: f.getAttribute("data-submitted"), score: v, note: f.note.value, agreed: "true"
       }).then(function (j) {
         var r = j.review || {};
         item.classList.add("is-done");

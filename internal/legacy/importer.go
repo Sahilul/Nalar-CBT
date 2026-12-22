@@ -157,7 +157,7 @@ func (im *Importer) RunReader(ctx context.Context, r io.Reader) (Stats, error) {
 			st.Skipped++
 			continue
 		}
-		examNo, name := v[2], v[5]
+		examNo, name := service.NormalizeExamNo(v[2]), v[5]
 		if examNo == "" || name == "" {
 			st.Skipped++
 			continue

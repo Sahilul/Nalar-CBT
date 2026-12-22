@@ -87,14 +87,20 @@ INSERT INTO attempt_events (attempt_id, kind, payload)
 VALUES ($1, $2, $3);
 
 -- name: ListQuestionsForPaket :many
-SELECT id, question_type, payload, sequence
+-- Item mengurutkan (tipe 7) disalin dari kuncinya: sanitizePayload mengacak
+-- item dan memakai urutan ini untuk memastikan hasilnya tidak sama dengan kunci.
+SELECT id, question_type, sequence,
+       (CASE WHEN question_type = 7 AND jsonb_typeof(answer_key->'order') = 'array'
+             THEN jsonb_set(payload, '{items}', answer_key->'order')
+             ELSE payload END)::jsonb AS payload
 FROM questions
 WHERE bank_id = $1
 ORDER BY sequence, id;
 
 -- name: ListStudentSchedulesToday :many
 -- Jadwal peserta dengan tanggal ujian hari ini (tanggal lokal dari aplikasi),
--- ditambah ujian yang masih berjalan. my_session adalah sesi peserta (master).
+-- ditambah ujian yang masih berjalan walau peserta sudah dikeluarkan dari
+-- group targetnya. my_session adalah sesi peserta (master).
 SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min,
        sc.show_result, sc.use_token, sc.exam_date, sc.start_time,
        sc.open_session_id, sc.retake_enabled, sc.kkm, sc.max_retakes, sc.ai_grading,
@@ -109,12 +115,12 @@ JOIN events e ON e.id = sc.event_id
 LEFT JOIN exam_sessions os ON os.id = sc.open_session_id
 LEFT JOIN exam_sessions my ON my.id = (SELECT st.session_id FROM students st WHERE st.id = sqlc.arg(student_id)::uuid)
 LEFT JOIN event_rooms r ON r.id = sc.room_id
-WHERE EXISTS (SELECT 1 FROM exam_schedule_groups sg
-              JOIN group_members gm ON gm.group_id = sg.group_id
-              WHERE sg.schedule_id = sc.id AND gm.student_id = sqlc.arg(student_id)::uuid)
-  AND (sc.exam_date = sqlc.arg(today)::date
-       OR EXISTS (SELECT 1 FROM exam_attempts a WHERE a.schedule_id = sc.id AND a.student_id = sqlc.arg(student_id)::uuid
-                  AND a.status IN ('in_progress', 'paused', 'transition', 'blocked')))
+WHERE (sc.exam_date = sqlc.arg(today)::date
+       AND EXISTS (SELECT 1 FROM exam_schedule_groups sg
+                   JOIN group_members gm ON gm.group_id = sg.group_id
+                   WHERE sg.schedule_id = sc.id AND gm.student_id = sqlc.arg(student_id)::uuid))
+   OR EXISTS (SELECT 1 FROM exam_attempts a WHERE a.schedule_id = sc.id AND a.student_id = sqlc.arg(student_id)::uuid
+              AND a.status IN ('in_progress', 'paused', 'transition', 'blocked'))
 ORDER BY sc.start_time, sc.name;
 
 -- name: GetStudentPlacement :one
@@ -149,10 +155,14 @@ ORDER BY a.submitted_at DESC NULLS LAST, a.created_at DESC
 LIMIT 100;
 
 -- name: IsStudentEnrolled :one
--- Peserta terdaftar di jadwal bila anggota salah satu group target.
-SELECT EXISTS (SELECT 1 FROM exam_schedule_groups sg
-               JOIN group_members gm ON gm.group_id = sg.group_id
-               WHERE sg.schedule_id = sqlc.arg('schedule_id')::uuid AND gm.student_id = sqlc.arg('student_id')::uuid);
+-- Peserta terdaftar di jadwal bila anggota salah satu group target, atau
+-- ujiannya masih berjalan.
+SELECT (EXISTS (SELECT 1 FROM exam_schedule_groups sg
+                JOIN group_members gm ON gm.group_id = sg.group_id
+                WHERE sg.schedule_id = sqlc.arg('schedule_id')::uuid AND gm.student_id = sqlc.arg('student_id')::uuid)
+     OR EXISTS (SELECT 1 FROM exam_attempts a
+                WHERE a.schedule_id = sqlc.arg('schedule_id')::uuid AND a.student_id = sqlc.arg('student_id')::uuid
+                  AND a.status IN ('in_progress', 'paused', 'transition', 'blocked')))::boolean;
 
 -- name: GetStudentByExamNo :one
 SELECT id, exam_no, name, password_hash, is_active
@@ -209,7 +219,8 @@ WITH del_answers AS (
 UPDATE exam_attempts
 SET status = 'not_started', current_part = 0, blur_count = 0, blocked = false,
     score = NULL, started_at = NULL, deadline_at = NULL, submitted_at = NULL,
-    graded_at = NULL, try_no = 1, retake_stopped = false,
+    graded_at = NULL, paused_at = NULL, paused_total_ms = 0,
+    try_no = 1, retake_stopped = false,
     updated_at = now(), version = version + 1
 WHERE exam_attempts.id = sqlc.arg(id)::uuid;
 
@@ -329,6 +340,15 @@ SELECT attempt_id, try_no, started_at, submitted_at, score, blur_count, created_
 FROM attempt_tries
 WHERE attempt_id = $1
 ORDER BY try_no;
+
+-- name: ListAttemptTryAnswers :many
+SELECT try_no, submitted_at, answers
+FROM attempt_tries
+WHERE attempt_id = $1
+ORDER BY try_no;
+
+-- name: SetAttemptTryScore :exec
+UPDATE attempt_tries SET score = $3 WHERE attempt_id = $1 AND try_no = $2;
 
 -- name: ListStudentRetakeCandidates :many
 -- Attempt peserta yang mungkin masih harus diulang: jadwal ulang otomatis,

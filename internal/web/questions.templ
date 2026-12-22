@@ -330,21 +330,25 @@ templ questionFormFields(q *QuestionFormView) {
 templ questionOptionsBlock(q *QuestionFormView) {
 	<div class="space-y-2" data-repeat data-repeat-min="2" data-repeat-label="alpha">
 		<h2 class="text-xs font-bold uppercase tracking-wide text-slate-500">Opsi jawaban</h2>
-		<p class="text-xs text-slate-500">Isi minimal dua opsi. Centang kunci jawaban (boleh lebih dari satu untuk pilihan ganda kompleks).</p>
+		if singleKey(q.Type) {
+			<p class="text-xs text-slate-500">Isi minimal dua opsi, lalu pilih satu kunci jawaban.</p>
+		} else {
+			<p class="text-xs text-slate-500">Isi minimal dua opsi, lalu centang semua kunci jawaban.</p>
+		}
 		<div class="space-y-2" data-repeat-list>
 			for i, o := range q.Options {
-				@questionOptionRow(i, o)
+				@questionOptionRow(i, o, singleKey(q.Type))
 			}
 		</div>
 		<template data-repeat-tpl>
-			@questionOptionRow(0, QuestionOptionView{})
+			@questionOptionRow(0, QuestionOptionView{}, singleKey(q.Type))
 		</template>
 		<input type="hidden" name="option_count" value={ fmtInt(len(q.Options)) } data-repeat-count/>
 		@repeatAddButton("Tambah opsi")
 	</div>
 }
 
-templ questionOptionRow(i int, o QuestionOptionView) {
+templ questionOptionRow(i int, o QuestionOptionView, single bool) {
 	<div class="flex items-start gap-2" data-repeat-row>
 		<input type="hidden" name={ fmt.Sprintf("option_key_%d", i) } value={ optionLetter(i) } data-repeat-key/>
 		<span class="w-8 shrink-0 pt-2 text-center font-mono text-sm text-slate-600" data-repeat-text>{ optionLetter(i) }</span>
@@ -352,7 +356,11 @@ templ questionOptionRow(i int, o QuestionOptionView) {
 			@RichTextEditorCompact(fmt.Sprintf("option_text_%d", i), o.Text, "Teks opsi", paths.Admin + "/media")
 		</div>
 		<label class="flex shrink-0 items-center gap-1 pt-2 text-xs text-slate-600">
-			<input type="checkbox" name={ fmt.Sprintf("option_correct_%d", i) } value="1" checked?={ o.Correct } class="chk"/>
+			if single {
+				<input type="radio" name="option_correct" value={ fmtInt(i) } checked?={ o.Correct } class="chk" data-repeat-index/>
+			} else {
+				<input type="checkbox" name={ fmt.Sprintf("option_correct_%d", i) } value="1" checked?={ o.Correct } class="chk"/>
+			}
 			Kunci
 		</label>
 		@repeatRemoveButton()
@@ -568,9 +576,13 @@ templ questionOrderingBlock(q *QuestionFormView) {
 }
 
 templ questionMatrixBlock(q *QuestionFormView) {
-	<div class="space-y-3" data-matrix>
+	<div class="space-y-3" data-matrix data-matrix-check?={ matrixCheck(q.Type) }>
 		<h2 class="text-xs font-bold uppercase tracking-wide text-slate-500">Matrix</h2>
-		<p class="text-xs text-slate-500">Isi kolom jawaban, lalu label baris dan isi sel tiap baris. Tipe 11 memakai teks bebas, tipe 12 memakai centang.</p>
+		if matrixCheck(q.Type) {
+			<p class="text-xs text-slate-500">Isi kolom jawaban, lalu label baris. Centang kolom yang benar di tiap baris.</p>
+		} else {
+			<p class="text-xs text-slate-500">Isi kolom jawaban, lalu label baris dan jawaban tiap sel.</p>
+		}
 		<div class="space-y-2" data-repeat data-repeat-min="1" data-repeat-label="num" data-matrix-cols>
 			<div class="grid grid-cols-1 gap-2 lg:grid-cols-2" data-repeat-list>
 				for i, col := range q.Columns {
@@ -587,11 +599,11 @@ templ questionMatrixBlock(q *QuestionFormView) {
 		<div class="space-y-2" data-repeat data-repeat-min="1" data-repeat-label="num">
 			<div class="space-y-2" data-repeat-list>
 				for i, r := range q.Rows {
-					@questionMatrixRow(i, r.Label, matrixCells(r.Cells, len(q.Columns)))
+					@questionMatrixRow(i, r.Label, matrixCells(r.Cells, len(q.Columns)), matrixCheck(q.Type))
 				}
 			</div>
 			<template data-repeat-tpl>
-				@questionMatrixRow(0, "", make([]string, len(q.Columns)))
+				@questionMatrixRow(0, "", make([]string, len(q.Columns)), matrixCheck(q.Type))
 			</template>
 			<input type="hidden" name="row_count" value={ fmtInt(len(q.Rows)) } data-repeat-count/>
 			@repeatAddButton("Tambah baris")
@@ -609,7 +621,7 @@ templ questionMatrixColumnRow(i int, col string) {
 	</div>
 }
 
-templ questionMatrixRow(i int, label string, cells []string) {
+templ questionMatrixRow(i int, label string, cells []string, check bool) {
 	<div class="rounded-xl border border-slate-200 p-3" data-repeat-row>
 		<div class="mb-2 flex items-start gap-2">
 			<span class="w-8 shrink-0 pt-2 text-center font-mono text-sm text-slate-600" data-repeat-text>{ fmtInt(i + 1) }</span>
@@ -620,7 +632,14 @@ templ questionMatrixRow(i int, label string, cells []string) {
 		</div>
 		<div class="grid grid-cols-1 gap-2 sm:grid-cols-3" data-matrix-cells>
 			for j, cell := range cells {
-				<input type="text" name={ fmt.Sprintf("row_cell_%d_%d", i, j) } value={ cell } placeholder={ "Kolom " + fmtInt(j+1) } aria-label={ "Kolom " + fmtInt(j+1) } class="field w-full"/>
+				if check {
+					<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+						<input type="checkbox" name={ fmt.Sprintf("row_cell_%d_%d", i, j) } value="1" checked?={ cell == "1" } class="chk"/>
+						<span>{ "Kolom " + fmtInt(j+1) }</span>
+					</label>
+				} else {
+					<input type="text" name={ fmt.Sprintf("row_cell_%d_%d", i, j) } value={ cell } placeholder={ "Kolom " + fmtInt(j+1) } aria-label={ "Kolom " + fmtInt(j+1) } class="field w-full"/>
+				}
 			}
 		</div>
 	</div>
@@ -758,6 +777,11 @@ templ questionTypeFieldset(q *QuestionFormView, types string) {
 		</fieldset>
 	}
 }
+
+// singleKey: tipe soal yang hanya punya satu kunci (PG dan Listening).
+func singleKey(t int16) bool { return qtypeIn(t, "1 3") }
+
+func matrixCheck(t int16) bool { return qtypeIn(t, "12") }
 
 // categoryItemRows memberi baris item kategori: item yang ada ditambah satu
 // baris kosong, minimal tiga baris.

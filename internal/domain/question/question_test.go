@@ -83,6 +83,11 @@ func TestAllTypesValid(t *testing.T) {
 	}
 }
 
+func dupLeft(t Type) Question {
+	pairs := []Pair{{Left: "Hewan", Right: "Kucing"}, {Left: " Hewan", Right: "Ayam"}}
+	return Question{Type: t, Payload: Payload{Text: "t", Pairs: pairs}, AnswerKey: AnswerKey{Pairs: pairs}}
+}
+
 func TestAllTypesInvalid(t *testing.T) {
 	cases := []struct {
 		name string
@@ -99,6 +104,8 @@ func TestAllTypesInvalid(t *testing.T) {
 		{"pgx kunci bukan opsi", Question{Type: TypeMultipleChoice, Payload: Payload{Text: "t", Options: []Option{{Key: "A", Text: "x"}, {Key: "B", Text: "y"}}}, AnswerKey: AnswerKey{Choices: []string{"Z"}}}},
 		{"menjodohkan satu pasangan", Question{Type: TypeMatching, Payload: Payload{Text: "t", Pairs: []Pair{{Left: "1", Right: "a"}}}, AnswerKey: AnswerKey{Pairs: []Pair{{Left: "1", Right: "a"}}}}},
 		{"menjodohkan kunci beda jumlah", Question{Type: TypeMatching, Payload: Payload{Text: "t", Pairs: []Pair{{Left: "1", Right: "a"}, {Left: "2", Right: "b"}}}, AnswerKey: AnswerKey{Pairs: []Pair{{Left: "1", Right: "a"}}}}},
+		{"menjodohkan kiri ganda", dupLeft(TypeMatching)},
+		{"menjodohkan banyak kiri ganda", dupLeft(TypeMatchingMany)},
 		{"isian tanpa kunci", Question{Type: TypeShortAnswer, Payload: Payload{Text: "t"}}},
 		{"isian kunci kosong", Question{Type: TypeShortAnswer, Payload: Payload{Text: "t"}, AnswerKey: AnswerKey{Texts: []string{" "}}}},
 		{"mengurutkan satu item", Question{Type: TypeOrdering, Payload: Payload{Text: "t", Items: []string{"a"}}, AnswerKey: AnswerKey{Order: []string{"a"}}}},

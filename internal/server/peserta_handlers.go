@@ -766,13 +766,25 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
 	}
+	var in struct {
+		// Auto: dikirim halaman ujian karena hitung mundurnya habis.
+		Auto bool `json:"auto"`
+	}
+	_ = c.BodyParser(&in)
 	// Submit otomatis saat waktu habis tidak terkena aturan wajib jawab.
-	if !cfg.AllowVoid {
+	if in.Auto || !cfg.AllowVoid {
 		cur, gerr := a.exams.GetAttempt(c.UserContext(), attemptID)
-		timeUp := gerr == nil && cur.DeadlineAt != nil && cur.PausedAt == nil &&
-			!time.Now().Before(cur.DeadlineAt.Add(-5*time.Second))
-		done := gerr == nil && (cur.Status == attempt.StatusSubmitted || cur.Status == attempt.StatusGraded)
-		if gerr == nil && !timeUp && !done {
+		if gerr != nil {
+			a.log.Error("attempt gagal dibaca", "err", gerr, "attempt", attemptID)
+			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyelesaikan ujian")
+		}
+		open := cur.Status != attempt.StatusSubmitted && cur.Status != attempt.StatusGraded && !timeUp(cur, time.Now())
+		// Hitung mundur di HP bisa tertinggal bila pengawas menambah waktu
+		// atau menjeda saat HP offline. Halaman mengambil tenggat baru.
+		if open && in.Auto {
+			return apiErr(c, fiber.StatusConflict, "NOT_YET", "Waktu ujian belum habis")
+		}
+		if open && !cfg.AllowVoid {
 			if empty, uerr := a.unansweredInPart(c, scheduleID, attemptID, cur.CurrentPart); uerr == nil && empty > 0 {
 				return apiErr(c, fiber.StatusConflict, "VOID_NOT_ALLOWED",
 					fmt.Sprintf("Masih ada %d soal belum dijawab. Semua soal wajib dijawab.", empty))
@@ -850,6 +862,12 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 		"retake":      retake,
 		"grading":     grading,
 	})
+}
+
+// timeUp melaporkan apakah waktu peserta habis menurut server, dengan
+// kelonggaran 5 detik untuk selisih jam HP.
+func timeUp(att service.Attempt, now time.Time) bool {
+	return att.DeadlineAt != nil && att.PausedAt == nil && !now.Before(att.DeadlineAt.Add(-5*time.Second))
 }
 
 // minTimeError membalas penolakan MIN_TIME beserta jam ujian boleh

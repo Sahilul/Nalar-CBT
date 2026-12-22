@@ -356,15 +356,32 @@
       var lab = own(row, "[data-repeat-text]", true)[0];
       if (lab) lab.textContent = alpha ? letter(k) : String(k + 1);
       own(row, "[data-repeat-key]", true).forEach(function (f) { f.value = letter(k); });
+      own(row, "[data-repeat-index]", true).forEach(function (f) { f.value = String(k); });
       own(row, "[data-repeat-remove]", true).forEach(function (b) { b.disabled = rows.length <= min; });
     });
     var cnt = own(rep, "[data-repeat-count]")[0];
     if (cnt) cnt.value = rows.length;
   }
 
+  // Bentuk sel sama dengan questionMatrixRow di questions.templ.
+  function matrixCell(check) {
+    var inp = document.createElement("input");
+    if (!check) {
+      inp.type = "text"; inp.className = "field w-full";
+      return inp;
+    }
+    inp.type = "checkbox"; inp.className = "chk"; inp.value = "1";
+    var lab = document.createElement("label");
+    lab.className = "flex items-center gap-2.5 text-sm font-semibold text-slate-700";
+    lab.appendChild(inp);
+    lab.appendChild(document.createElement("span"));
+    return lab;
+  }
+
   function syncMatrix(mx) {
     var cols = mx.querySelector("[data-matrix-cols]");
     var n = cols ? repeatRows(cols).length : 0;
+    var check = mx.hasAttribute("data-matrix-check");
     mx.querySelectorAll("[data-matrix-cells]").forEach(function (box) {
       var row = box.closest("[data-repeat-row]");
       var label = row && row.querySelector("[data-rte-value]");
@@ -372,13 +389,17 @@
       var ri = m ? m[1] : "0";
       while (box.children.length > n) box.removeChild(box.lastElementChild);
       while (box.children.length < n) {
-        var inp = document.createElement("input");
-        inp.type = "text"; inp.className = "field w-full";
-        box.appendChild(inp);
+        box.appendChild(matrixCell(check));
       }
-      Array.prototype.forEach.call(box.children, function (inp, j) {
+      Array.prototype.forEach.call(box.children, function (cell, j) {
+        var inp = check ? cell.querySelector("input") : cell;
         inp.name = "row_cell_" + ri + "_" + j;
-        inp.placeholder = "Kolom " + (j + 1);
+        if (check) {
+          cell.querySelector("span").textContent = "Kolom " + (j + 1);
+        } else {
+          inp.placeholder = "Kolom " + (j + 1);
+          inp.setAttribute("aria-label", "Kolom " + (j + 1));
+        }
       });
     });
   }

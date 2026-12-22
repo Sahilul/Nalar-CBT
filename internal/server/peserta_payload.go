@@ -6,6 +6,7 @@ import (
 	"hash/fnv"
 	"math/rand"
 	"regexp"
+	"slices"
 
 	"nalar/internal/domain/question"
 	"nalar/internal/richtext"
@@ -52,17 +53,23 @@ func sanitizePayload(raw json.RawMessage, seed string, shuffleOpt bool) clientPa
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return clientPayload{}
 	}
+	return clientView(p, seed, shuffleOpt, pesertaMediaURLs)
+}
+
+// clientView adalah isi sanitizePayload, dipakai juga oleh cetak naskah.
+// mediaURL menyesuaikan URL gambar di teks soal dan opsi dengan pembacanya.
+func clientView(p question.Payload, seed string, shuffleOpt bool, mediaURL func(string) string) clientPayload {
 	rng := seededRand(seed)
 	shuffle := func(s []string) {
 		rng.Shuffle(len(s), func(i, j int) { s[i], s[j] = s[j], s[i] })
 	}
 	out := clientPayload{
-		Text: pesertaMediaURLs(richtext.Normalize(p.Text)), MediaID: p.MediaID, AudioID: p.AudioID, MaxPlay: p.MaxPlay,
+		Text: mediaURL(richtext.Normalize(p.Text)), MediaID: p.MediaID, AudioID: p.AudioID, MaxPlay: p.MaxPlay,
 		Layout: p.Layout, ImageID: p.ImageID, ClozeText: p.ClozeText,
 		Columns: fieldAll(p.Columns), BlankCount: len(p.Blanks),
 	}
 	for _, o := range p.Options {
-		out.Options = append(out.Options, clientOption{Key: o.Key, Text: pesertaMediaURLs(richtext.Normalize(o.Text)), MediaID: o.MediaID})
+		out.Options = append(out.Options, clientOption{Key: o.Key, Text: mediaURL(richtext.Normalize(o.Text)), MediaID: o.MediaID})
 	}
 	if shuffleOpt {
 		rng.Shuffle(len(out.Options), func(i, j int) { out.Options[i], out.Options[j] = out.Options[j], out.Options[i] })
@@ -80,6 +87,11 @@ func sanitizePayload(raw json.RawMessage, seed string, shuffleOpt bool) clientPa
 	if len(p.Items) > 0 {
 		out.Items = fieldAll(p.Items)
 		shuffle(out.Items)
+		// p.Items berurutan sesuai kunci (ListQuestionsForPaket). Jawaban baru
+		// tersimpan setelah item dipindah, jadi urutan awal tidak boleh benar.
+		if slices.Equal(out.Items, fieldAll(p.Items)) {
+			out.Items = append(out.Items[1:], out.Items[0])
+		}
 	}
 	for _, s := range p.Statements {
 		out.Statements = append(out.Statements, richtext.Normalize(s.Text))

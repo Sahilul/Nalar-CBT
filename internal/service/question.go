@@ -257,10 +257,11 @@ func questionFromRow(r gen.Question) Question {
 		CreatedAt:     r.CreatedAt.Format("2006-01-02 15:04"),
 		UpdatedAt:     r.UpdatedAt.Format("2006-01-02 15:04"),
 	}
-	if parsed, err := question.Parse(t, r.Payload, r.AnswerKey); err == nil {
-		q.Payload = parsed.Payload
-		q.AnswerKey = parsed.AnswerKey
-	}
+	// Soal lama yang melanggar aturan baru tetap dibaca utuh supaya bisa
+	// dibetulkan di editor; aturannya ditegakkan saat menyimpan.
+	parsed, _ := question.Parse(t, r.Payload, r.AnswerKey)
+	q.Payload = parsed.Payload
+	q.AnswerKey = parsed.AnswerKey
 	return q
 }
 

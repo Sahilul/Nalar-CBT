@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"nalar/internal/db/gen"
+	"nalar/internal/domain/attempt"
 	"nalar/internal/domain/question"
 )
 
@@ -87,6 +88,25 @@ func (s *CorrectionService) ListBanks(ctx context.Context, userID uuid.UUID) ([]
 		})
 	}
 	return out, nil
+}
+
+// ErrStaleReview dikembalikan bila jawaban yang dinilai bukan lagi kiriman
+// terakhir peserta (di-reset atau sedang mengulang).
+var ErrStaleReview = errors.New("jawaban sudah diganti percobaan lain")
+
+// LockSubmission mengunci attempt dan memastikan kirimannya masih yang
+// dilihat korektor. Dipanggil dalam transaksi yang menyimpan nilainya.
+func (s *CorrectionService) LockSubmission(ctx context.Context, attemptID uuid.UUID, submittedAt time.Time) error {
+	row, err := s.q.LockAttemptSubmission(ctx, attemptID)
+	if err != nil {
+		return err
+	}
+	st := attempt.Status(row.Status)
+	if (st != attempt.StatusSubmitted && st != attempt.StatusGraded) ||
+		!row.SubmittedAt.Valid || !row.SubmittedAt.Time.Equal(submittedAt) {
+		return ErrStaleReview
+	}
+	return nil
 }
 
 // SaveReview menyimpan nilai manual satu jawaban esai.
@@ -216,6 +236,8 @@ type CorrectionItem struct {
 	Note         string          `json:"note"`
 	ReviewerName string          `json:"reviewer_name"`
 	ReviewedAt   *time.Time      `json:"reviewed_at"`
+	// SubmittedAt menandai kiriman yang dilihat korektor (lihat LockSubmission).
+	SubmittedAt *time.Time `json:"submitted_at"`
 	// Source adalah sumber nilai yang berlaku: "guru", "ai", atau kosong.
 	Source string `json:"source"`
 	// Nilai dan alasan dari AI (tetap ada sebagai rujukan walau guru sudah
@@ -344,7 +366,7 @@ func (s *CorrectionService) View(ctx context.Context, scheduleID uuid.UUID, f Co
 		it := CorrectionItem{
 			AttemptID: r.AttemptID, QuestionID: r.QuestionID, StudentID: r.StudentID,
 			ExamNo: r.ExamNo, StudentName: r.StudentName, QuestionType: r.QuestionType,
-			Answer: json.RawMessage(r.Answer),
+			Answer: json.RawMessage(r.Answer), SubmittedAt: timePtr(r.SubmittedAt),
 		}
 		if r.Reviewed {
 			if fv, ferr := r.ReviewScore.Float64Value(); ferr == nil && fv.Valid {

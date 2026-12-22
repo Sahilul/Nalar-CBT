@@ -81,7 +81,10 @@ FROM questions
 WHERE id = ANY(sqlc.arg(ids)::uuid[]);
 
 -- name: ListRegradeAttempts :many
--- Attempt satu jadwal yang sudah dikumpulkan, untuk Nilai ulang.
-SELECT id FROM exam_attempts
-WHERE schedule_id = $1 AND status IN ('submitted', 'graded')
-ORDER BY id;
+-- Attempt satu jadwal untuk Nilai ulang: yang sudah dikumpulkan, dan yang
+-- sedang mengulang tetapi punya percobaan lama.
+SELECT a.id FROM exam_attempts a
+WHERE a.schedule_id = $1
+  AND (a.status IN ('submitted', 'graded')
+       OR EXISTS (SELECT 1 FROM attempt_tries t WHERE t.attempt_id = a.id))
+ORDER BY a.id;

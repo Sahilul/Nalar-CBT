@@ -377,12 +377,48 @@ func (s *MasterService) UpdateGroup(ctx context.Context, id uuid.UUID, parentID,
 	return s.q.UpdateGroup(ctx, gen.UpdateGroupParams{ID: id, ParentID: pid, Name: name})
 }
 
-// DeleteGroups menghapus group terpilih.
+// DeleteGroups menghapus group terpilih. Ditolak bila sub-groupnya tidak ikut
+// dipilih, atau masih menjadi target jadwal hari ini, mendatang, atau yang
+// sedang dikerjakan: peserta jadwal itu akan kehilangan ujiannya.
 func (s *MasterService) DeleteGroups(ctx context.Context, ids []uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return s.q.DeleteGroups(ctx, ids)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.q.WithTx(tx)
+	if err := q.LockGroupsForDelete(ctx, ids); err != nil {
+		return err
+	}
+	parents, err := q.ListGroupsWithOtherChildren(ctx, ids)
+	if err != nil {
+		return err
+	}
+	if len(parents) > 0 {
+		return fmt.Errorf("%w: group %s masih punya sub-group. Pilih juga sub-groupnya, atau pindahkan dulu ke induk lain", ErrValidation, joinSome(parents, 5))
+	}
+	busy, err := q.ListGroupOpenSchedules(ctx, gen.ListGroupOpenSchedulesParams{Ids: ids, Today: Today()})
+	if err != nil {
+		return err
+	}
+	if len(busy) > 0 {
+		return fmt.Errorf("%w: group masih dipakai jadwal %s. Ganti target group jadwal itu dulu", ErrValidation, joinSome(busy, 5))
+	}
+	if err := q.DeleteGroups(ctx, ids); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// joinSome menggabungkan paling banyak n nama; sisanya ditulis jumlahnya.
+func joinSome(names []string, n int) string {
+	if len(names) <= n {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s, dan %d lainnya", strings.Join(names[:n], ", "), len(names)-n)
 }
 
 // GroupMembers mengembalikan anggota group.

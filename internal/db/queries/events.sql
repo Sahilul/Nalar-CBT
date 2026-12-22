@@ -64,7 +64,21 @@ LEFT JOIN majors mj ON mj.id = s.major_id
 WHERE m.room_id = $1
 ORDER BY m.seat_no, s.name;
 
--- name: AddRoomMembers :exec
+-- name: LockRoomsOfSameEvent :exec
+-- Dua admin yang menempatkan peserta sama bergantian, jadi tidak dobel ruang.
+SELECT r.id FROM event_rooms r
+WHERE r.event_id = (SELECT t.event_id FROM event_rooms t WHERE t.id = $1)
+ORDER BY r.id
+FOR UPDATE;
+
+-- name: RemoveFromOtherRooms :execrows
+-- Satu peserta hanya di satu ruang per event.
+DELETE FROM event_room_members m
+USING event_rooms r, event_rooms t
+WHERE t.id = @room_id::uuid AND r.event_id = t.event_id AND r.id <> t.id
+  AND m.room_id = r.id AND m.student_id = ANY(@student_ids::uuid[]);
+
+-- name: AddRoomMembers :execrows
 INSERT INTO event_room_members (room_id, student_id, seat_no)
 SELECT $1, unnest($2::uuid[]), 0
 ON CONFLICT (room_id, student_id) DO NOTHING;

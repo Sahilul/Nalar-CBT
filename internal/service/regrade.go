@@ -2,11 +2,13 @@ package service
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
+	"fmt"
 
 	"github.com/google/uuid"
 
 	"nalar/internal/db/gen"
+	"nalar/internal/domain/attempt"
 )
 
 // WithAttemptLock menjalankan fn dalam satu transaksi yang memegang kunci per
@@ -54,15 +56,22 @@ func (s *ExamService) RegradeSchedule(ctx context.Context, scheduleID uuid.UUID)
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
-		var needsManual bool
-		err := s.WithAttemptLock(ctx, id, func(ex *ExamService, _ *gen.Queries) error {
-			var gerr error
-			_, needsManual, gerr = ex.Grade(ctx, id)
-			return gerr
+		var needsManual, skipped bool
+		err := s.WithAttemptLock(ctx, id, func(ex *ExamService, q *gen.Queries) error {
+			if err := ex.regradeTries(ctx, q, id, scheduleID); err != nil {
+				return err
+			}
+			att, err := ex.GetAttempt(ctx, id)
+			if err != nil || (att.Status != attempt.StatusSubmitted && att.Status != attempt.StatusGraded) {
+				skipped = err == nil
+				return err
+			}
+			_, needsManual, err = ex.Grade(ctx, id)
+			return err
 		})
 		switch {
-		case errors.Is(err, ErrNotSubmitted):
-			// Di-reset sejak daftar diambil; tidak ada nilai untuk dihitung.
+		case skipped:
+			// Sedang mengulang atau baru di-reset: tidak ada kiriman untuk dinilai.
 		case err != nil:
 			res.Failed++
 		case needsManual:
@@ -72,4 +81,39 @@ func (s *ExamService) RegradeSchedule(ctx context.Context, scheduleID uuid.UUID)
 		}
 	}
 	return res, nil
+}
+
+// regradeTries menghitung ulang nilai percobaan lama dengan kunci terbaru.
+// Nilai akhir diambil dari yang tertinggi, jadi percobaan lama harus ikut
+// kunci yang sama dengan percobaan terakhir.
+func (s *ExamService) regradeTries(ctx context.Context, q *gen.Queries, attemptID, scheduleID uuid.UUID) error {
+	rows, err := q.ListAttemptTryAnswers(ctx, attemptID)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		var saved []triedAnswer
+		if err := json.Unmarshal(r.Answers, &saved); err != nil {
+			return fmt.Errorf("jawaban percobaan %d: %w", r.TryNo, err)
+		}
+		answers := make(map[uuid.UUID]json.RawMessage, len(saved))
+		reviews := make(map[uuid.UUID]float64, len(saved))
+		for _, a := range saved {
+			answers[a.QuestionID] = a.Answer
+			if a.Review != nil {
+				reviews[a.QuestionID] = a.Review.Score
+			}
+		}
+		res, err := s.evaluate(ctx, scheduleID, timePtr(r.SubmittedAt), answers, reviews)
+		if err != nil {
+			return err
+		}
+		if res.NeedsManual {
+			continue // soalnya kini bertipe uraian; nilai lama dipertahankan
+		}
+		if err := q.SetAttemptTryScore(ctx, gen.SetAttemptTryScoreParams{AttemptID: attemptID, TryNo: r.TryNo, Score: numericFromFloat(res.Score)}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

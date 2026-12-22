@@ -87,7 +87,7 @@ WITH ans AS (
 )
 SELECT ans.attempt_id, ans.question_id, ans.answer, ans.updated_at,
        q.question_type, q.payload, q.answer_key, q.sequence, qb.code AS bank_code,
-       ea.student_id, st.exam_no, st.name AS student_name,
+       ea.student_id, ea.submitted_at, st.exam_no, st.name AS student_name,
        rv.score AS review_score, COALESCE(rv.note, '')::text AS review_note,
        COALESCE(rv.reviewer_name, '')::text AS reviewer_name,
        (rv.updated_at IS NOT NULL)::boolean AS reviewed,
@@ -134,29 +134,30 @@ type ListCorrectionItemsParams struct {
 }
 
 type ListCorrectionItemsRow struct {
-	AttemptID    uuid.UUID      `json:"attempt_id"`
-	QuestionID   uuid.UUID      `json:"question_id"`
-	Answer       []byte         `json:"answer"`
-	UpdatedAt    time.Time      `json:"updated_at"`
-	QuestionType int16          `json:"question_type"`
-	Payload      []byte         `json:"payload"`
-	AnswerKey    []byte         `json:"answer_key"`
-	Sequence     int32          `json:"sequence"`
-	BankCode     string         `json:"bank_code"`
-	StudentID    uuid.UUID      `json:"student_id"`
-	ExamNo       string         `json:"exam_no"`
-	StudentName  string         `json:"student_name"`
-	ReviewScore  pgtype.Numeric `json:"review_score"`
-	ReviewNote   string         `json:"review_note"`
-	ReviewerName string         `json:"reviewer_name"`
-	Reviewed     bool           `json:"reviewed"`
-	ReviewedAt   time.Time      `json:"reviewed_at"`
-	ReviewSource string         `json:"review_source"`
-	AiScore      pgtype.Numeric `json:"ai_score"`
-	AiFlag       string         `json:"ai_flag"`
-	AiNote       string         `json:"ai_note"`
-	AiStatus     string         `json:"ai_status"`
-	AiError      string         `json:"ai_error"`
+	AttemptID    uuid.UUID          `json:"attempt_id"`
+	QuestionID   uuid.UUID          `json:"question_id"`
+	Answer       []byte             `json:"answer"`
+	UpdatedAt    time.Time          `json:"updated_at"`
+	QuestionType int16              `json:"question_type"`
+	Payload      []byte             `json:"payload"`
+	AnswerKey    []byte             `json:"answer_key"`
+	Sequence     int32              `json:"sequence"`
+	BankCode     string             `json:"bank_code"`
+	StudentID    uuid.UUID          `json:"student_id"`
+	SubmittedAt  pgtype.Timestamptz `json:"submitted_at"`
+	ExamNo       string             `json:"exam_no"`
+	StudentName  string             `json:"student_name"`
+	ReviewScore  pgtype.Numeric     `json:"review_score"`
+	ReviewNote   string             `json:"review_note"`
+	ReviewerName string             `json:"reviewer_name"`
+	Reviewed     bool               `json:"reviewed"`
+	ReviewedAt   time.Time          `json:"reviewed_at"`
+	ReviewSource string             `json:"review_source"`
+	AiScore      pgtype.Numeric     `json:"ai_score"`
+	AiFlag       string             `json:"ai_flag"`
+	AiNote       string             `json:"ai_note"`
+	AiStatus     string             `json:"ai_status"`
+	AiError      string             `json:"ai_error"`
 }
 
 // Jawaban koreksi manual satu jadwal (jawaban terbaru per attempt+soal)
@@ -189,6 +190,7 @@ func (q *Queries) ListCorrectionItems(ctx context.Context, arg ListCorrectionIte
 			&i.Sequence,
 			&i.BankCode,
 			&i.StudentID,
+			&i.SubmittedAt,
 			&i.ExamNo,
 			&i.StudentName,
 			&i.ReviewScore,
@@ -360,6 +362,24 @@ SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))
 func (q *Queries) LockAttemptGrading(ctx context.Context, attemptID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockAttemptGrading, attemptID)
 	return err
+}
+
+const lockAttemptSubmission = `-- name: LockAttemptSubmission :one
+SELECT status, submitted_at FROM exam_attempts WHERE id = $1 FOR UPDATE
+`
+
+type LockAttemptSubmissionRow struct {
+	Status      string             `json:"status"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
+}
+
+// Mengunci baris attempt supaya reset atau percobaan ulang menunggu koreksi
+// selesai disimpan.
+func (q *Queries) LockAttemptSubmission(ctx context.Context, id uuid.UUID) (LockAttemptSubmissionRow, error) {
+	row := q.db.QueryRow(ctx, lockAttemptSubmission, id)
+	var i LockAttemptSubmissionRow
+	err := row.Scan(&i.Status, &i.SubmittedAt)
+	return i, err
 }
 
 const upsertEssayReview = `-- name: UpsertEssayReview :one

@@ -13,6 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"nalar/internal/db"
+	"nalar/internal/db/gen"
 	"nalar/internal/domain/attempt"
 	"nalar/internal/exam"
 	"nalar/internal/testutil"
@@ -231,4 +232,61 @@ func TestIntegrationExpiredAndUngradedLists(t *testing.T) {
 	if ids, _ := s.ListUngradedSubmitted(ctx, 10); len(ids) != 0 {
 		t.Fatalf("attempt yang menunggu koreksi esai tidak boleh diulang: %v", ids)
 	}
+}
+
+// Reset saat dijeda membersihkan jeda, jadi percobaan berikutnya mendapat
+// waktu penuh dan bisa dijawab.
+func TestIntegrationResetClearsPause(t *testing.T) {
+	pool, _, s := newExamEnv(t)
+	ctx := context.Background()
+	id := seedAttempt(t, pool)
+	if _, err := s.StartAttempt(ctx, id, time.Hour, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApplyEvent(ctx, id, attempt.EventPause, 0); err != nil {
+		t.Fatalf("jeda: %v", err)
+	}
+	testutil.MustExec(t, pool, "UPDATE exam_attempts SET paused_total_ms = 600000 WHERE id = $1", id)
+	if err := NewMonitorService(gen.New(pool)).ResetAttempt(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	att, err := s.StartAttempt(ctx, id, time.Hour, 0)
+	if err != nil {
+		t.Fatalf("mulai lagi: %v", err)
+	}
+	if att.PausedAt != nil || att.PausedTotal != 0 || att.Status != attempt.StatusInProgress {
+		t.Fatalf("sisa jeda: paused_at=%v total=%v status=%s", att.PausedAt, att.PausedTotal, att.Status)
+	}
+	if got := att.DeadlineAt.Sub(*att.StartedAt); got != time.Hour {
+		t.Fatalf("waktu percobaan baru = %v, mau 1 jam", got)
+	}
+}
+
+// Peserta yang sedang ujian tetap bisa melanjutkan walau dikeluarkan dari
+// group target jadwalnya; yang belum mulai tidak.
+func TestIntegrationRunningAttemptStaysEnrolled(t *testing.T) {
+	pool, _, s := newExamEnv(t)
+	ctx := context.Background()
+	id := seedAttempt(t, pool)
+	var schedule, student uuid.UUID
+	if err := pool.QueryRow(ctx, "SELECT schedule_id, student_id FROM exam_attempts WHERE id = $1", id).Scan(&schedule, &student); err != nil {
+		t.Fatal(err)
+	}
+	testutil.MustExec(t, pool, "UPDATE exam_schedules SET exam_date = $2 WHERE id = $1", schedule, Today())
+	check := func(want bool) {
+		t.Helper()
+		got, err := s.IsEnrolled(ctx, schedule, student)
+		if err != nil || got != want {
+			t.Fatalf("IsEnrolled = %v (%v), mau %v", got, err, want)
+		}
+		list, err := s.ListTodaySchedules(ctx, student)
+		if err != nil || (len(list) == 1) != want {
+			t.Fatalf("jadwal hari ini = %d (%v), mau terlihat = %v", len(list), err, want)
+		}
+	}
+	check(false)
+	if _, err := s.StartAttempt(ctx, id, time.Hour, 0); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
 }

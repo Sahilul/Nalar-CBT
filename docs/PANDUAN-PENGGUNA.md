@@ -39,7 +39,10 @@ tanda centang.
    dipakai persis seperti yang diisi; kosong berarti `nalar123`. Baris dengan
    kode sesi kosong atau tidak dikenal ditolak. Bila password diawali angka 0,
    ubah format kolomnya menjadi Teks supaya angka 0 tidak dibuang Excel.
-   Password satu peserta diganti lewat **Ubah**.
+   Password satu peserta diganti lewat **Ubah**. No Ujian disimpan dengan
+   huruf besar; saat login siswa boleh mengetiknya dengan huruf kecil.
+   Peserta yang sudah punya hasil ujian tidak bisa dihapus, karena hasilnya
+   akan ikut hilang. Pakai **Nonaktifkan** supaya ia tidak bisa login lagi.
 4. **Buat bank soal** di menu **Banksoal**. Buat bank, isi soal, lalu susun
    blueprint bila soal akan diacak per paket.
 5. **Susun event dan jadwal** di menu **Event** lalu **Jadwal**. Tentukan ruang,
@@ -58,7 +61,10 @@ tanda centang.
 5. Soal Listening yang belum punya audio dan soal label gambar yang titiknya
    belum diatur ditandai titik kuning (belum lengkap). Cek kesiapan jadwal
    menolaknya sampai dilengkapi.
-6. Klik **Cetak naskah** lalu pilih tanpa atau dengan kunci jawaban.
+6. Klik **Cetak naskah** lalu pilih tanpa atau dengan kunci jawaban. Pilihan
+   menjodohkan, item mengurutkan, dan item mengelompokkan dicetak teracak.
+   Urutannya sama di kedua naskah, jadi lembar kunci cocok dengan naskah
+   siswa.
 
 ### Mengisi soal lewat Word
 
@@ -86,12 +92,17 @@ diimpor tanpa diedit.
    Sesi tiap peserta diisi di form Peserta atau kolom **Kode Sesi** saat impor
    Excel.
 2. Buat **Event** sebagai wadah satu periode ujian, lalu buat **Ruang** di
-   detail event.
+   detail event. Isi ruang lewat nomor ujian atau unggah daftar. Satu peserta
+   hanya menempati satu ruang per event: menambahkannya ke ruang lain berarti
+   memindahkannya. Untuk melepas peserta, klik **Peserta** di baris ruang,
+   centang namanya, lalu **Keluarkan**.
 3. Buat **Jadwal**: pilih event, satu bank soal, tanggal ujian, jam mulai,
    durasi, dan apakah memakai token. Satu jadwal memakai satu bank soal dan
    melayani semua sif; jadwal baru berstatus **Tertutup**.
 4. Peserta jadwal diambil dari **Target group**, boleh lebih dari satu group.
    Peserta susulan dimasukkan ke salah satu group itu di menu **Group**.
+   Group yang masih dipakai jadwal hari ini atau mendatang tidak bisa dihapus,
+   begitu juga group yang sub-groupnya tidak ikut dipilih.
 5. Pada hari ujian, buka sesi di kolom **Sesi** daftar jadwal (**Buka Sesi 1**),
    atau centang beberapa jadwal lalu pakai **Buka sesi jadwal terpilih**, atau
    dari Monitor (**Lainnya > Buka Sesi 1 untuk jadwal hari ini**). Peserta hanya
@@ -185,6 +196,9 @@ diimpor tanpa diedit.
    - Tab **Belum dikoreksi / Sudah** dan bilah progres menunjukkan sisa
      pekerjaan. Nilai yang sudah disimpan bisa diubah kapan saja; nilai akhir
      peserta dihitung ulang otomatis.
+   - Bila peserta di-reset atau mengulang setelah halaman Koreksi dibuka,
+     nilai dari halaman itu ditolak. Muat ulang halaman untuk menilai jawaban
+     terbarunya.
    - Guru hanya melihat jadwal yang memakai bank soal miliknya atau mapel
      yang ia koreksi.
    - Bila jadwal memakai Koreksi AI, jawaban yang sudah dinilai AI berlabel
@@ -237,8 +251,10 @@ diimpor tanpa diedit.
 
 - Backup bank soal: menu **Banksoal**, tombol **Backup**. Hasilnya berkas zip
   berisi manifest dan media. Pulihkan lewat **Restore**.
-- Backup sistem: menu **Instansi**, bagian **Backup sistem**. Seluruh tabel dan
-  media disimpan ke satu berkas zip.
+- Backup sistem: menu **Instansi**, bagian **Backup sistem**. Data master,
+  soal, hasil ujian (termasuk riwayat percobaan ulang dan antrean Koreksi AI),
+  media soal, dan foto peserta disimpan ke satu berkas zip. Log audit dan token
+  ujian tidak ikut.
 - Hapus data transaksi: menu **Instansi**, bagian **Hapus data**. Data ujian
   (attempt, jawaban, koreksi, statistik) dihapus, sedangkan data master dan
   bank soal tetap. Ketik `HAPUS DATA` untuk melanjutkan.

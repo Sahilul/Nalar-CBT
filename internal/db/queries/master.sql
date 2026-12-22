@@ -88,6 +88,27 @@ INSERT INTO groups (parent_id, name) VALUES ($1, $2) RETURNING *;
 -- name: UpdateGroup :exec
 UPDATE groups SET parent_id = $2, name = $3, updated_at = now() WHERE id = $1;
 
+-- name: LockGroupsForDelete :exec
+-- Jadwal dan sub-group baru yang merujuk group ini menunggu kunci (foreign key).
+SELECT id FROM groups WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE;
+
+-- name: ListGroupsWithOtherChildren :many
+-- Group terpilih yang masih punya sub-group di luar pilihan.
+SELECT DISTINCT p.name FROM groups g
+JOIN groups p ON p.id = g.parent_id
+WHERE p.id = ANY(@ids::uuid[]) AND NOT (g.id = ANY(@ids::uuid[]))
+ORDER BY p.name;
+
+-- name: ListGroupOpenSchedules :many
+-- Jadwal yang memakai group ini dan belum lewat atau masih dikerjakan.
+SELECT DISTINCT s.name FROM exam_schedule_groups sg
+JOIN exam_schedules s ON s.id = sg.schedule_id
+WHERE sg.group_id = ANY(@ids::uuid[])
+  AND (s.exam_date >= @today::date
+       OR EXISTS (SELECT 1 FROM exam_attempts a WHERE a.schedule_id = s.id
+                  AND a.status IN ('in_progress', 'paused', 'transition', 'blocked')))
+ORDER BY s.name;
+
 -- name: DeleteGroups :exec
 DELETE FROM groups WHERE id = ANY($1::uuid[]);
 

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"nalar/internal/paths"
 	"net/url"
 	"sort"
@@ -117,7 +118,11 @@ func (a *App) handleGroupUpdate(c *fiber.Ctx) error {
 func (a *App) handleGroupDelete(c *fiber.Ctx) error {
 	ids := collectIDs(c)
 	if err := a.master.DeleteGroups(c.UserContext(), ids); err != nil {
-		return c.Redirect(paths.Admin+"/group?err="+url.QueryEscape("Gagal menghapus group"), fiber.StatusSeeOther)
+		msg := "Gagal menghapus group"
+		if errors.Is(err, service.ErrValidation) {
+			msg = eventErrMsg(err)
+		}
+		return c.Redirect(paths.Admin+"/group?err="+url.QueryEscape(msg), fiber.StatusSeeOther)
 	}
 	a.audit(c, "group.delete", "", map[string]any{"count": len(ids)})
 	return c.Redirect(paths.Admin+"/group?ok="+url.QueryEscape("Group dihapus"), fiber.StatusSeeOther)

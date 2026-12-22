@@ -87,7 +87,7 @@ WITH ans AS (
 )
 SELECT ans.attempt_id, ans.question_id, ans.answer, ans.updated_at,
        q.question_type, q.payload, q.answer_key, q.sequence, qb.code AS bank_code,
-       ea.student_id, st.exam_no, st.name AS student_name,
+       ea.student_id, ea.submitted_at, st.exam_no, st.name AS student_name,
        rv.score AS review_score, COALESCE(rv.note, '')::text AS review_note,
        COALESCE(rv.reviewer_name, '')::text AS reviewer_name,
        (rv.updated_at IS NOT NULL)::boolean AS reviewed,
@@ -126,6 +126,11 @@ WHERE q.question_type = ANY(sqlc.arg(types)::smallint[])
   AND (sqlc.narg(question_id)::uuid IS NULL OR ans.question_id = sqlc.narg(question_id)::uuid)
   AND (sqlc.narg(student_id)::uuid IS NULL OR ea.student_id = sqlc.narg(student_id)::uuid)
 ORDER BY qb.code, q.sequence, st.exam_no;
+
+-- name: LockAttemptSubmission :one
+-- Mengunci baris attempt supaya reset atau percobaan ulang menunggu koreksi
+-- selesai disimpan.
+SELECT status, submitted_at FROM exam_attempts WHERE id = $1 FOR UPDATE;
 
 -- name: LockAttemptGrading :exec
 -- Kunci per attempt (dilepas saat transaksi selesai) agar simpan koreksi

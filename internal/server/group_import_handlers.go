@@ -24,7 +24,7 @@ func splitExamNos(raw string) (nos []string, dup int) {
 	})
 	seen := make(map[string]bool, len(fields))
 	for _, f := range fields {
-		f = strings.Trim(f, `"'`)
+		f = service.NormalizeExamNo(strings.Trim(f, `"'`))
 		if f == "" {
 			continue
 		}

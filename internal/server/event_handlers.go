@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"nalar/internal/paths"
 	"net/url"
@@ -32,6 +33,7 @@ func (a *App) registerEventRoutes(admin fiber.Router) {
 	g.Post("/hapus", authmw.RequirePerm("event.delete"), a.handleEventDelete)
 	g.Post("/:id/ruang", authmw.RequirePerm("event.update"), a.handleRoomCreate)
 	g.Post("/ruang/:id/hapus", authmw.RequirePerm("event.update"), a.handleRoomDelete)
+	g.Get("/ruang/:id/anggota", authmw.RequirePerm("event.update"), a.handleRoomMembers)
 	g.Post("/ruang/:id/anggota", authmw.RequirePerm("event.update"), a.handleRoomMemberAdd)
 	g.Post("/ruang/:id/anggota/hapus", authmw.RequirePerm("event.update"), a.handleRoomMemberRemove)
 	g.Post("/ruang/:id/unggah", authmw.RequirePerm("event.update"), a.handleRoomMemberUpload)
@@ -307,16 +309,52 @@ func (a *App) handleRoomMemberAdd(c *fiber.Ctx) error {
 		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	examNos := strings.Split(c.FormValue("exam_nos"), ",")
-	added, missing, err := a.events.AddRoomMembersByExamNo(c.UserContext(), roomID, examNos)
+	res, err := a.events.AddRoomMembersByExamNo(c.UserContext(), roomID, examNos)
 	if err != nil {
 		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
-	a.audit(c, "event.room.member.add", roomID.String(), map[string]any{"added": added, "missing": len(missing)})
-	msg := "Peserta ditambahkan: " + strconv.Itoa(added)
-	if len(missing) > 0 {
-		msg += ", tidak ditemukan: " + strings.Join(missing, ", ")
+	a.audit(c, "event.room.member.add", roomID.String(), map[string]any{"added": res.Added, "moved": res.Moved, "missing": len(res.Missing)})
+	return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?ok="+url.QueryEscape(roomAddMessage(res)), fiber.StatusSeeOther)
+}
+
+func roomAddMessage(res service.RoomAddResult) string {
+	msg := "Peserta ditambahkan: " + strconv.Itoa(res.Added)
+	if res.Moved > 0 {
+		msg += " (" + strconv.Itoa(res.Moved) + " dipindah dari ruang lain)"
 	}
-	return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+	if len(res.Missing) > 0 {
+		msg += ", tidak ditemukan: " + strings.Join(res.Missing, ", ")
+	}
+	return msg
+}
+
+// handleRoomMembers mengirim isi modal daftar peserta satu ruang. Dibuka
+// langsung tanpa modal, alamat ini diarahkan ke detail event.
+func (a *App) handleRoomMembers(c *fiber.Ctx) error {
+	roomID, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return fiber.NewError(fiber.StatusNotFound, "ruang tidak ditemukan")
+	}
+	room, err := a.events.GetRoom(c.UserContext(), roomID)
+	if err != nil {
+		return a.eventNotFound(err)
+	}
+	if !fromModal(c) {
+		return c.Redirect(paths.Admin+"/event/"+room.EventID.String(), fiber.StatusSeeOther)
+	}
+	_, _, _, csrf, ok := a.masterCtx(c, "event")
+	if !ok {
+		return fiber.ErrUnauthorized
+	}
+	rows, err := a.events.ListRoomMembers(c.UserContext(), roomID)
+	if err != nil {
+		return err
+	}
+	members := make([]web.RoomMemberView, 0, len(rows))
+	for _, m := range rows {
+		members = append(members, web.RoomMemberView{StudentID: m.StudentID.String(), ExamNo: m.ExamNo, StudentName: m.StudentName, MajorName: m.MajorName})
+	}
+	return modalForm(c, web.RoomMembersDialog(room.Name, roomID.String(), members, csrf))
 }
 
 func (a *App) handleRoomMemberRemove(c *fiber.Ctx) error {
@@ -326,17 +364,23 @@ func (a *App) handleRoomMemberRemove(c *fiber.Ctx) error {
 	}
 	room, err := a.events.GetRoom(c.UserContext(), roomID)
 	if err != nil {
-		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		return a.eventNotFound(err)
 	}
-	studentID, err := uuid.Parse(c.FormValue("student_id"))
+	back := paths.Admin + "/event/" + room.EventID.String()
+	ids := collectIDs(c)
+	if len(ids) == 0 {
+		err = fmt.Errorf("%w: belum ada peserta yang dicentang", service.ErrValidation)
+	} else {
+		err = a.events.RemoveRoomMembers(c.UserContext(), roomID, ids)
+	}
 	if err != nil {
-		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape("Peserta tidak valid"), fiber.StatusSeeOther)
+		if fromModal(c) {
+			return modalFail(c, eventErrMsg(err))
+		}
+		return c.Redirect(back+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
-	if err := a.events.RemoveRoomMembers(c.UserContext(), roomID, []uuid.UUID{studentID}); err != nil {
-		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
-	}
-	a.audit(c, "event.room.member.remove", roomID.String(), nil)
-	return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?ok="+url.QueryEscape("Peserta dikeluarkan"), fiber.StatusSeeOther)
+	a.audit(c, "event.room.member.remove", roomID.String(), map[string]any{"count": len(ids)})
+	return editDone(c, back, strconv.Itoa(len(ids))+" peserta dikeluarkan dari "+room.Name)
 }
 
 func (a *App) handleRoomMemberUpload(c *fiber.Ctx) error {
@@ -368,16 +412,12 @@ func (a *App) handleRoomMemberUpload(c *fiber.Ctx) error {
 	if len(examNos) == 0 {
 		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape("Tidak ada nomor ujian pada file"), fiber.StatusSeeOther)
 	}
-	added, missing, aerr := a.events.AddRoomMembersByExamNo(c.UserContext(), roomID, examNos)
+	res, aerr := a.events.AddRoomMembersByExamNo(c.UserContext(), roomID, examNos)
 	if aerr != nil {
 		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(aerr)), fiber.StatusSeeOther)
 	}
-	a.audit(c, "event.room.member.upload", roomID.String(), map[string]any{"added": added, "missing": len(missing)})
-	msg := "Peserta ditambahkan: " + strconv.Itoa(added)
-	if len(missing) > 0 {
-		msg += ", tidak ditemukan: " + strings.Join(missing, ", ")
-	}
-	return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
+	a.audit(c, "event.room.member.upload", roomID.String(), map[string]any{"added": res.Added, "moved": res.Moved, "missing": len(res.Missing)})
+	return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?ok="+url.QueryEscape(roomAddMessage(res)), fiber.StatusSeeOther)
 }
 
 // parseExamNoList membaca daftar nomor ujian dari file teks/CSV sederhana.

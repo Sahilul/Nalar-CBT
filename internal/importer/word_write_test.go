@@ -155,3 +155,30 @@ func TestLatexToOMMLRoundTrip(t *testing.T) {
 		t.Fatal("cases belum didukung, harus ok=false")
 	}
 }
+
+// Peserta memilih teks label, jadi titik gambar hasil impor harus memakai
+// teks yang sama dengan kuncinya.
+func TestWordImageLabelKeyMatches(t *testing.T) {
+	q := question.Question{Type: question.TypeImageLabel,
+		Payload:   question.Payload{Text: "Beri label", ImageID: testMediaID, Labels: []question.LabelPoint{{Key: "Jantung"}, {Key: "Paru"}}},
+		AnswerKey: question.AnswerKey{Labels: []string{"Jantung", "Paru"}}}
+	png := pngBytes(t)
+	data, err := BuildWordTemplate(TemplateInput{BankName: "Uji", BankCode: "U",
+		Slots:     []TemplateSlot{{Number: 1, Type: q.Type, Question: &q}},
+		LoadImage: func(string) ([]byte, string, error) { return png, "image/png", nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := ParseWord(data)
+	if len(s.Errors) > 0 || len(s.Questions) != 1 {
+		t.Fatalf("berkas: %+v, soal %d", s.Errors, len(s.Questions))
+	}
+	got := s.Questions[0].Question
+	var picked []string
+	for _, l := range got.Payload.Labels {
+		picked = append(picked, l.Key)
+	}
+	if r := (question.Scorer{}).Score(got, question.Answer{Labels: picked}); r.Total != 2 || r.Correct != 2 {
+		t.Fatalf("label dipilih benar semua %v: %+v, kunci %v", picked, r, got.AnswerKey.Labels)
+	}
+}

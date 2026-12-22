@@ -186,12 +186,15 @@ func (q *Queries) ListQuestionsForEvaluate(ctx context.Context, ids []uuid.UUID)
 }
 
 const listRegradeAttempts = `-- name: ListRegradeAttempts :many
-SELECT id FROM exam_attempts
-WHERE schedule_id = $1 AND status IN ('submitted', 'graded')
-ORDER BY id
+SELECT a.id FROM exam_attempts a
+WHERE a.schedule_id = $1
+  AND (a.status IN ('submitted', 'graded')
+       OR EXISTS (SELECT 1 FROM attempt_tries t WHERE t.attempt_id = a.id))
+ORDER BY a.id
 `
 
-// Attempt satu jadwal yang sudah dikumpulkan, untuk Nilai ulang.
+// Attempt satu jadwal untuk Nilai ulang: yang sudah dikumpulkan, dan yang
+// sedang mengulang tetapi punya percobaan lama.
 func (q *Queries) ListRegradeAttempts(ctx context.Context, scheduleID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listRegradeAttempts, scheduleID)
 	if err != nil {

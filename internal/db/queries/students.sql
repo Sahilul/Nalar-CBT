@@ -62,11 +62,26 @@ UPDATE students SET photo_path = $2, updated_at = now() WHERE id = $1;
 -- name: SetStudentsActive :exec
 UPDATE students SET is_active = $2, updated_at = now() WHERE id = ANY($1::uuid[]);
 
+-- name: LockStudentsForDelete :exec
+SELECT id FROM students WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE;
+
+-- name: LockStudentAttempts :exec
+-- Attempt yang sudah ada tidak bisa berganti status (mis. mulai) sampai
+-- transaksi hapus selesai.
+SELECT id FROM exam_attempts WHERE student_id = ANY($1::uuid[]) ORDER BY id FOR UPDATE;
+
+-- name: ListStudentsWithWork :many
+SELECT s.exam_no FROM students s
+WHERE s.id = ANY($1::uuid[])
+  AND EXISTS (SELECT 1 FROM exam_attempts a WHERE a.student_id = s.id AND a.status <> 'not_started')
+ORDER BY s.exam_no;
+
 -- name: DeleteStudents :exec
 DELETE FROM students WHERE id = ANY($1::uuid[]);
 
 -- name: ListStudentIDsByExamNo :many
-SELECT id, exam_no FROM students WHERE exam_no = ANY($1::text[]);
+-- Nomor di $1 sudah huruf besar (NormalizeExamNo); data lama bisa huruf kecil.
+SELECT id, exam_no FROM students WHERE upper(exam_no) = ANY($1::text[]);
 
 -- name: ListStudentIDsFiltered :many
 SELECT s.id FROM students s

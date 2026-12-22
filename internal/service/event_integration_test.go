@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -175,5 +177,94 @@ func TestIntegrationEventDateOrder(t *testing.T) {
 	err = f.svc.UpdateEvent(ctx, f.eventID, EventInput{Code: "UJI-EV1", Name: "PAS", StartsOn: "2026-12-31", EndsOn: "2026-12-01"})
 	if !errors.Is(err, ErrValidation) {
 		t.Fatalf("ubah event dengan tanggal terbalik harus ditolak, dapat %v", err)
+	}
+}
+
+// Satu peserta hanya di satu ruang per event; menambahkannya ke ruang lain
+// memindahkannya, dan ruang pada event lain tidak tersentuh.
+func TestIntegrationRoomMembersMove(t *testing.T) {
+	f := newEventFixture(t)
+	ctx := context.Background()
+	other, err := f.svc.CreateEvent(ctx, EventInput{Code: "UJI-EV2", Name: "PTS", StartsOn: "2026-12-01", EndsOn: "2026-12-31", IsActive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	room := func(event uuid.UUID, name string) uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		if err := f.pool.QueryRow(ctx, `INSERT INTO event_rooms (event_id, name) VALUES ($1, $2) RETURNING id`, event, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	r1, r2, rx := room(f.eventID, "R1"), room(f.eventID, "R2"), room(other, "R1")
+	add := func(id uuid.UUID, nos []string, want RoomAddResult) {
+		t.Helper()
+		got, err := f.svc.AddRoomMembersByExamNo(ctx, id, nos)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("tambah %v = %+v (%v), mau %+v", nos, got, err, want)
+		}
+	}
+	count := func(id uuid.UUID, want int) {
+		t.Helper()
+		rows, err := f.svc.ListRoomMembers(ctx, id)
+		if err != nil || len(rows) != want {
+			t.Fatalf("isi ruang = %d (%v), mau %d", len(rows), err, want)
+		}
+	}
+	add(rx, []string{"UJI-P001"}, RoomAddResult{Added: 1})
+	add(r1, []string{"uji-p001", "UJI-P001", "TAK-ADA"}, RoomAddResult{Added: 1, Missing: []string{"TAK-ADA"}})
+	add(r1, []string{"UJI-P001"}, RoomAddResult{})
+	add(r2, []string{"UJI-P001"}, RoomAddResult{Added: 1, Moved: 1})
+	count(r1, 0)
+	count(r2, 1)
+	count(rx, 1)
+	if err := f.svc.RemoveRoomMembers(ctx, r2, []uuid.UUID{f.student}); err != nil {
+		t.Fatal(err)
+	}
+	count(r2, 0)
+	count(rx, 1)
+}
+
+// Group yang masih dipakai jadwal hari ini atau mendatang, sedang dikerjakan,
+// atau punya sub-group di luar pilihan tidak bisa dihapus.
+func TestIntegrationDeleteGroups(t *testing.T) {
+	f := newEventFixture(t)
+	ctx := context.Background()
+	svc := NewMasterService(f.pool)
+	child, err := svc.CreateGroup(ctx, f.groupID.String(), "UJI X-1 A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refuse := func(why string, ids ...uuid.UUID) {
+		t.Helper()
+		if err := svc.DeleteGroups(ctx, ids); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), why) {
+			t.Fatalf("err = %v, mau penolakan berisi %q", err, why)
+		}
+		var n int
+		if err := f.pool.QueryRow(ctx, "SELECT count(*) FROM groups WHERE id = ANY($1)", ids).Scan(&n); err != nil || n != len(ids) {
+			t.Fatalf("group tersisa = %d (%v), mau %d", n, err, len(ids))
+		}
+	}
+	refuse("UJI X-1 masih punya sub-group", f.groupID)
+
+	sid := f.schedule(t, "Matematika uji", f.banks[0])
+	setDate := func(days int) {
+		testutil.MustExec(t, f.pool, "UPDATE exam_schedules SET exam_date = $2::date + $3::int WHERE id = $1", sid, Today(), days)
+	}
+	setDate(0)
+	refuse("Matematika uji", f.groupID, child)
+	setDate(3)
+	refuse("Matematika uji", f.groupID, child)
+	setDate(-1)
+	f.attempt(t, sid, "in_progress")
+	refuse("Matematika uji", f.groupID, child)
+
+	f.attempt(t, sid, "graded")
+	if err := svc.DeleteGroups(ctx, []uuid.UUID{f.groupID, child}); err != nil {
+		t.Fatalf("group dengan jadwal yang sudah lewat harus bisa dihapus: %v", err)
+	}
+	if _, err := f.svc.GetSchedule(ctx, sid); err != nil {
+		t.Fatalf("jadwal lama harus tetap ada: %v", err)
 	}
 }

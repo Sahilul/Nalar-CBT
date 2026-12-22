@@ -50,7 +50,7 @@ func (s *StudentImporter) Check(ctx context.Context, data []byte, cols []excel.C
 	seen := make(map[string][]int, len(rep.Rows))
 	nos := make([]string, 0, len(rep.Rows))
 	for _, row := range rep.Rows {
-		no := row.Get("exam_no")
+		no := service.NormalizeExamNo(row.Get("exam_no"))
 		if _, ok := seen[no]; !ok {
 			nos = append(nos, no)
 		}
@@ -74,7 +74,7 @@ func (s *StudentImporter) Check(ctx context.Context, data []byte, cols []excel.C
 	}
 
 	for _, row := range rep.Rows {
-		no := row.Get("exam_no")
+		no := service.NormalizeExamNo(row.Get("exam_no"))
 		if at := seen[no]; len(at) > 1 {
 			out.Issues = append(out.Issues, Issue{Row: row.Number, Kind: "dobel", ExamNo: no,
 				Message: "No Ujian " + no + " dobel di berkas (baris " + joinInts(at) + ")"})

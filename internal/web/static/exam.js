@@ -1113,7 +1113,7 @@
     if (left <= 0 && !S.finishing && S.status !== "submitted" && S.status !== "paused" && Date.now() >= (S.finishRetryAt || 0)) {
       S.finishing = true;
       // Antrean offline ikut dikirim sebelum ujian ditutup; sisanya dilaporkan di layar selesai.
-      flushAll().then(flushQueue).then(function () { return api("POST", "/selesai"); }).then(function (r) {
+      flushAll().then(flushQueue).then(function () { return api("POST", "/selesai", { auto: true }); }).then(function (r) {
         S.finishing = false;
         if (r.ok) { stopLoops(); showFinished(r); return; }
         S.finishRetryAt = Date.now() + 5000;

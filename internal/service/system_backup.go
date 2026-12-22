@@ -64,9 +64,11 @@ var systemTables = []string{
 	"exam_schedule_groups",
 	"schedule_messages",
 	"exam_attempts",
+	"attempt_tries",
 	"attempt_answers",
 	"attempt_events",
 	"essay_reviews",
+	"ai_grading_jobs",
 	"devices",
 	"item_statistics",
 	"bank_statistics",
@@ -146,8 +148,10 @@ func (s *SystemBackupService) Export(ctx context.Context) ([]byte, string, error
 		}
 	}
 
-	// Media files.
-	rows, err := tx.Query(ctx, `SELECT storage_key FROM medias ORDER BY created_at`)
+	// Berkas media soal dan foto peserta.
+	rows, err := tx.Query(ctx, `SELECT storage_key FROM medias
+		UNION SELECT photo_path FROM students WHERE photo_path <> ''
+		ORDER BY 1`)
 	if err != nil {
 		return nil, "", err
 	}

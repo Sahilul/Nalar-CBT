@@ -444,13 +444,21 @@ func (s *EventService) CountStudentsWithoutRoom(ctx context.Context, eventID uui
 	return s.q.CountEventStudentsWithoutRoom(ctx, eventID)
 }
 
-// AddRoomMembersByExamNo menambahkan peserta ke ruang berdasarkan nomor ujian.
-// Mengembalikan jumlah yang ditambahkan dan daftar nomor ujian yang tidak ditemukan.
-func (s *EventService) AddRoomMembersByExamNo(ctx context.Context, roomID uuid.UUID, examNos []string) (int, []string, error) {
+// RoomAddResult merangkum penempatan peserta ke satu ruang.
+type RoomAddResult struct {
+	Added   int      // baru masuk ruang ini, termasuk yang pindah
+	Moved   int      // dipindah dari ruang lain pada event yang sama
+	Missing []string // nomor ujian yang tidak ditemukan
+}
+
+// AddRoomMembersByExamNo menempatkan peserta di ruang berdasarkan nomor
+// ujian. Peserta yang sudah di ruang lain pada event yang sama dipindah.
+func (s *EventService) AddRoomMembersByExamNo(ctx context.Context, roomID uuid.UUID, examNos []string) (RoomAddResult, error) {
+	var res RoomAddResult
 	clean := make([]string, 0, len(examNos))
 	seen := map[string]bool{}
 	for _, n := range examNos {
-		n = strings.TrimSpace(n)
+		n = NormalizeExamNo(n)
 		if n == "" || seen[n] {
 			continue
 		}
@@ -458,42 +466,39 @@ func (s *EventService) AddRoomMembersByExamNo(ctx context.Context, roomID uuid.U
 		clean = append(clean, n)
 	}
 	if len(clean) == 0 {
-		return 0, nil, nil
+		return res, nil
 	}
 	rows, err := s.q.ListStudentIDsByExamNo(ctx, clean)
 	if err != nil {
-		return 0, nil, err
+		return res, err
 	}
 	found := map[string]bool{}
 	ids := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
-		found[r.ExamNo] = true
+		found[NormalizeExamNo(r.ExamNo)] = true
 		ids = append(ids, r.ID)
 	}
-	missing := make([]string, 0)
 	for _, n := range clean {
 		if !found[n] {
-			missing = append(missing, n)
+			res.Missing = append(res.Missing, n)
 		}
 	}
 	if len(ids) == 0 {
-		return 0, missing, nil
+		return res, nil
 	}
-	if err := s.q.AddRoomMembers(ctx, gen.AddRoomMembersParams{RoomID: roomID, Column2: ids}); err != nil {
-		return 0, missing, err
-	}
-	return len(ids), missing, nil
-}
-
-// AddRoomMembers menambahkan peserta ke ruang.
-func (s *EventService) AddRoomMembers(ctx context.Context, roomID uuid.UUID, studentIDs []uuid.UUID) error {
-	if len(studentIDs) == 0 {
-		return nil
-	}
-	return s.q.AddRoomMembers(ctx, gen.AddRoomMembersParams{
-		RoomID:  roomID,
-		Column2: studentIDs,
+	err = s.withTx(ctx, func(q *gen.Queries) error {
+		if err := q.LockRoomsOfSameEvent(ctx, roomID); err != nil {
+			return err
+		}
+		moved, err := q.RemoveFromOtherRooms(ctx, gen.RemoveFromOtherRoomsParams{RoomID: roomID, StudentIds: ids})
+		if err != nil {
+			return err
+		}
+		added, err := q.AddRoomMembers(ctx, gen.AddRoomMembersParams{RoomID: roomID, Column2: ids})
+		res.Added, res.Moved = int(added), int(moved)
+		return err
 	})
+	return res, err
 }
 
 // RemoveRoomMembers mengeluarkan peserta dari ruang.

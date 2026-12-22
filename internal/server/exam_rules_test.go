@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nalar/internal/service"
 )
 
 func TestAnswerFilledImages(t *testing.T) {
@@ -35,5 +37,28 @@ func TestMinTimeMessage(t *testing.T) {
 	}
 	if msg := minTimeMessage(open, open.Add(-10*time.Second)); !strings.Contains(msg, "(1 menit lagi)") {
 		t.Fatalf("sisa kurang dari semenit harus 1 menit: %q", msg)
+	}
+}
+
+// Submit otomatis hanya diterima bila waktu menurut server memang habis.
+func TestTimeUp(t *testing.T) {
+	deadline := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+	running := service.Attempt{DeadlineAt: &deadline}
+	for _, tc := range []struct {
+		name string
+		att  service.Attempt
+		at   time.Duration
+		want bool
+	}{
+		{"tenggat diperpanjang 10 menit", running, -10 * time.Minute, false},
+		{"6 detik sebelum tenggat", running, -6 * time.Second, false},
+		{"selisih jam HP 3 detik", running, -3 * time.Second, true},
+		{"lewat tenggat", running, time.Second, true},
+		{"dijeda pengawas", service.Attempt{DeadlineAt: &deadline, PausedAt: &deadline}, time.Minute, false},
+		{"tanpa tenggat", service.Attempt{}, time.Minute, false},
+	} {
+		if got := timeUp(tc.att, deadline.Add(tc.at)); got != tc.want {
+			t.Errorf("%s: timeUp = %v, mau %v", tc.name, got, tc.want)
+		}
 	}
 }

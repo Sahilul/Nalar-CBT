@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"nalar/internal/storage"
 	"nalar/internal/testutil"
@@ -56,12 +58,38 @@ func TestSystemBackupRoundTrip(t *testing.T) {
 	testutil.MustExec(t, pool, `INSERT INTO religions (code, name) VALUES ('uji-agama', 'Agama uji')`)
 	testutil.MustExec(t, pool, `INSERT INTO settings (key, value) VALUES ('school.name', 'SMA Uji') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`)
 
+	// Riwayat percobaan, antrean Koreksi AI, dan foto peserta ikut dibackup.
+	question := one(`INSERT INTO questions (bank_id, question_type, payload, sequence) VALUES ($1, 2, '{"text":"?"}', 1) RETURNING id`, bank)
+	event := one(`INSERT INTO events (code, name) VALUES ('UJI-BK', 'Event') RETURNING id`)
+	schedule := one(`INSERT INTO exam_schedules (event_id, name) VALUES ($1, 'Jadwal') RETURNING id`, event)
+	student := one(`INSERT INTO students (exam_no, name, password_hash, photo_path) VALUES ('UJI-BK1', 'Siswa', 'x', 'foto/uji.jpg') RETURNING id`)
+	if err := store.Put(ctx, "foto/uji.jpg", bytes.NewReader([]byte("jpg")), 3, "image/jpeg"); err != nil {
+		t.Fatal(err)
+	}
+	att := one(`INSERT INTO exam_attempts (schedule_id, student_id, try_no) VALUES ($1, $2, 2) RETURNING id`, schedule, student)
+	testutil.MustExec(t, pool, `INSERT INTO attempt_tries (attempt_id, try_no, score) VALUES ($1, 1, 80)`, att)
+	one(`INSERT INTO ai_grading_jobs (attempt_id, question_id) VALUES ($1, $2) RETURNING id`, att, question)
+
 	data, _, err := svc.Export(ctx)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
+	// Dipulihkan ke penyimpanan kosong, seperti pindah server.
+	store, err = storage.NewLocal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc = NewSystemBackupService(pool, store)
 	if err := svc.Import(ctx, data); err != nil {
 		t.Fatalf("Import: %v", err)
+	}
+	for _, key := range []string{"foto/uji.jpg", "uji/gambar.png"} {
+		rc, err := store.Get(ctx, key)
+		if err != nil {
+			t.Errorf("berkas %s tidak dipulihkan: %v", key, err)
+			continue
+		}
+		_ = rc.Close()
 	}
 
 	count := func(sql string) int {
@@ -75,6 +103,12 @@ func TestSystemBackupRoundTrip(t *testing.T) {
 	if n := count(`SELECT count(*) FROM supports WHERE media_id IS NOT NULL`); n != 1 {
 		t.Errorf("pendukung dengan media = %d, mau 1", n)
 	}
+	if n := count(`SELECT count(*) FROM attempt_tries WHERE score = 80`); n != 1 {
+		t.Errorf("riwayat percobaan = %d, mau 1", n)
+	}
+	if n := count(`SELECT count(*) FROM ai_grading_jobs`); n != 1 {
+		t.Errorf("pekerjaan Koreksi AI = %d, mau 1", n)
+	}
 	if n := count(`SELECT count(*) FROM media_folders WHERE parent_id IS NOT NULL`); n != 1 {
 		t.Errorf("folder anak = %d, mau 1", n)
 	}
@@ -87,6 +121,32 @@ func TestSystemBackupRoundTrip(t *testing.T) {
 	// Sequence maju: agama baru tidak bentrok dengan id yang dipulihkan.
 	testutil.MustExec(t, pool, `INSERT INTO religions (code, name) VALUES ('uji-agama-2', 'Agama baru')`)
 	testutil.MustExec(t, pool, `INSERT INTO roles (code, name) VALUES ('uji_role', 'Role baru')`)
+}
+
+// Tabel baru harus masuk systemTables atau sengaja dikecualikan di sini;
+// tanpa itu isinya hilang diam-diam saat restore.
+func TestSystemBackupCoversAllTables(t *testing.T) {
+	pool := migratedPool(t)
+	excluded := []string{"audit_logs", "exam_tokens", "goose_db_version"}
+	rows, err := pool.Query(context.Background(), `SELECT relname::text FROM pg_class
+		WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND NOT relispartition`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inDB, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range inDB {
+		if !slices.Contains(systemTables, name) && !slices.Contains(excluded, name) {
+			t.Errorf("tabel %s tidak ikut dibackup", name)
+		}
+	}
+	for _, name := range systemTables {
+		if !slices.Contains(inDB, name) {
+			t.Errorf("tabel %s ada di systemTables tetapi tidak di database", name)
+		}
+	}
 }
 
 // L5: backup dari versi skema lain ditolak dengan pesan yang jelas.

@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const addRoomMembers = `-- name: AddRoomMembers :exec
+const addRoomMembers = `-- name: AddRoomMembers :execrows
 INSERT INTO event_room_members (room_id, student_id, seat_no)
 SELECT $1, unnest($2::uuid[]), 0
 ON CONFLICT (room_id, student_id) DO NOTHING
@@ -24,9 +24,12 @@ type AddRoomMembersParams struct {
 	Column2 []uuid.UUID `json:"column_2"`
 }
 
-func (q *Queries) AddRoomMembers(ctx context.Context, arg AddRoomMembersParams) error {
-	_, err := q.db.Exec(ctx, addRoomMembers, arg.RoomID, arg.Column2)
-	return err
+func (q *Queries) AddRoomMembers(ctx context.Context, arg AddRoomMembersParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addRoomMembers, arg.RoomID, arg.Column2)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const addScheduleGroups = `-- name: AddScheduleGroups :exec
@@ -1105,6 +1108,19 @@ func (q *Queries) ListTodaySchedulesForOpen(ctx context.Context, today pgtype.Da
 	return items, nil
 }
 
+const lockRoomsOfSameEvent = `-- name: LockRoomsOfSameEvent :exec
+SELECT r.id FROM event_rooms r
+WHERE r.event_id = (SELECT t.event_id FROM event_rooms t WHERE t.id = $1)
+ORDER BY r.id
+FOR UPDATE
+`
+
+// Dua admin yang menempatkan peserta sama bergantian, jadi tidak dobel ruang.
+func (q *Queries) LockRoomsOfSameEvent(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockRoomsOfSameEvent, id)
+	return err
+}
+
 const lockScheduleAttemptsForChange = `-- name: LockScheduleAttemptsForChange :exec
 SELECT a.id FROM exam_attempts a
 JOIN exam_schedules s ON s.id = a.schedule_id
@@ -1157,6 +1173,27 @@ type OpenScheduleSessionParams struct {
 // open_session_id NULL berarti jadwal ditutup.
 func (q *Queries) OpenScheduleSession(ctx context.Context, arg OpenScheduleSessionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, openScheduleSession, arg.ID, arg.OpenSessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const removeFromOtherRooms = `-- name: RemoveFromOtherRooms :execrows
+DELETE FROM event_room_members m
+USING event_rooms r, event_rooms t
+WHERE t.id = $1::uuid AND r.event_id = t.event_id AND r.id <> t.id
+  AND m.room_id = r.id AND m.student_id = ANY($2::uuid[])
+`
+
+type RemoveFromOtherRoomsParams struct {
+	RoomID     uuid.UUID   `json:"room_id"`
+	StudentIds []uuid.UUID `json:"student_ids"`
+}
+
+// Satu peserta hanya di satu ruang per event.
+func (q *Queries) RemoveFromOtherRooms(ctx context.Context, arg RemoveFromOtherRoomsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeFromOtherRooms, arg.RoomID, arg.StudentIds)
 	if err != nil {
 		return 0, err
 	}

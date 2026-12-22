@@ -37,7 +37,6 @@ type RoomMemberView struct {
 	ExamNo      string
 	StudentName string
 	MajorName   string
-	SeatNo      int32
 }
 
 // EventDetailView adalah data halaman detail event.
@@ -162,13 +161,21 @@ templ eventDetailBody(v EventDetailView, can CanFunc, errMsg string, csrf string
 										<td class="text-right font-mono">{ fmtInt(int(r.Capacity)) }</td>
 										<td class="text-right font-mono">{ fmtInt(int(r.MemberCount)) }</td>
 										<td class="whitespace-nowrap text-right">
-											<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + r.ID + "/hapus") } class="row-acts" data-confirm={ "Hapus ruang " + r.Name + "? Peserta di ruang ini ikut dilepas." }>
-												@csrfField(csrf)
-												<button type="submit" class="row-act row-act-danger">
-													@templ.Raw(iconSVG("trash", ""))
-													Hapus
-												</button>
-											</form>
+											<div class="row-acts">
+												if can("event.update") {
+													<a href={ templ.SafeURL(paths.Admin + "/event/ruang/" + r.ID + "/anggota") } class="row-act row-act-primary" data-edit-open>
+														@templ.Raw(iconSVG("users", ""))
+														Peserta
+													</a>
+												}
+												<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + r.ID + "/hapus") } class="contents" data-confirm={ "Hapus ruang " + r.Name + "? Peserta di ruang ini ikut dilepas." }>
+													@csrfField(csrf)
+													<button type="submit" class="row-act row-act-danger">
+														@templ.Raw(iconSVG("trash", ""))
+														Hapus
+													</button>
+												</form>
+											</div>
 										</td>
 									</tr>
 									<tr>
@@ -194,5 +201,62 @@ templ eventDetailBody(v EventDetailView, can CanFunc, errMsg string, csrf string
 				}
 			</section>
 		</div>
+	</div>
+}
+
+// RoomMembersDialog adalah isi modal daftar peserta satu ruang; peserta
+// tercentang dikeluarkan lewat alur simpan modal (ui.js data-create-form).
+templ RoomMembersDialog(roomName, roomID string, members []RoomMemberView, csrf string) {
+	<div class="imp imp-lg card" role="dialog" aria-modal="true" aria-labelledby="room-members-title">
+		<div class="imp-head">
+			<h2 id="room-members-title" class="imp-title">Peserta { roomName }</h2>
+			<button type="button" class="imp-x" data-create-close aria-label="Tutup">
+				@templ.Raw(iconSVG("x", "size-5"))
+			</button>
+		</div>
+		<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + roomID + "/anggota/hapus") } class="imp-body" data-create-form>
+			@csrfField(csrf)
+			<div class="alert alert-err mb-4" data-create-err role="alert" hidden></div>
+			if len(members) == 0 {
+				<p class="text-sm text-slate-500">Belum ada peserta di ruang ini. Tambahkan lewat isian nomor ujian atau unggah daftar di baris ruangnya.</p>
+			} else {
+				<input type="search" class="field mb-3 w-full" placeholder="Cari peserta" aria-label="Cari peserta" autocomplete="off" data-row-filter/>
+				<div class="gm-scroll mb-3">
+					<table class="min-w-full divide-y divide-slate-100 text-left">
+						<thead>
+							<tr>
+								<th class="w-10"><input type="checkbox" class="chk" aria-label="Pilih semua peserta" data-select-all/></th>
+								<th>No ujian</th>
+								<th>Nama</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-slate-100">
+							<tr data-row-empty hidden><td colspan="3" class="py-10 text-center text-slate-500">Tidak ada peserta yang cocok dengan pencarian.</td></tr>
+							for _, m := range members {
+								<tr data-row>
+									<td><input type="checkbox" class="chk" name="ids" value={ m.StudentID } aria-label={ "Pilih " + m.StudentName }/></td>
+									<td class="whitespace-nowrap font-mono font-bold text-slate-900">{ m.ExamNo }</td>
+									<td class="text-slate-900">
+										{ m.StudentName }
+										if m.MajorName != "" {
+											<span class="block text-xs text-slate-500">{ m.MajorName }</span>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				@pagerBar()
+			}
+			<div class="imp-actions">
+				<button type="button" class="btn btn-secondary" data-create-close>Tutup</button>
+				if len(members) > 0 {
+					<button type="submit" class="btn btn-danger-soft" data-create-submit data-needs-selection disabled>
+						<span>Keluarkan (<span data-selcount>0</span>)</span>
+					</button>
+				}
+			</div>
+		</form>
 	</div>
 }

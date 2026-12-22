@@ -335,3 +335,49 @@ func testExec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
 		t.Fatalf("exec %q: %v", sql, err)
 	}
 }
+
+// Kunci yang dibetulkan berlaku juga untuk percobaan lama, termasuk selagi
+// peserta mengerjakan percobaan berikutnya.
+func TestIntegrationRegradeArchivedTries(t *testing.T) {
+	pool, _, s := newExamEnv(t)
+	ctx := context.Background()
+	f := seedRetake(t, pool)
+	cfg, err := s.GetScheduleConfig(ctx, f.schedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := finishTry(t, s, pool, f, "B", "A", 1); got != 50 {
+		t.Fatalf("nilai percobaan 1 = %v, mau 50", got)
+	}
+	if _, err := s.Retake(ctx, f.attempt, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	testExec(t, pool, `UPDATE questions SET answer_key = '{"choice":"B"}' WHERE id = $1`, f.q1)
+	regrade := func(wantTry1 float64) {
+		t.Helper()
+		res, err := s.RegradeSchedule(ctx, f.schedule)
+		if err != nil || res.Failed != 0 {
+			t.Fatalf("nilai ulang: %+v err=%v", res, err)
+		}
+		tries, err := s.ListTries(ctx, f.attempt)
+		if err != nil || len(tries) != 1 || tries[0].Score == nil || *tries[0].Score != wantTry1 {
+			t.Fatalf("riwayat = %+v err=%v, mau nilai %v", tries, err, wantTry1)
+		}
+	}
+	regrade(100)
+	if att, _ := s.GetAttempt(ctx, f.attempt); att.Status != attempt.StatusInProgress || att.Score != nil {
+		t.Fatalf("percobaan berjalan ikut dinilai: status=%s nilai=%v", att.Status, att.Score)
+	}
+
+	finishTry(t, s, pool, f, "A", "B", 20)
+	if got := attemptScore(t, pool, f.attempt); got != 100 {
+		t.Fatalf("nilai akhir = %v, mau 100 dari percobaan 1", got)
+	}
+	// Kunci dikembalikan: nilai tertinggi tidak boleh tertahan di 100.
+	testExec(t, pool, `UPDATE questions SET answer_key = '{"choice":"A"}' WHERE id = $1`, f.q1)
+	regrade(50)
+	if got := attemptScore(t, pool, f.attempt); got != 50 {
+		t.Fatalf("nilai akhir setelah kunci dikembalikan = %v, mau 50", got)
+	}
+}

@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nalar/internal/db/gen"
+	"nalar/internal/domain/question"
 )
 
 // gradingFixture: satu jadwal dengan bank berisi PG (kunci A) dan uraian,
@@ -222,4 +226,64 @@ func TestIntegrationStatisticsPopulation(t *testing.T) {
 		return
 	}
 	t.Fatal("statistik PG tidak ada")
+}
+
+// Nilai dari halaman koreksi yang dibuka sebelum reset atau ulang tidak
+// boleh menempel ke jawaban percobaan baru.
+func TestIntegrationCorrectionRejectsStaleAttempt(t *testing.T) {
+	pool, _, _ := newExamEnv(t)
+	ctx := context.Background()
+	f := seedGrading(t, pool)
+	testExec(t, pool, `UPDATE attempt_answers SET answer = '{"text":"jawaban lama"}' WHERE question_id = $1`, f.essay)
+	q := gen.New(pool)
+	svc := NewCorrectionService(q)
+
+	v, err := svc.View(ctx, f.schedule, CorrectionFilter{})
+	if err != nil || len(v.Items) != 1 || v.Items[0].SubmittedAt == nil {
+		t.Fatalf("antrean koreksi = %+v err=%v", v.Items, err)
+	}
+	// Waktu kirim melewati JSON dan form sebelum kembali ke server.
+	seen, err := time.Parse(time.RFC3339Nano, v.Items[0].SubmittedAt.Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, want error) {
+		t.Helper()
+		if err := svc.LockSubmission(ctx, f.attempt, seen); !errors.Is(err, want) {
+			t.Fatalf("%s: err = %v, mau %v", when, err, want)
+		}
+	}
+	check("kiriman yang sama", nil)
+	testExec(t, pool, "UPDATE exam_attempts SET status = 'graded' WHERE id = $1", f.attempt)
+	check("sudah dinilai", nil)
+	if err := NewMonitorService(q).ResetAttempt(ctx, f.attempt); err != nil {
+		t.Fatal(err)
+	}
+	check("setelah reset", ErrStaleReview)
+	testExec(t, pool, "UPDATE exam_attempts SET status = 'in_progress', submitted_at = NULL WHERE id = $1", f.attempt)
+	check("percobaan baru berjalan", ErrStaleReview)
+	testExec(t, pool, "UPDATE exam_attempts SET status = 'submitted', submitted_at = now() WHERE id = $1", f.attempt)
+	check("percobaan baru dikumpulkan", ErrStaleReview)
+}
+
+// Paket membawa item mengurutkan dalam urutan kunci, walau tersimpan lain.
+func TestIntegrationPaketOrderingItems(t *testing.T) {
+	pool, _, s := newExamEnv(t)
+	ctx := context.Background()
+	f := seedGrading(t, pool)
+	testExec(t, pool, `UPDATE questions SET question_type = 7, payload = '{"text":"Urutkan","items":["c","a","b"]}',
+		answer_key = '{"order":["a","b","c"]}' WHERE id = $1`, f.essay)
+	paket, err := s.BuildPaket(ctx, f.schedule, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range paket.Parts[0].Questions {
+		var p question.Payload
+		if err := json.Unmarshal(q.Payload, &p); err != nil || p.Text == "" {
+			t.Fatalf("payload %s: %v", q.Payload, err)
+		}
+		if want := map[int16][]string{7: {"a", "b", "c"}}[q.Type]; !slices.Equal(p.Items, want) {
+			t.Fatalf("tipe %d: item = %v, mau %v", q.Type, p.Items, want)
+		}
+	}
 }

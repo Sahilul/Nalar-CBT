@@ -40,7 +40,7 @@ func (p Payload) validate(t Type) error {
 		if len(p.Pairs) < 2 {
 			return invalid("menjodohkan butuh minimal 2 pasangan")
 		}
-		return nil
+		return p.validateLefts()
 	case TypeShortAnswer:
 		if strings.TrimSpace(p.Text) == "" {
 			return invalid("teks soal wajib diisi")
@@ -112,6 +112,20 @@ func (p Payload) validate(t Type) error {
 		return nil
 	}
 	return invalid("tipe soal %d tidak dikenal", t)
+}
+
+// validateLefts menolak sisi kiri yang sama: jawaban disimpan per sisi kiri,
+// jadi pasangan kembar tidak bisa dijawab.
+func (p Payload) validateLefts() error {
+	seen := make(map[string]int, len(p.Pairs))
+	for i, pr := range p.Pairs {
+		left := strings.TrimSpace(pr.Left)
+		if j, ok := seen[left]; ok {
+			return invalid("sisi kiri pasangan %d sama dengan pasangan %d; setiap sisi kiri harus berbeda", i+1, j)
+		}
+		seen[left] = i + 1
+	}
+	return nil
 }
 
 func (p Payload) validateChoice() error {

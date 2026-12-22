@@ -737,9 +737,10 @@ func (b *tableBuilder) imageLabel() {
 		b.fail(b.rowWhere(*b.stem), "soal label gambar butuh satu gambar di sel soal")
 		return
 	}
-	for i, r := range b.filled() {
+	for _, r := range b.filled() {
 		label := strings.TrimSpace(r.cell.Text)
-		q.Payload.Labels = append(q.Payload.Labels, question.LabelPoint{Key: fmt.Sprintf("L%d", i+1)})
+		// Key adalah teks yang dipilih peserta, jadi harus sama dengan kuncinya.
+		q.Payload.Labels = append(q.Payload.Labels, question.LabelPoint{Key: label})
 		q.AnswerKey.Labels = append(q.AnswerKey.Labels, label)
 	}
 	if len(q.Payload.Labels) == 0 {

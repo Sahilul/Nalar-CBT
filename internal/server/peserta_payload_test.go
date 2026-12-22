@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -87,5 +89,29 @@ func TestCategorizeRoundTrip(t *testing.T) {
 	other := json.RawMessage(`{"choice":"A"}`)
 	if string(categorizeAnswerToKey(other, seed)) != string(other) {
 		t.Error("jawaban tanpa groups ikut berubah")
+	}
+}
+
+// Urutan awal mengurutkan tidak pernah sama dengan kuncinya: jawaban baru
+// tersimpan setelah item dipindah, jadi urutan yang sudah benar akan kosong.
+func TestOrderingNeverStartsSolved(t *testing.T) {
+	for _, items := range [][]string{{"a", "b"}, {"a", "b", "c"}, {"a", "b", "c", "d"}} {
+		raw, _ := json.Marshal(question.Payload{Text: "Urutkan", Items: items})
+		seen := map[string]bool{}
+		for i := range 2000 {
+			got := sanitizePayload(raw, strconv.Itoa(i), true).Items
+			if slices.Equal(got, items) {
+				t.Fatalf("seed %d: urutan awal %v sama dengan kunci", i, got)
+			}
+			sorted := slices.Clone(got)
+			slices.Sort(sorted)
+			if !slices.Equal(sorted, items) {
+				t.Fatalf("seed %d: item berubah: %v", i, got)
+			}
+			seen[strings.Join(got, "")] = true
+		}
+		if want := len(items) - 1; len(seen) < want {
+			t.Fatalf("hanya %d susunan untuk %v", len(seen), items)
+		}
 	}
 }

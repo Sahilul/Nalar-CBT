@@ -697,6 +697,7 @@
       if (!m.querySelector("[data-create-form]")) throw new Error("bukan form");
       m._opener = a;
       m.classList.remove("hidden");
+      if (m.querySelector("[data-row-filter]")) rowFilter(m.querySelector(".card"));
       var first = m.querySelector(".imp-body input:not([type=hidden]):not([readonly]), .imp-body select, .imp-body textarea");
       if (first) first.focus();
     }).catch(function () {
@@ -709,6 +710,7 @@
     e.preventDefault();
     var m = f.closest("[data-create-modal]");
     var btn = f.querySelector("[data-create-submit]");
+    var label = btn.innerHTML;
     createErr(m, "");
     btn.disabled = true;
     btn.textContent = "Menyimpan...";
@@ -716,7 +718,7 @@
     function done() {
       m.removeAttribute("data-create-busy");
       btn.disabled = false;
-      btn.textContent = "Simpan";
+      btn.innerHTML = label;
     }
     fetch(f.action, {
       method: "POST",

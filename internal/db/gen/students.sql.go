@@ -143,7 +143,7 @@ func (q *Queries) GetStudent(ctx context.Context, id uuid.UUID) (GetStudentRow, 
 }
 
 const listStudentIDsByExamNo = `-- name: ListStudentIDsByExamNo :many
-SELECT id, exam_no FROM students WHERE exam_no = ANY($1::text[])
+SELECT id, exam_no FROM students WHERE upper(exam_no) = ANY($1::text[])
 `
 
 type ListStudentIDsByExamNoRow struct {
@@ -151,6 +151,7 @@ type ListStudentIDsByExamNoRow struct {
 	ExamNo string    `json:"exam_no"`
 }
 
+// Nomor di $1 sudah huruf besar (NormalizeExamNo); data lama bisa huruf kecil.
 func (q *Queries) ListStudentIDsByExamNo(ctx context.Context, dollar_1 []string) ([]ListStudentIDsByExamNoRow, error) {
 	rows, err := q.db.Query(ctx, listStudentIDsByExamNo, dollar_1)
 	if err != nil {
@@ -311,6 +312,53 @@ func (q *Queries) ListStudents(ctx context.Context, arg ListStudentsParams) ([]L
 		return nil, err
 	}
 	return items, nil
+}
+
+const listStudentsWithWork = `-- name: ListStudentsWithWork :many
+SELECT s.exam_no FROM students s
+WHERE s.id = ANY($1::uuid[])
+  AND EXISTS (SELECT 1 FROM exam_attempts a WHERE a.student_id = s.id AND a.status <> 'not_started')
+ORDER BY s.exam_no
+`
+
+func (q *Queries) ListStudentsWithWork(ctx context.Context, dollar_1 []uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listStudentsWithWork, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var exam_no string
+		if err := rows.Scan(&exam_no); err != nil {
+			return nil, err
+		}
+		items = append(items, exam_no)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockStudentAttempts = `-- name: LockStudentAttempts :exec
+SELECT id FROM exam_attempts WHERE student_id = ANY($1::uuid[]) ORDER BY id FOR UPDATE
+`
+
+// Attempt yang sudah ada tidak bisa berganti status (mis. mulai) sampai
+// transaksi hapus selesai.
+func (q *Queries) LockStudentAttempts(ctx context.Context, dollar_1 []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockStudentAttempts, dollar_1)
+	return err
+}
+
+const lockStudentsForDelete = `-- name: LockStudentsForDelete :exec
+SELECT id FROM students WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE
+`
+
+func (q *Queries) LockStudentsForDelete(ctx context.Context, dollar_1 []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockStudentsForDelete, dollar_1)
+	return err
 }
 
 const setStudentsActive = `-- name: SetStudentsActive :exec

@@ -290,6 +290,42 @@ func (q *Queries) ListGroupMembers(ctx context.Context, groupID uuid.UUID) ([]Li
 	return items, nil
 }
 
+const listGroupOpenSchedules = `-- name: ListGroupOpenSchedules :many
+SELECT DISTINCT s.name FROM exam_schedule_groups sg
+JOIN exam_schedules s ON s.id = sg.schedule_id
+WHERE sg.group_id = ANY($1::uuid[])
+  AND (s.exam_date >= $2::date
+       OR EXISTS (SELECT 1 FROM exam_attempts a WHERE a.schedule_id = s.id
+                  AND a.status IN ('in_progress', 'paused', 'transition', 'blocked')))
+ORDER BY s.name
+`
+
+type ListGroupOpenSchedulesParams struct {
+	Ids   []uuid.UUID `json:"ids"`
+	Today pgtype.Date `json:"today"`
+}
+
+// Jadwal yang memakai group ini dan belum lewat atau masih dikerjakan.
+func (q *Queries) ListGroupOpenSchedules(ctx context.Context, arg ListGroupOpenSchedulesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listGroupOpenSchedules, arg.Ids, arg.Today)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGroups = `-- name: ListGroups :many
 SELECT g.id, g.parent_id, g.name, g.created_at, g.updated_at,
        (SELECT count(*) FROM group_members gm WHERE gm.group_id = g.id) AS member_count
@@ -326,6 +362,34 @@ func (q *Queries) ListGroups(ctx context.Context) ([]ListGroupsRow, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGroupsWithOtherChildren = `-- name: ListGroupsWithOtherChildren :many
+SELECT DISTINCT p.name FROM groups g
+JOIN groups p ON p.id = g.parent_id
+WHERE p.id = ANY($1::uuid[]) AND NOT (g.id = ANY($1::uuid[]))
+ORDER BY p.name
+`
+
+// Group terpilih yang masih punya sub-group di luar pilihan.
+func (q *Queries) ListGroupsWithOtherChildren(ctx context.Context, ids []uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listGroupsWithOtherChildren, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -491,6 +555,16 @@ func (q *Queries) ListSubjects(ctx context.Context, arg ListSubjectsParams) ([]L
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockGroupsForDelete = `-- name: LockGroupsForDelete :exec
+SELECT id FROM groups WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE
+`
+
+// Jadwal dan sub-group baru yang merujuk group ini menunggu kunci (foreign key).
+func (q *Queries) LockGroupsForDelete(ctx context.Context, dollar_1 []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockGroupsForDelete, dollar_1)
+	return err
 }
 
 const removeGroupMembers = `-- name: RemoveGroupMembers :exec

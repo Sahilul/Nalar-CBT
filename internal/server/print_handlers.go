@@ -1,8 +1,15 @@
 package server
 
 import (
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
 	"github.com/gofiber/fiber/v2"
 
+	"nalar/internal/domain/question"
+	"nalar/internal/richtext"
 	"nalar/internal/service"
 	"nalar/internal/web"
 )
@@ -41,38 +48,105 @@ func (a *App) handleBankPrint(c *fiber.Ctx) error {
 		pq := printQuestionFrom(q, i+1)
 		p.Questions = append(p.Questions, pq)
 		if withKey {
-			p.KeyLines = append(p.KeyLines, answerSummary(q))
+			p.KeyLines = append(p.KeyLines, printKeyLine(q, pq))
 		}
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.PrintPage(p))
 }
 
+// printQuestionFrom menyusun soal cetak dari clientView, saringan yang juga
+// dipakai halaman ujian, supaya naskah tanpa kunci tidak memuat jawaban.
+// Seed-nya id soal: urutan acak sama di setiap cetakan, dengan atau tanpa kunci.
 func printQuestionFrom(q service.Question, number int) web.PrintQuestion {
 	p := q.Payload
+	if q.Type == question.TypeOrdering && len(q.AnswerKey.Order) == len(p.Items) {
+		p.Items = q.AnswerKey.Order
+	}
+	v := clientView(p, q.ID.String(), false, func(html string) string { return html })
 	out := web.PrintQuestion{
 		Number:     number,
 		TypeName:   q.Type.String(),
-		Text:       p.Text,
-		MediaID:    p.MediaID,
-		AudioID:    p.AudioID,
-		ImageID:    p.ImageID,
-		ClozeText:  p.ClozeText,
-		Columns:    p.Columns,
-		Rows:       p.Rows,
-		Categories: p.Categories,
-		BlankCount: len(p.Blanks),
-		LabelCount: len(p.Labels),
-		Items:      p.Items,
+		Text:       v.Text,
+		MediaID:    v.MediaID,
+		HasAudio:   v.AudioID != "",
+		ImageID:    v.ImageID,
+		Lefts:      v.Lefts,
+		Statements: v.Statements,
+		Agree:      q.Type == question.TypeAgreeDisagree,
+		Items:      v.Items,
+		Columns:    v.Columns,
+		Rows:       v.Rows,
+		Categories: v.Categories,
+		LabelKeys:  v.LabelKeys,
 	}
-	for _, o := range p.Options {
-		out.Options = append(out.Options, web.PrintOption{Key: o.Key, Text: o.Text})
+	out.ClozeText, out.LooseBlanks = printCloze(v.ClozeText, v.BlankCount)
+	for _, o := range v.Options {
+		out.Options = append(out.Options, web.PrintOption{Key: o.Key, Text: o.Text, MediaID: o.MediaID})
 	}
-	for _, pr := range p.Pairs {
-		out.Pairs = append(out.Pairs, web.PrintPair{Left: pr.Left, Right: pr.Right})
+	for i, r := range v.Rights {
+		out.Rights = append(out.Rights, web.PrintOption{Key: optionLetter(i), Text: r})
 	}
-	for _, st := range p.Statements {
-		out.Statements = append(out.Statements, web.PrintStatement{Text: st.Text})
+	for _, pt := range v.Points {
+		out.Points = append(out.Points, web.PrintPoint{X: pt.X, Y: pt.Y})
 	}
 	return out
+}
+
+// printKeyLine adalah kunci satu soal di lembar kunci. Kunci menjodohkan
+// memakai nomor dan huruf pilihan yang tercetak di naskah.
+func printKeyLine(q service.Question, pq web.PrintQuestion) string {
+	if len(pq.Lefts) == 0 {
+		return answerSummary(q)
+	}
+	right := make(map[string]string, len(q.AnswerKey.Pairs))
+	for _, p := range q.AnswerKey.Pairs {
+		right[richtext.Field(p.Left)] = richtext.Field(p.Right)
+	}
+	// Sisi kiri ganda (soal lama) tidak bisa ditulis sebagai nomor = huruf.
+	if len(right) != len(pq.Lefts) {
+		return answerSummary(q)
+	}
+	parts := make([]string, 0, len(pq.Lefts))
+	for i, l := range pq.Lefts {
+		at := slices.IndexFunc(pq.Rights, func(o web.PrintOption) bool { return o.Text == right[l] })
+		if at < 0 {
+			return answerSummary(q)
+		}
+		parts = append(parts, strconv.Itoa(i+1)+" = "+pq.Rights[at].Key+" ("+plainLabel(right[l])+")")
+	}
+	return strings.Join(parts, "; ")
+}
+
+// optionLetter: 0 = A, 25 = Z, 26 = AA.
+func optionLetter(i int) string {
+	s := ""
+	for i++; i > 0; i = (i - 1) / 26 {
+		s = string(rune('A'+(i-1)%26)) + s
+	}
+	return s
+}
+
+// clozeToken sama dengan penanda rumpang di exam.js: {{1}} atau [1].
+var clozeToken = regexp.MustCompile(`\{\{\s*(\d+)\s*\}\}|\[(\d+)\]`)
+
+// printCloze mengganti penanda rumpang dengan titik-titik bernomor dan
+// mengembalikan nomor rumpang yang tidak punya penanda di teks.
+func printCloze(text string, n int) (string, []int) {
+	used := make([]bool, n)
+	out := clozeToken.ReplaceAllStringFunc(text, func(tok string) string {
+		k, err := strconv.Atoi(strings.Trim(tok, "{}[] \t"))
+		if err != nil || k < 1 || k > n {
+			return tok
+		}
+		used[k-1] = true
+		return "(" + strconv.Itoa(k) + ") ...................."
+	})
+	var loose []int
+	for i, u := range used {
+		if !u {
+			loose = append(loose, i+1)
+		}
+	}
+	return out, loose
 }

@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -76,4 +78,73 @@ func TestStudentPassword(t *testing.T) {
 		}
 	}
 	login("UJI-PW1", "baru77", true)
+}
+
+// Nomor ujian disimpan huruf besar, dan nomor lama yang telanjur huruf kecil
+// tetap bisa login dan ditemukan.
+func TestStudentExamNoCase(t *testing.T) {
+	f := newEventFixture(t)
+	ctx := context.Background()
+	svc, exams := NewStudentService(f.pool), &ExamService{}
+	exams.q = svc.q
+
+	id, _, err := svc.Create(ctx, StudentInput{ExamNo: " ipa001 ", Name: "Huruf kecil", Password: "abc123", IsActive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := svc.Get(ctx, id); err != nil || st.ExamNo != "IPA001" {
+		t.Fatalf("tersimpan %q (%v), mau IPA001", st.ExamNo, err)
+	}
+	if _, _, err := svc.Create(ctx, StudentInput{ExamNo: "Ipa001", Name: "Kembar", IsActive: true}); err == nil {
+		t.Fatal("nomor yang hanya beda huruf besar-kecil harus ditolak")
+	}
+	for _, old := range []string{"IPA001", "ipa001"} {
+		testutil.MustExec(t, f.pool, "UPDATE students SET exam_no = $2 WHERE id = $1", id, old)
+		for _, typed := range []string{"ipa001", " IPA001 "} {
+			if _, err := exams.LoginParticipant(ctx, typed, "abc123"); err != nil {
+				t.Fatalf("tersimpan %q, login %q: %v", old, typed, err)
+			}
+		}
+		if ids, err := svc.IDsByExamNo(ctx, []string{"ipa001"}); err != nil || len(ids) != 1 {
+			t.Fatalf("tersimpan %q: IDsByExamNo = %v (%v)", old, ids, err)
+		}
+		if m, err := svc.ExistingExamNos(ctx, []string{"IPA001"}); err != nil || !m["IPA001"] {
+			t.Fatalf("tersimpan %q: ExistingExamNos = %v (%v)", old, m, err)
+		}
+		if m, err := svc.BriefByExamNo(ctx, []string{"IPA001"}); err != nil || m["IPA001"].ID != id {
+			t.Fatalf("tersimpan %q: BriefByExamNo = %v (%v)", old, m, err)
+		}
+	}
+}
+
+// Peserta yang sudah mengerjakan ujian tidak bisa dihapus, dan pilihan lain
+// dalam permintaan yang sama ikut batal.
+func TestStudentDeleteKeepsResults(t *testing.T) {
+	f := newEventFixture(t)
+	ctx := context.Background()
+	svc := NewStudentService(f.pool)
+	idle, _, err := svc.Create(ctx, StudentInput{ExamNo: "UJI-P002", Name: "Belum ujian", IsActive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := f.schedule(t, "Jadwal", f.banks[0])
+	for _, status := range []string{"in_progress", "graded"} {
+		f.attempt(t, sid, status)
+		err := svc.Delete(ctx, []uuid.UUID{f.student, idle})
+		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "UJI-P001") || strings.Contains(err.Error(), "UJI-P002") {
+			t.Fatalf("%s: err = %v, mau penolakan yang menyebut UJI-P001 saja", status, err)
+		}
+	}
+	for _, id := range []uuid.UUID{f.student, idle} {
+		if _, err := svc.Get(ctx, id); err != nil {
+			t.Fatalf("peserta tidak boleh terhapus: %v", err)
+		}
+	}
+	f.attempt(t, sid, "not_started")
+	if err := svc.Delete(ctx, []uuid.UUID{f.student, idle}); err != nil {
+		t.Fatalf("hapus peserta yang belum mengerjakan: %v", err)
+	}
+	if _, err := svc.Get(ctx, idle); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("peserta harus terhapus, dapat %v", err)
+	}
 }

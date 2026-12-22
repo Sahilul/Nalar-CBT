@@ -144,7 +144,7 @@ func (s *StudentService) Get(ctx context.Context, id uuid.UUID) (Student, error)
 // Create membuat peserta baru dan mengembalikan passwordnya. Password kosong
 // diganti DefaultStudentPassword.
 func (s *StudentService) Create(ctx context.Context, in StudentInput) (uuid.UUID, string, error) {
-	in.ExamNo, in.Name = strings.TrimSpace(in.ExamNo), strings.TrimSpace(in.Name)
+	in.ExamNo, in.Name = NormalizeExamNo(in.ExamNo), strings.TrimSpace(in.Name)
 	if in.ExamNo == "" || in.Name == "" {
 		return uuid.Nil, "", fmt.Errorf("%w: no ujian dan nama wajib", ErrValidation)
 	}
@@ -192,7 +192,7 @@ func (s *StudentService) Create(ctx context.Context, in StudentInput) (uuid.UUID
 
 // Update mengubah peserta. Password kosong berarti tidak diubah.
 func (s *StudentService) Update(ctx context.Context, id uuid.UUID, in StudentInput) error {
-	in.ExamNo, in.Name = strings.TrimSpace(in.ExamNo), strings.TrimSpace(in.Name)
+	in.ExamNo, in.Name = NormalizeExamNo(in.ExamNo), strings.TrimSpace(in.Name)
 	if in.ExamNo == "" || in.Name == "" {
 		return fmt.Errorf("%w: no ujian dan nama wajib", ErrValidation)
 	}
@@ -237,12 +237,35 @@ func (s *StudentService) Update(ctx context.Context, id uuid.UUID, in StudentInp
 	return err
 }
 
-// Delete menghapus peserta terpilih.
+// Delete menghapus peserta terpilih. Bila satu saja sudah mengerjakan ujian,
+// tidak ada yang dihapus: hasil ujiannya akan ikut hilang.
 func (s *StudentService) Delete(ctx context.Context, ids []uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return s.q.DeleteStudents(ctx, ids)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.q.WithTx(tx)
+	if err := q.LockStudentsForDelete(ctx, ids); err != nil {
+		return err
+	}
+	if err := q.LockStudentAttempts(ctx, ids); err != nil {
+		return err
+	}
+	busy, err := q.ListStudentsWithWork(ctx, ids)
+	if err != nil {
+		return err
+	}
+	if len(busy) > 0 {
+		return fmt.Errorf("%w: tidak ada peserta yang dihapus karena nomor ujian %s sudah punya hasil ujian. Pakai Nonaktifkan supaya hasilnya tetap tersimpan", ErrValidation, joinSome(busy, 5))
+	}
+	if err := q.DeleteStudents(ctx, ids); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // SetActive mengaktifkan/menonaktifkan peserta terpilih.
@@ -258,7 +281,7 @@ func (s *StudentService) IDsByExamNo(ctx context.Context, examNos []string) ([]u
 	if len(examNos) == 0 {
 		return nil, nil
 	}
-	rows, err := s.q.ListStudentIDsByExamNo(ctx, examNos)
+	rows, err := s.q.ListStudentIDsByExamNo(ctx, normalizeExamNos(examNos))
 	if err != nil {
 		return nil, err
 	}
@@ -267,6 +290,14 @@ func (s *StudentService) IDsByExamNo(ctx context.Context, examNos []string) ([]u
 		out = append(out, r.ID)
 	}
 	return out, nil
+}
+
+func normalizeExamNos(nos []string) []string {
+	out := make([]string, len(nos))
+	for i, n := range nos {
+		out[i] = NormalizeExamNo(n)
+	}
+	return out
 }
 
 // SetPhoto menyimpan path foto peserta.
@@ -376,7 +407,8 @@ type StudentBrief struct {
 	IsActive  bool
 }
 
-// BriefByExamNo mencari peserta berdasarkan nomor ujian; kunci map = nomor ujian.
+// BriefByExamNo mencari peserta berdasarkan nomor ujian; kunci map = nomor
+// ujian menurut NormalizeExamNo.
 func (s *StudentService) BriefByExamNo(ctx context.Context, nos []string) (map[string]StudentBrief, error) {
 	out := make(map[string]StudentBrief, len(nos))
 	if len(nos) == 0 {
@@ -384,7 +416,7 @@ func (s *StudentService) BriefByExamNo(ctx context.Context, nos []string) (map[s
 	}
 	rows, err := s.pool.Query(ctx, `SELECT s.id, s.exam_no, s.name, COALESCE(m.name, ''), s.is_active
 		FROM students s LEFT JOIN majors m ON m.id = s.major_id
-		WHERE s.exam_no = ANY($1)`, nos)
+		WHERE upper(s.exam_no) = ANY($1)`, normalizeExamNos(nos))
 	if err != nil {
 		return nil, err
 	}
@@ -394,18 +426,19 @@ func (s *StudentService) BriefByExamNo(ctx context.Context, nos []string) (map[s
 		if err := rows.Scan(&b.ID, &b.ExamNo, &b.Name, &b.MajorName, &b.IsActive); err != nil {
 			return nil, err
 		}
-		out[b.ExamNo] = b
+		out[NormalizeExamNo(b.ExamNo)] = b
 	}
 	return out, rows.Err()
 }
 
-// ExistingExamNos mengembalikan nomor ujian dari daftar yang sudah terdaftar.
+// ExistingExamNos mengembalikan nomor ujian dari daftar yang sudah terdaftar;
+// kunci map = nomor ujian menurut NormalizeExamNo.
 func (s *StudentService) ExistingExamNos(ctx context.Context, nos []string) (map[string]bool, error) {
 	out := make(map[string]bool)
 	if len(nos) == 0 {
 		return out, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT exam_no FROM students WHERE exam_no = ANY($1)`, nos)
+	rows, err := s.pool.Query(ctx, `SELECT exam_no FROM students WHERE upper(exam_no) = ANY($1)`, normalizeExamNos(nos))
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +448,7 @@ func (s *StudentService) ExistingExamNos(ctx context.Context, nos []string) (map
 		if err := rows.Scan(&no); err != nil {
 			return nil, err
 		}
-		out[no] = true
+		out[NormalizeExamNo(no)] = true
 	}
 	return out, rows.Err()
 }

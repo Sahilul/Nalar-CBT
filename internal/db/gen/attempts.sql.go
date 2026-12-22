@@ -409,9 +409,12 @@ func (q *Queries) InsertAttemptEvent(ctx context.Context, arg InsertAttemptEvent
 }
 
 const isStudentEnrolled = `-- name: IsStudentEnrolled :one
-SELECT EXISTS (SELECT 1 FROM exam_schedule_groups sg
-               JOIN group_members gm ON gm.group_id = sg.group_id
-               WHERE sg.schedule_id = $1::uuid AND gm.student_id = $2::uuid)
+SELECT (EXISTS (SELECT 1 FROM exam_schedule_groups sg
+                JOIN group_members gm ON gm.group_id = sg.group_id
+                WHERE sg.schedule_id = $1::uuid AND gm.student_id = $2::uuid)
+     OR EXISTS (SELECT 1 FROM exam_attempts a
+                WHERE a.schedule_id = $1::uuid AND a.student_id = $2::uuid
+                  AND a.status IN ('in_progress', 'paused', 'transition', 'blocked')))::boolean
 `
 
 type IsStudentEnrolledParams struct {
@@ -419,12 +422,13 @@ type IsStudentEnrolledParams struct {
 	StudentID  uuid.UUID `json:"student_id"`
 }
 
-// Peserta terdaftar di jadwal bila anggota salah satu group target.
+// Peserta terdaftar di jadwal bila anggota salah satu group target, atau
+// ujiannya masih berjalan.
 func (q *Queries) IsStudentEnrolled(ctx context.Context, arg IsStudentEnrolledParams) (bool, error) {
 	row := q.db.QueryRow(ctx, isStudentEnrolled, arg.ScheduleID, arg.StudentID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const listAnswers = `-- name: ListAnswers :many
@@ -505,6 +509,39 @@ func (q *Queries) ListAttemptTries(ctx context.Context, attemptID uuid.UUID) ([]
 			&i.BlurCount,
 			&i.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAttemptTryAnswers = `-- name: ListAttemptTryAnswers :many
+SELECT try_no, submitted_at, answers
+FROM attempt_tries
+WHERE attempt_id = $1
+ORDER BY try_no
+`
+
+type ListAttemptTryAnswersRow struct {
+	TryNo       int32              `json:"try_no"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
+	Answers     []byte             `json:"answers"`
+}
+
+func (q *Queries) ListAttemptTryAnswers(ctx context.Context, attemptID uuid.UUID) ([]ListAttemptTryAnswersRow, error) {
+	rows, err := q.db.Query(ctx, listAttemptTryAnswers, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAttemptTryAnswersRow{}
+	for rows.Next() {
+		var i ListAttemptTryAnswersRow
+		if err := rows.Scan(&i.TryNo, &i.SubmittedAt, &i.Answers); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -771,7 +808,10 @@ func (q *Queries) ListQuestionsForGrading(ctx context.Context, dollar_1 []uuid.U
 }
 
 const listQuestionsForPaket = `-- name: ListQuestionsForPaket :many
-SELECT id, question_type, payload, sequence
+SELECT id, question_type, sequence,
+       (CASE WHEN question_type = 7 AND jsonb_typeof(answer_key->'order') = 'array'
+             THEN jsonb_set(payload, '{items}', answer_key->'order')
+             ELSE payload END)::jsonb AS payload
 FROM questions
 WHERE bank_id = $1
 ORDER BY sequence, id
@@ -780,10 +820,12 @@ ORDER BY sequence, id
 type ListQuestionsForPaketRow struct {
 	ID           uuid.UUID `json:"id"`
 	QuestionType int16     `json:"question_type"`
-	Payload      []byte    `json:"payload"`
 	Sequence     int32     `json:"sequence"`
+	Payload      []byte    `json:"payload"`
 }
 
+// Item mengurutkan (tipe 7) disalin dari kuncinya: sanitizePayload mengacak
+// item dan memakai urutan ini untuk memastikan hasilnya tidak sama dengan kunci.
 func (q *Queries) ListQuestionsForPaket(ctx context.Context, bankID uuid.UUID) ([]ListQuestionsForPaketRow, error) {
 	rows, err := q.db.Query(ctx, listQuestionsForPaket, bankID)
 	if err != nil {
@@ -796,8 +838,8 @@ func (q *Queries) ListQuestionsForPaket(ctx context.Context, bankID uuid.UUID) (
 		if err := rows.Scan(
 			&i.ID,
 			&i.QuestionType,
-			&i.Payload,
 			&i.Sequence,
+			&i.Payload,
 		); err != nil {
 			return nil, err
 		}
@@ -970,12 +1012,12 @@ JOIN events e ON e.id = sc.event_id
 LEFT JOIN exam_sessions os ON os.id = sc.open_session_id
 LEFT JOIN exam_sessions my ON my.id = (SELECT st.session_id FROM students st WHERE st.id = $1::uuid)
 LEFT JOIN event_rooms r ON r.id = sc.room_id
-WHERE EXISTS (SELECT 1 FROM exam_schedule_groups sg
-              JOIN group_members gm ON gm.group_id = sg.group_id
-              WHERE sg.schedule_id = sc.id AND gm.student_id = $1::uuid)
-  AND (sc.exam_date = $2::date
-       OR EXISTS (SELECT 1 FROM exam_attempts a WHERE a.schedule_id = sc.id AND a.student_id = $1::uuid
-                  AND a.status IN ('in_progress', 'paused', 'transition', 'blocked')))
+WHERE (sc.exam_date = $2::date
+       AND EXISTS (SELECT 1 FROM exam_schedule_groups sg
+                   JOIN group_members gm ON gm.group_id = sg.group_id
+                   WHERE sg.schedule_id = sc.id AND gm.student_id = $1::uuid))
+   OR EXISTS (SELECT 1 FROM exam_attempts a WHERE a.schedule_id = sc.id AND a.student_id = $1::uuid
+              AND a.status IN ('in_progress', 'paused', 'transition', 'blocked'))
 ORDER BY sc.start_time, sc.name
 `
 
@@ -1007,7 +1049,8 @@ type ListStudentSchedulesTodayRow struct {
 }
 
 // Jadwal peserta dengan tanggal ujian hari ini (tanggal lokal dari aplikasi),
-// ditambah ujian yang masih berjalan. my_session adalah sesi peserta (master).
+// ditambah ujian yang masih berjalan walau peserta sudah dikeluarkan dari
+// group targetnya. my_session adalah sesi peserta (master).
 func (q *Queries) ListStudentSchedulesToday(ctx context.Context, arg ListStudentSchedulesTodayParams) ([]ListStudentSchedulesTodayRow, error) {
 	rows, err := q.db.Query(ctx, listStudentSchedulesToday, arg.StudentID, arg.Today)
 	if err != nil {
@@ -1130,7 +1173,8 @@ WITH del_answers AS (
 UPDATE exam_attempts
 SET status = 'not_started', current_part = 0, blur_count = 0, blocked = false,
     score = NULL, started_at = NULL, deadline_at = NULL, submitted_at = NULL,
-    graded_at = NULL, try_no = 1, retake_stopped = false,
+    graded_at = NULL, paused_at = NULL, paused_total_ms = 0,
+    try_no = 1, retake_stopped = false,
     updated_at = now(), version = version + 1
 WHERE exam_attempts.id = $1::uuid
 `
@@ -1163,6 +1207,21 @@ func (q *Queries) SetAttemptScore(ctx context.Context, arg SetAttemptScoreParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setAttemptTryScore = `-- name: SetAttemptTryScore :exec
+UPDATE attempt_tries SET score = $3 WHERE attempt_id = $1 AND try_no = $2
+`
+
+type SetAttemptTryScoreParams struct {
+	AttemptID uuid.UUID      `json:"attempt_id"`
+	TryNo     int32          `json:"try_no"`
+	Score     pgtype.Numeric `json:"score"`
+}
+
+func (q *Queries) SetAttemptTryScore(ctx context.Context, arg SetAttemptTryScoreParams) error {
+	_, err := q.db.Exec(ctx, setAttemptTryScore, arg.AttemptID, arg.TryNo, arg.Score)
+	return err
 }
 
 const stopRetake = `-- name: StopRetake :execrows

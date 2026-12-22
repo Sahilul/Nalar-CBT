@@ -500,6 +500,12 @@ var ErrInactive = errors.New("peserta tidak aktif")
 func (s *ExamService) LoginParticipant(ctx context.Context, examNo, password string) (ExamParticipant, error) {
 	no := NormalizeExamNo(examNo)
 	row, err := s.q.GetStudentByExamNo(ctx, no)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Nomor lama yang tersimpan dengan huruf kecil.
+		if same, lerr := s.q.ListStudentIDsByExamNo(ctx, []string{no}); lerr == nil && len(same) == 1 {
+			row, err = s.q.GetStudentByExamNo(ctx, same[0].ExamNo)
+		}
+	}
 	if err != nil {
 		return ExamParticipant{}, ErrLoginFailed
 	}
@@ -846,7 +852,31 @@ func (s *ExamService) Evaluate(ctx context.Context, attemptID uuid.UUID) (GradeR
 	if err != nil {
 		return GradeResult{}, err
 	}
-	paket, err := s.GetPaket(ctx, att.ScheduleID, DefaultPaketTTL)
+	ansMap := make(map[uuid.UUID]json.RawMessage, len(answers))
+	for _, a := range answers {
+		ansMap[a.QuestionID] = a.Answer
+	}
+	// Nilai koreksi manual (skala 0-100), ambil yang terbaru per soal.
+	reviewRows, err := s.q.ListEssayReviews(ctx, attemptID)
+	if err != nil {
+		return GradeResult{}, err
+	}
+	reviews := make(map[uuid.UUID]float64, len(reviewRows))
+	for _, r := range reviewRows {
+		if _, seen := reviews[r.QuestionID]; seen {
+			continue
+		}
+		if f, ferr := r.Score.Float64Value(); ferr == nil && f.Valid {
+			reviews[r.QuestionID] = f.Float64
+		}
+	}
+	return s.evaluate(ctx, att.ScheduleID, att.SubmittedAt, ansMap, reviews)
+}
+
+// evaluate menilai satu set jawaban dengan kunci terbaru. Dipakai untuk
+// percobaan berjalan dan percobaan lama di attempt_tries.
+func (s *ExamService) evaluate(ctx context.Context, scheduleID uuid.UUID, submittedAt *time.Time, answers map[uuid.UUID]json.RawMessage, reviews map[uuid.UUID]float64) (GradeResult, error) {
+	paket, err := s.GetPaket(ctx, scheduleID, DefaultPaketTTL)
 	if err != nil {
 		return GradeResult{}, err
 	}
@@ -869,20 +899,6 @@ func (s *ExamService) Evaluate(ctx context.Context, attemptID uuid.UUID) (GradeR
 			questions[r.ID] = r
 		}
 	}
-	// Nilai koreksi manual (skala 0-100), ambil yang terbaru per soal.
-	reviewRows, err := s.q.ListEssayReviews(ctx, attemptID)
-	if err != nil {
-		return GradeResult{}, err
-	}
-	reviews := make(map[uuid.UUID]float64, len(reviewRows))
-	for _, r := range reviewRows {
-		if _, seen := reviews[r.QuestionID]; seen {
-			continue
-		}
-		if f, ferr := r.Score.Float64Value(); ferr == nil && f.Valid {
-			reviews[r.QuestionID] = f.Float64
-		}
-	}
 	// Susun paket untuk penilaian; soal tanpa kunci di DB tetap menjadi
 	// penyebut (nilai 0) agar soal yang hilang tidak menaikkan nilai.
 	gparts := make([]GradePart, 0, len(paket.Parts))
@@ -897,7 +913,7 @@ func (s *ExamService) Evaluate(ctx context.Context, attemptID uuid.UUID) (GradeR
 			if row, ok := questions[id]; ok {
 				// Soal yang ditambahkan setelah attempt dikumpulkan tidak
 				// pernah dilihat peserta, jadi tidak ikut dinilai (Nilai ulang).
-				if att.SubmittedAt != nil && row.CreatedAt.After(*att.SubmittedAt) {
+				if submittedAt != nil && row.CreatedAt.After(*submittedAt) {
 					continue
 				}
 				// Payload tidak diperlukan untuk penilaian, jadi kunci
@@ -917,11 +933,7 @@ func (s *ExamService) Evaluate(ctx context.Context, attemptID uuid.UUID) (GradeR
 		}
 		gparts = append(gparts, gp)
 	}
-	ansMap := make(map[uuid.UUID]json.RawMessage, len(answers))
-	for _, a := range answers {
-		ansMap[a.QuestionID] = a.Answer
-	}
-	return ScoreAttempt(gparts, ansMap, reviews), nil
+	return ScoreAttempt(gparts, answers, reviews), nil
 }
 
 // ErrAttemptNotFound dikembalikan bila attempt tidak ada.

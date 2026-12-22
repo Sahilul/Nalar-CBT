@@ -125,6 +125,9 @@ func questionInputFrom(c *fiber.Ctx) (service.QuestionInput, *web.QuestionFormVi
 			key := strings.TrimSpace(c.FormValue(fmt.Sprintf("option_key_%d", i)))
 			text := normalizeRichHTML(c.FormValue(fmt.Sprintf("option_text_%d", i)))
 			correct := c.FormValue(fmt.Sprintf("option_correct_%d", i)) == "1"
+			if t != question.TypeMultipleChoice {
+				correct = c.FormValue("option_correct") == strconv.Itoa(i)
+			}
 			if key == "" && text == "" {
 				continue
 			}
@@ -228,6 +231,7 @@ func questionInputFrom(c *fiber.Ctx) (service.QuestionInput, *web.QuestionFormVi
 		view.Rubric = in.AnswerKey.Rubric
 	case question.TypeMatrixText, question.TypeMatrixCheck:
 		ccount, _ := strconv.Atoi(c.FormValue("column_count"))
+		var colIdx []int // nomor kolom di form; kolom kosong dilewati bersama selnya
 		for i := 0; i < ccount; i++ {
 			col := normalizeRichHTML(c.FormValue(fmt.Sprintf("column_%d", i)))
 			if col == "" {
@@ -235,6 +239,7 @@ func questionInputFrom(c *fiber.Ctx) (service.QuestionInput, *web.QuestionFormVi
 			}
 			in.Payload.Columns = append(in.Payload.Columns, col)
 			view.Columns = append(view.Columns, col)
+			colIdx = append(colIdx, i)
 		}
 		rcount, _ := strconv.Atoi(c.FormValue("row_count"))
 		for i := 0; i < rcount; i++ {
@@ -243,13 +248,13 @@ func questionInputFrom(c *fiber.Ctx) (service.QuestionInput, *web.QuestionFormVi
 				continue
 			}
 			cells := make([]string, 0, len(in.Payload.Columns))
-			for j := range in.Payload.Columns {
+			for _, j := range colIdx {
 				cells = append(cells, strings.TrimSpace(c.FormValue(fmt.Sprintf("row_cell_%d_%d", i, j))))
 			}
 			in.Payload.Rows = append(in.Payload.Rows, question.MatrixRow{Label: label, Cells: cells})
 			if t == question.TypeMatrixCheck {
 				for _, cell := range cells {
-					in.AnswerKey.Checks = append(in.AnswerKey.Checks, cell == "1" || strings.EqualFold(cell, "true"))
+					in.AnswerKey.Checks = append(in.AnswerKey.Checks, cell == "1")
 				}
 			} else {
 				in.AnswerKey.Cells = append(in.AnswerKey.Cells, cells...)
@@ -362,13 +367,18 @@ func questionViewFromService(q *service.Question, bankName string) *web.Question
 		}
 		v.Distractors = append(v.Distractors, q.Payload.Distractors...)
 	case question.TypeOrdering:
-		for _, it := range q.Payload.Items {
+		// Form menyimpan urutan yang tampil sebagai kunci.
+		items := q.AnswerKey.Order
+		if len(items) != len(q.Payload.Items) {
+			items = q.Payload.Items
+		}
+		for _, it := range items {
 			v.Items = append(v.Items, web.QuestionItemView{Text: it})
 		}
 	case question.TypeMatrixText, question.TypeMatrixCheck:
 		v.Columns = append(v.Columns, q.Payload.Columns...)
-		for _, r := range q.Payload.Rows {
-			v.Rows = append(v.Rows, web.QuestionMatrixRowView{Label: r.Label, Cells: r.Cells})
+		for i, r := range q.Payload.Rows {
+			v.Rows = append(v.Rows, web.QuestionMatrixRowView{Label: r.Label, Cells: matrixKeyRow(q, i)})
 		}
 	case question.TypeCategorize:
 		for _, cat := range q.Payload.Categories {
@@ -388,6 +398,25 @@ func questionViewFromService(q *service.Question, bankName string) *web.Question
 	return v
 }
 
+// matrixKeyRow mengambil kunci satu baris matriks dari AnswerKey. Sel di
+// Payload tidak dipakai karena kosong pada soal hasil impor Word.
+func matrixKeyRow(q *service.Question, row int) []string {
+	n := len(q.Payload.Columns)
+	cells := make([]string, n)
+	for j := range cells {
+		k := row*n + j
+		switch {
+		case q.Type == question.TypeMatrixCheck:
+			if k < len(q.AnswerKey.Checks) && q.AnswerKey.Checks[k] {
+				cells[j] = "1"
+			}
+		case k < len(q.AnswerKey.Cells):
+			cells[j] = q.AnswerKey.Cells[k]
+		}
+	}
+	return cells
+}
+
 // splitLines memecah teks per baris dan membuang baris kosong.
 func splitLines(s string) []string {
 	out := make([]string, 0)
@@ -400,25 +429,10 @@ func splitLines(s string) []string {
 	return out
 }
 
-// stripHTML membuang tag HTML sederhana dari teks soal.
+// stripHTML membuang tag HTML sederhana dari teks soal. Tanda "<" yang bukan
+// awal tag (mis. "x < y") tetap dipertahankan.
 func stripHTML(s string) string {
-	var b strings.Builder
-	depth := 0
-	for _, r := range s {
-		switch r {
-		case '<':
-			depth++
-		case '>':
-			if depth > 0 {
-				depth--
-			}
-		default:
-			if depth == 0 {
-				b.WriteRune(r)
-			}
-		}
-	}
-	return strings.TrimSpace(b.String())
+	return strings.TrimSpace(htmlTagRe.ReplaceAllString(s, ""))
 }
 
 func optionKeyFor(i int) string {
@@ -455,7 +469,7 @@ func questionErrMsg(err error) string {
 }
 
 var (
-	htmlTagRe   = regexp.MustCompile(`<[^>]*>`)
+	htmlTagRe   = regexp.MustCompile(`<[/!a-zA-Z][^>]*>`)
 	htmlMediaRe = regexp.MustCompile(`(?i)<(img|audio|video)\b`)
 )
 

@@ -95,14 +95,14 @@ func questionPreviewView(q service.Question, number int) web.QuestionPreviewView
 func answerSummary(q service.Question) string {
 	k := q.AnswerKey
 	switch q.Type {
-	case question.TypeSingleChoice, question.TypeMultipleChoice:
+	case question.TypeSingleChoice, question.TypeListening, question.TypeMultipleChoice:
 		if k.Choice != "" {
 			return k.Choice
 		}
 		if len(k.Choices) > 0 {
 			return strings.Join(k.Choices, ", ")
 		}
-	case question.TypeEssay, question.TypeShortAnswer:
+	case question.TypeEssay, question.TypeAgreeDisagree:
 		return k.Reference
 	case question.TypeMatching, question.TypeMatchingMany:
 		parts := make([]string, 0, len(k.Pairs))
@@ -112,7 +112,7 @@ func answerSummary(q service.Question) string {
 		return strings.Join(parts, "; ")
 	case question.TypeOrdering:
 		return strings.Join(plainLabels(k.Order), " -> ")
-	case question.TypeTrueFalseMulti, question.TypeAgreeDisagree:
+	case question.TypeTrueFalseMulti:
 		parts := make([]string, 0, len(k.Booleans))
 		for _, b := range k.Booleans {
 			if b {
@@ -123,22 +123,17 @@ func answerSummary(q service.Question) string {
 		}
 		return strings.Join(parts, ", ")
 	case question.TypeMatrixText, question.TypeMatrixCheck:
-		if len(k.Cells) > 0 {
-			return strings.Join(k.Cells, ", ")
-		}
-		if len(k.Checks) > 0 {
-			parts := make([]string, 0, len(k.Checks))
-			for _, c := range k.Checks {
-				if c {
-					parts = append(parts, "ya")
-				} else {
-					parts = append(parts, "tidak")
+		return matrixSummary(q)
+	case question.TypeCategorize:
+		var parts []string
+		for _, c := range q.Payload.Categories {
+			for _, it := range c.Items {
+				if i := len(parts); i < len(k.Groups) {
+					parts = append(parts, plainLabel(it)+": "+plainLabel(k.Groups[i]))
 				}
 			}
-			return strings.Join(parts, ", ")
 		}
-	case question.TypeCategorize:
-		return strings.Join(k.Groups, ", ")
+		return strings.Join(parts, "; ")
 	case question.TypeCloze:
 		return strings.Join(k.Blanks, ", ")
 	case question.TypeImageLabel:
@@ -148,6 +143,30 @@ func answerSummary(q service.Question) string {
 		return strings.Join(k.Texts, " / ")
 	}
 	return ""
+}
+
+// matrixSummary menulis kunci matriks per baris: isi tiap sel, atau nama kolom
+// yang dicentang.
+func matrixSummary(q service.Question) string {
+	k, cols := q.AnswerKey, q.Payload.Columns
+	parts := make([]string, 0, len(q.Payload.Rows))
+	for ri, r := range q.Payload.Rows {
+		var vals []string
+		for ci, col := range cols {
+			at := ri*len(cols) + ci
+			if at < len(k.Cells) {
+				vals = append(vals, plainLabel(col)+" = "+k.Cells[at])
+			}
+			if at < len(k.Checks) && k.Checks[at] {
+				vals = append(vals, plainLabel(col))
+			}
+		}
+		if len(vals) == 0 {
+			vals = append(vals, "-")
+		}
+		parts = append(parts, plainLabel(r.Label)+": "+strings.Join(vals, ", "))
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (a *App) handleBankTransfer(c *fiber.Ctx) error {

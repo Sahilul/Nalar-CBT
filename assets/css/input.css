@@ -1059,10 +1059,10 @@
 
 /* Tabel di area admin: di luar layer supaya menimpa padding utilitas lama
    (px-3 py-2) tanpa harus menyentuh setiap sel. */
-.adm-main table {
+:is(.adm-main, .imp) table {
   font-size: 0.875rem;
 }
-.adm-main table thead th {
+:is(.adm-main, .imp) table thead th {
   padding: 0.75rem 1.25rem;
   font-size: 0.75rem;
   font-weight: 700;
@@ -1071,18 +1071,18 @@
   color: #475569;
   background: #f8fafc;
 }
-.adm-main table tbody td {
+:is(.adm-main, .imp) table tbody td {
   padding: 0.75rem 1.25rem;
 }
-.adm-main table tbody tr {
+:is(.adm-main, .imp) table tbody tr {
   border-color: #eef2f7;
 }
-.adm-main table tbody tr:hover {
+:is(.adm-main, .imp) table tbody tr:hover {
   background: #f8fafc;
 }
 /* Hanya checkbox pemilih baris (name="ids"); checkbox data seperti matriks
    Hak Akses tidak mewarnai baris. */
-.adm-main table tbody tr:has(input[name="ids"]:checked) {
+:is(.adm-main, .imp) table tbody tr:has(input[name="ids"]:checked) {
   background: #eff6ff;
 }
 
@@ -2342,8 +2342,8 @@ button.ex-nb:hover {
   border: 1px solid #e2e8f0;
   border-radius: 12px;
 }
-.adm-main .gm-scroll table thead th { position: sticky; top: 0; z-index: 1; }
-.adm-main .gm-scroll table tbody tr.is-sel { background: #eff6ff; }
+:is(.adm-main, .imp) .gm-scroll table thead th { position: sticky; top: 0; z-index: 1; }
+:is(.adm-main, .imp) .gm-scroll table tbody tr.is-sel { background: #eff6ff; }
 @media (max-width: 479px) {
   .imp-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .imp-actions .btn { min-height: 2.75rem; }

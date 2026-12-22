@@ -372,6 +372,9 @@ func (a *App) handleImportCommit(c *fiber.Ctx) error {
 		}
 		saved = append(saved, it.Number)
 	}
+	if len(saved) > 0 {
+		a.invalidatePaket(c, bankID)
+	}
 	_ = a.rdb.Del(ctx, importKey(token)).Err()
 	a.audit(c, "bank.import", bankID.String(), map[string]any{"file": s.FileName, "saved": len(saved), "skipped": len(skipped), "failed": len(failed)})
 	msg := fmt.Sprintf("%d soal disimpan.", len(saved))

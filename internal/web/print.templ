@@ -1,45 +1,46 @@
 package web
 
 import (
+	"strconv"
+	"strings"
+
 	"nalar/internal/paths"
-	"nalar/internal/domain/question"
 )
 
-// PrintOption adalah opsi pada naskah cetak.
+// PrintOption adalah opsi atau pilihan jawaban berhuruf pada naskah cetak.
 type PrintOption struct {
-	Key  string
-	Text string
+	Key     string
+	Text    string
+	MediaID string
 }
 
-// PrintPair adalah pasangan pada naskah cetak.
-type PrintPair struct {
-	Left  string
-	Right string
+// PrintPoint adalah titik label pada gambar, dalam persen ukuran gambar.
+type PrintPoint struct {
+	X float64
+	Y float64
 }
 
-// PrintStatement adalah pernyataan pada naskah cetak.
-type PrintStatement struct {
-	Text string
-}
-
-// PrintQuestion adalah satu soal pada naskah cetak.
+// PrintQuestion adalah satu soal pada naskah cetak, tanpa kunci jawaban.
 type PrintQuestion struct {
-	Number     int
-	TypeName   string
-	Text       string
-	MediaID    string
-	AudioID    string
-	ImageID    string
-	ClozeText  string
-	Options    []PrintOption
-	Pairs      []PrintPair
-	Statements []PrintStatement
-	Items      []string
-	Columns    []string
-	Rows       []question.MatrixRow
-	Categories []question.Category
-	BlankCount int
-	LabelCount int
+	Number      int
+	TypeName    string
+	Text        string
+	MediaID     string
+	HasAudio    bool
+	ImageID     string
+	ClozeText   string
+	LooseBlanks []int
+	Options     []PrintOption
+	Lefts       []string
+	Rights      []PrintOption
+	Statements  []string
+	Agree       bool
+	Items       []string
+	Columns     []string
+	Rows        []string
+	Categories  []string
+	Points      []PrintPoint
+	LabelKeys   []string
 }
 
 // PrintBank adalah data naskah cetak satu bank soal.
@@ -68,6 +69,10 @@ templ PrintPage(p PrintBank) {
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ "Naskah " + p.Name }</title>
+			<link rel="stylesheet" href={ Asset("vendor/katex/katex.min.css") }/>
+			<script src={ Asset("vendor/katex/katex.min.js") } defer></script>
+			<script src={ Asset("vendor/katex/auto-render.min.js") } defer></script>
+			<script src={ Asset("editor.js") } defer></script>
 			<style>
 				@page { size: A4; margin: 18mm 16mm; }
 				body { font-family: "Times New Roman", Times, serif; font-size: 12pt; color: #111; margin: 0; }
@@ -78,15 +83,26 @@ templ PrintPage(p PrintBank) {
 				.q { margin-bottom: 5mm; page-break-inside: avoid; }
 				.q-head { font-weight: bold; margin-bottom: 1mm; }
 				.q-text p { margin: 0 0 1mm; }
+				.q img { max-width: 100%; }
+				.cloze { white-space: pre-line; line-height: 1.8; }
 				ol.opts { list-style: none; padding-left: 6mm; margin: 1mm 0 0; }
-				ol.opts li { margin-bottom: 0.5mm; }
+				ol.opts li { display: flex; gap: 2mm; margin-bottom: 0.5mm; }
+				ol.opts li > div { flex: 1; min-width: 0; }
+				ol.opts p, table.grid p { margin: 0; }
+				.choices p { display: inline; }
+				table.grid .fill { width: 24mm; text-align: center; }
+				table.grid .no { width: 8mm; text-align: center; }
+				.choices { margin-top: 2mm; font-size: 10pt; }
+				.pins { position: relative; display: inline-block; margin: 1mm 0; }
+				.pins img { display: block; max-width: 120mm; max-height: 90mm; }
+				.pin { position: absolute; transform: translate(-50%, -50%); width: 6mm; height: 6mm; border: 1px solid #111; border-radius: 50%; background: #fff; font-size: 9pt; line-height: 6mm; text-align: center; }
 				table.grid { border-collapse: collapse; width: 100%; font-size: 10pt; margin-top: 1mm; }
 				table.grid th, table.grid td { border: 1px solid #666; padding: 1mm 2mm; text-align: left; }
 				img.media { max-width: 90mm; max-height: 60mm; display: block; margin: 1mm 0; }
 				.audio-note { font-size: 10pt; font-style: italic; color: #444; }
 				.key { margin-top: 8mm; page-break-before: always; }
 				.key h2 { font-size: 12pt; margin: 0 0 3mm; }
-				.key ol { padding-left: 6mm; }
+				.key ol { padding-left: 11mm; }
 				.key li { margin-bottom: 1mm; }
 				.toolbar { position: fixed; top: 8px; right: 8px; display: flex; gap: 8px; }
 				.toolbar a, .toolbar button { font-family: system-ui, sans-serif; font-size: 12px; padding: 6px 12px; border-radius: 4px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; text-decoration: none; color: #0f172a; }
@@ -104,7 +120,7 @@ templ PrintPage(p PrintBank) {
 				<button type="button" onclick="window.print()">Cetak</button>
 				<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + p.BankID + "/soal") }>Kembali</a>
 			</div>
-			<div class="sheet">
+			<div class="sheet" data-rte-view>
 				if p.SchoolName != "" || p.SchoolKop != "" {
 					<div class="kop">
 						if p.SchoolLogo != "" {
@@ -150,68 +166,98 @@ templ PrintPage(p PrintBank) {
 							<img class="media" src={ templ.SafeURL(paths.Admin + "/media/" + q.MediaID + "/file") } alt="Media soal"/>
 						}
 						if q.ImageID != "" {
-							<img class="media" src={ templ.SafeURL(paths.Admin + "/media/" + q.ImageID + "/file") } alt="Gambar soal"/>
+							<div class="pins">
+								<img src={ templ.SafeURL(paths.Admin + "/media/" + q.ImageID + "/file") } alt="Gambar soal"/>
+								for i, pt := range q.Points {
+									<span class="pin" style={ pinPos(pt) }>{ fmtInt(i + 1) }</span>
+								}
+							</div>
 						}
-						if q.AudioID != "" {
-							<div class="audio-note">[Audio: { q.AudioID }]</div>
+						if q.HasAudio {
+							<div class="audio-note">Soal ini memakai audio.</div>
 						}
 						if q.ClozeText != "" {
-							<div class="q-text">{ q.ClozeText }</div>
+							<div class="cloze">{ q.ClozeText }</div>
 						}
-						if len(q.Options) > 0 {
+						if len(q.LooseBlanks) > 0 {
 							<ol class="opts">
-								for _, o := range q.Options {
-									<li>{ o.Key }. @templ.Raw(safeRich(o.Text))</li>
+								for _, n := range q.LooseBlanks {
+									<li>{ "(" + fmtInt(n) + ") ...................." }</li>
 								}
 							</ol>
 						}
-						if len(q.Pairs) > 0 {
+						@printChoices(q.Options)
+						if len(q.Lefts) > 0 {
 							<table class="grid">
 								<thead>
-									<tr><th>Kiri</th><th>Kanan</th></tr>
+									<tr><th class="no">No</th><th>Pernyataan</th><th class="fill">Jawaban</th></tr>
 								</thead>
 								<tbody>
-									for _, pr := range q.Pairs {
-										<tr><td>@templ.Raw(safeRich(pr.Left))</td><td>@templ.Raw(safeRich(pr.Right))</td></tr>
+									for i, l := range q.Lefts {
+										<tr>
+											<td class="no">{ fmtInt(i + 1) }</td>
+											<td>
+												@templ.Raw(safeRich(l))
+											</td>
+											<td class="fill"></td>
+										</tr>
 									}
 								</tbody>
 							</table>
+							<div class="choices">Pilihan jawaban:</div>
+							@printChoices(q.Rights)
 						}
 						if len(q.Statements) > 0 {
 							<table class="grid">
 								<thead>
-									<tr><th>Pernyataan</th><th>Benar</th><th>Salah</th></tr>
+									<tr>
+										<th>Pernyataan</th>
+										if q.Agree {
+											<th class="fill">Setuju</th>
+											<th class="fill">Tidak setuju</th>
+										} else {
+											<th class="fill">Benar</th>
+											<th class="fill">Salah</th>
+										}
+									</tr>
 								</thead>
 								<tbody>
 									for _, st := range q.Statements {
-										<tr><td>@templ.Raw(safeRich(st.Text))</td><td></td><td></td></tr>
+										<tr>
+											<td>
+												@templ.Raw(safeRich(st))
+											</td>
+											<td></td>
+											<td></td>
+										</tr>
 									}
 								</tbody>
 							</table>
 						}
 						if len(q.Items) > 0 {
-							<ol class="opts">
-								for _, it := range q.Items {
-									<li>@templ.Raw(safeRich(it))</li>
-								}
-							</ol>
-						}
-						if len(q.Columns) > 0 {
 							<table class="grid">
 								<thead>
 									<tr>
-										<th></th>
-										for _, col := range q.Columns {
-											<th>@templ.Raw(safeRich(col))</th>
+										if len(q.Categories) > 0 {
+											<th>Item</th>
+											<th>Kelompok</th>
+										} else {
+											<th class="fill">Urutan ke-</th>
+											<th>Item</th>
 										}
 									</tr>
 								</thead>
 								<tbody>
-									for _, r := range q.Rows {
+									for _, it := range q.Items {
 										<tr>
-											<td>@templ.Raw(safeRich(r.Label))</td>
-											for _, c := range r.Cells {
-												<td>{ c }</td>
+											if len(q.Categories) == 0 {
+												<td></td>
+											}
+											<td>
+												@templ.Raw(safeRich(it))
+											</td>
+											if len(q.Categories) > 0 {
+												<td></td>
 											}
 										</tr>
 									}
@@ -219,21 +265,47 @@ templ PrintPage(p PrintBank) {
 							</table>
 						}
 						if len(q.Categories) > 0 {
-							<div class="q-text">
-								<span>Kategori: </span>
-								for i, c := range q.Categories {
-									if i > 0 {
-										<span>, </span>
-									}
-									<span>@templ.Raw(safeRich(c.Name))</span>
-								}
+							<div class="choices">
+								{ "Pilihan kelompok: " }
+								@templ.Raw(joinRich(q.Categories))
 							</div>
 						}
-						if q.BlankCount > 0 {
-							<div class="q-text">Jumlah rumpang: { fmtInt(q.BlankCount) }</div>
+						if len(q.Columns) > 0 {
+							<table class="grid">
+								<thead>
+									<tr>
+										<th></th>
+										for _, col := range q.Columns {
+											<th>
+												@templ.Raw(safeRich(col))
+											</th>
+										}
+									</tr>
+								</thead>
+								<tbody>
+									for _, r := range q.Rows {
+										<tr>
+											<td>
+												@templ.Raw(safeRich(r))
+											</td>
+											for range q.Columns {
+												<td></td>
+											}
+										</tr>
+									}
+								</tbody>
+							</table>
 						}
-						if q.LabelCount > 0 {
-							<div class="q-text">Jumlah label: { fmtInt(q.LabelCount) }</div>
+						if len(q.Points) > 0 {
+							<ol class="opts">
+								for i := range q.Points {
+									<li>{ fmtInt(i + 1) + ". ...................." }</li>
+								}
+							</ol>
+							<div class="choices">
+								{ "Pilihan label: " }
+								@templ.Raw(joinRich(q.LabelKeys))
+							</div>
 						}
 					</div>
 				}
@@ -250,4 +322,35 @@ templ PrintPage(p PrintBank) {
 			</div>
 		</body>
 	</html>
+}
+
+func pinPos(p PrintPoint) string {
+	pct := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) + "%" }
+	return "left:" + pct(p.X) + ";top:" + pct(p.Y)
+}
+
+templ printChoices(opts []PrintOption) {
+	if len(opts) > 0 {
+		<ol class="opts">
+			for _, o := range opts {
+				<li>
+					<span>{ o.Key }.</span>
+					<div>
+						@templ.Raw(safeRich(o.Text))
+						if o.MediaID != "" {
+							<img class="media" src={ templ.SafeURL(paths.Admin + "/media/" + o.MediaID + "/file") } alt="Gambar opsi"/>
+						}
+					</div>
+				</li>
+			}
+		</ol>
+	}
+}
+
+func joinRich(xs []string) string {
+	out := make([]string, len(xs))
+	for i, x := range xs {
+		out[i] = safeRich(x)
+	}
+	return strings.Join(out, ", ")
 }

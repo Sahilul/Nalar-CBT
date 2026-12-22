@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 
 	"nalar/internal/db/gen"
-	"nalar/internal/domain/attempt"
 	"nalar/internal/http/authmw"
 	"nalar/internal/paths"
 	"nalar/internal/service"
@@ -177,6 +176,10 @@ func (a *App) handleCorrectionSave(c *fiber.Ctx) error {
 	if !a.canCorrect(c, att.ScheduleID) {
 		return apiErr(c, fiber.StatusForbidden, "FORBIDDEN", "Jadwal ini bukan mapel yang Anda koreksi")
 	}
+	submittedAt, terr := time.Parse(time.RFC3339Nano, c.FormValue("submitted_at"))
+	if terr != nil {
+		return staleReview(c)
+	}
 	note := c.FormValue("note")
 	agreed := c.FormValue("agreed") != "false"
 	// Simpan koreksi dan hitung ulang nilai di bawah kunci per attempt, supaya
@@ -184,20 +187,21 @@ func (a *App) handleCorrectionSave(c *fiber.Ctx) error {
 	// hitungan dari koreksi lama.
 	var row service.EssayReviewRow
 	err = a.exams.WithAttemptLock(c.UserContext(), attemptID, func(ex *service.ExamService, q *gen.Queries) error {
+		cs := a.corrections.WithQueries(q)
+		if err := cs.LockSubmission(c.UserContext(), attemptID, submittedAt); err != nil {
+			return err
+		}
 		var serr error
-		row, serr = a.corrections.WithQueries(q).SaveReview(c.UserContext(), attemptID, questionID, uid, score, note, agreed)
+		row, serr = cs.SaveReview(c.UserContext(), attemptID, questionID, uid, score, note, agreed)
 		if serr != nil {
 			return serr
 		}
-		// Hitung ulang nilai akhir bila ujian sudah dikumpulkan.
-		if att.Status == attempt.StatusSubmitted || att.Status == attempt.StatusGraded {
-			// Attempt yang baru di-reset tidak dinilai; koreksinya tetap disimpan.
-			if _, _, gerr := ex.Grade(c.UserContext(), attemptID); gerr != nil && !errors.Is(gerr, service.ErrNotSubmitted) {
-				return gerr
-			}
-		}
-		return nil
+		_, _, gerr := ex.Grade(c.UserContext(), attemptID)
+		return gerr
 	})
+	if errors.Is(err, service.ErrStaleReview) {
+		return staleReview(c)
+	}
 	if err != nil {
 		a.log.Warn("simpan koreksi gagal", "attempt_id", attemptID, "err", err)
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menyimpan nilai")
@@ -208,6 +212,11 @@ func (a *App) handleCorrectionSave(c *fiber.Ctx) error {
 		"score":       score,
 	})
 	return apiOK(c, fiber.Map{"review": row})
+}
+
+func staleReview(c *fiber.Ctx) error {
+	return apiErr(c, fiber.StatusConflict, "STALE_ATTEMPT",
+		"Nilai tidak disimpan: peserta di-reset atau sudah mengerjakan ulang. Muat ulang halaman untuk melihat jawaban terbarunya.")
 }
 
 // handleCorrectionReviews menampilkan log koreksi satu attempt.

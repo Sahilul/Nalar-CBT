@@ -184,6 +184,9 @@ func (a *App) handleStudentUpdate(c *fiber.Ctx) error {
 func (a *App) handleStudentDelete(c *fiber.Ctx) error {
 	ids := collectIDs(c)
 	if err := a.students.Delete(c.UserContext(), ids); err != nil {
+		if errors.Is(err, service.ErrValidation) {
+			return c.Redirect(paths.Admin+"/peserta?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		}
 		return err
 	}
 	a.audit(c, "student.delete", "", map[string]any{"count": len(ids)})
