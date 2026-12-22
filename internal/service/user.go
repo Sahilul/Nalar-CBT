@@ -331,17 +331,14 @@ func (s *UserService) Roles(ctx context.Context) ([]gen.Role, error) {
 
 // ProfileInput adalah data form profil milik sendiri.
 type ProfileInput struct {
-	Name            string
-	Email           string
-	CurrentPassword string
-	NewPassword     string
+	Name        string
+	Email       string
+	NewPassword string
 }
 
-// ErrWrongPassword menandakan password lama tidak cocok.
-var ErrWrongPassword = errors.New("password lama salah")
-
 // UpdateProfile mengubah nama/email dan (opsional) password milik sendiri.
-// Role dan status aktif tidak dapat diubah lewat jalur ini.
+// Role dan status aktif tidak dapat diubah lewat jalur ini. Password lama
+// sengaja tidak diminta.
 func (s *UserService) UpdateProfile(ctx context.Context, id uuid.UUID, in ProfileInput) error {
 	if strings.TrimSpace(in.Name) == "" {
 		return fmt.Errorf("%w: nama wajib", ErrValidation)
@@ -353,14 +350,8 @@ func (s *UserService) UpdateProfile(ctx context.Context, id uuid.UUID, in Profil
 		}
 		return err
 	}
-	if in.NewPassword != "" {
-		if len(in.NewPassword) < 8 {
-			return fmt.Errorf("%w: password baru minimal 8 karakter", ErrValidation)
-		}
-		ok, verr := auth.VerifyPassword(in.CurrentPassword, cur.PasswordHash)
-		if verr != nil || !ok {
-			return ErrWrongPassword
-		}
+	if in.NewPassword != "" && len(in.NewPassword) < 8 {
+		return fmt.Errorf("%w: password baru minimal 8 karakter", ErrValidation)
 	}
 	err = s.q.UpdateUser(ctx, gen.UpdateUserParams{
 		ID:       id,

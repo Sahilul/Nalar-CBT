@@ -566,7 +566,7 @@ SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
        COALESCE(r.name, '') AS room_name,
        COALESCE(ss.name, '') AS session_name,
        COALESCE(m.seat_no, 0)::int AS seat_no,
-       s.photo_path
+       s.photo_path, s.password
 FROM event_room_members m
 JOIN event_rooms r ON r.id = m.room_id
 JOIN students s ON s.id = m.student_id
@@ -594,6 +594,7 @@ type ListEventParticipantsRow struct {
 	SessionName string    `json:"session_name"`
 	SeatNo      int32     `json:"seat_no"`
 	PhotoPath   string    `json:"photo_path"`
+	Password    string    `json:"password"`
 }
 
 // Anggota ruang event beserta sesi peserta. session_id kosong (uuid nol)
@@ -617,6 +618,7 @@ func (q *Queries) ListEventParticipants(ctx context.Context, arg ListEventPartic
 			&i.SessionName,
 			&i.SeatNo,
 			&i.PhotoPath,
+			&i.Password,
 		); err != nil {
 			return nil, err
 		}

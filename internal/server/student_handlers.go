@@ -24,7 +24,6 @@ func (a *App) registerStudentRoutes(admin fiber.Router) {
 	g.Post("/hapus", authmw.RequirePerm("peserta.delete"), a.handleStudentDelete)
 	g.Post("/aktif", authmw.RequirePerm("peserta.update"), a.handleStudentActivate)
 	g.Post("/nonaktif", authmw.RequirePerm("peserta.update"), a.handleStudentDeactivate)
-	g.Post("/regenerate", authmw.RequirePerm("peserta.update"), a.handleStudentRegenerate)
 	a.registerStudentExcelRoutes(g)
 }
 
@@ -84,8 +83,6 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 			{Label: "Aktifkan", Method: "post", Href: paths.Admin + "/peserta/aktif", Perm: "peserta.update"},
 			{Label: "Nonaktifkan", Method: "post", Href: paths.Admin + "/peserta/nonaktif", Perm: "peserta.update",
 				Confirm: "Nonaktifkan peserta terpilih? Peserta ini tidak bisa login sampai diaktifkan lagi."},
-			{Label: "Buat password baru (.xlsx)", Method: "post", Href: paths.Admin + "/peserta/regenerate", Perm: "peserta.update",
-				Confirm: "Buat password baru untuk peserta terpilih? Password lama dan kartu yang sudah dicetak tidak berlaku lagi."},
 			{Label: "Hapus terpilih", Method: "delete", Perm: "peserta.delete", Danger: true},
 		},
 		Query:             q,
@@ -103,7 +100,7 @@ func (a *App) handleStudentList(c *fiber.Ctx) error {
 		Uploads: []web.TableUpload{
 			{Label: "Upload foto", Title: "Upload foto peserta", URL: paths.Admin + "/peserta/foto-upload", Perm: "peserta.update", Accept: ".zip", Dialog: true, Submit: "Upload",
 				Note: "Berkas .zip berisi foto jpg, jpeg, atau png, maksimal 100 MB. Nama tiap foto sama dengan no ujian, mis. 2024001.jpg."},
-			{Label: "Import Excel", Title: "Import peserta", URL: paths.Admin + "/peserta/import", Template: paths.Admin + "/peserta/template", Perm: "peserta.create", Accept: ".xlsx", Note: "No Ujian, Nama, dan Kode Sesi wajib diisi. No Ujian harus unik; Kode Sesi sesuai Master > Sesi.", Staged: true},
+			{Label: "Import Excel", Title: "Import peserta", URL: paths.Admin + "/peserta/import", Template: paths.Admin + "/peserta/template", Perm: "peserta.create", Accept: ".xlsx", Note: "No Ujian, Nama, dan Kode Sesi wajib diisi. No Ujian harus unik; Kode Sesi sesuai Master > Sesi. Password kosong memakai " + service.DefaultStudentPassword + ".", Staged: true},
 		},
 		Filters: []web.TableFilter{
 			{Name: "major_id", Label: "jurusan", Value: f.MajorID, Options: a.majorFilterOpts(c)},
@@ -162,6 +159,7 @@ func (a *App) handleStudentEdit(c *fiber.Ctx) error {
 		ReligionID: s.ReligionID,
 		IsActive:   s.IsActive,
 		SessionID:  s.SessionID,
+		Password:   s.Password,
 	}, "")
 }
 
@@ -211,23 +209,6 @@ func (a *App) setStudentsActive(c *fiber.Ctx, active bool) error {
 	}
 	a.audit(c, "student.set_active", "", map[string]any{"count": len(ids), "active": active})
 	return c.Redirect(paths.Admin+"/peserta?ok="+url.QueryEscape(msg), fiber.StatusSeeOther)
-}
-
-// handleStudentRegenerate membuat password baru untuk peserta terpilih dan
-// langsung mengunduhkan daftarnya (No Ujian, Nama, Password) sebagai xlsx.
-// Password tidak disimpan dalam bentuk terbaca, jadi berkas ini satu-satunya
-// salinan.
-func (a *App) handleStudentRegenerate(c *fiber.Ctx) error {
-	ids := collectIDs(c)
-	if len(ids) == 0 {
-		return c.Redirect(paths.Admin+"/peserta?err="+url.QueryEscape("Pilih peserta yang passwordnya mau dibuat ulang."), fiber.StatusSeeOther)
-	}
-	creds, err := a.students.RegeneratePasswords(c.UserContext(), ids)
-	if err != nil {
-		return err
-	}
-	a.audit(c, "student.regenerate_password", "", map[string]any{"count": len(creds)})
-	return sendCredentials(c, creds, "password-peserta")
 }
 
 func (a *App) renderStudentForm(c *fiber.Ctx, s *web.StudentFormView, errMsg string) error {
@@ -303,5 +284,6 @@ func studentViewFrom(in service.StudentInput) *web.StudentFormView {
 		ReligionID: in.ReligionID,
 		IsActive:   in.IsActive,
 		SessionID:  in.SessionID,
+		Password:   in.Password,
 	}
 }

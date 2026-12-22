@@ -8,20 +8,19 @@ type PrintCard struct {
 	RoomName    string
 	SessionName string
 	PhotoURL    string // kosong: kotak tempel foto
-	Password    string // hanya varian password baru
+	Password    string // kosong: titik-titik untuk ditulis tangan
 }
 
 // PrintCards adalah data lembar kartu peserta (8 kartu per halaman A4).
 type PrintCards struct {
-	School       PrintSchool
-	EventName    string
-	LoginHost    string
-	HeadTitle    string
-	HeadName     string
-	HeadNIP      string
-	Back         string
-	WithPassword bool
-	Cards        []PrintCard
+	School    PrintSchool
+	EventName string
+	LoginHost string
+	HeadTitle string
+	HeadName  string
+	HeadNIP   string
+	Back      string
+	Cards     []PrintCard
 }
 
 const cardsPerPage = 8
@@ -70,7 +69,7 @@ templ PrintCardsPage(p PrintCards) {
 				.k-info { min-width: 0; flex: 1; }
 				.k-label { font-size: 6.5pt; color: #555; }
 				.k-no { font-family: ui-monospace, Consolas, "Liberation Mono", monospace; font-size: 15pt; font-weight: bold; line-height: 1.1; }
-				.k-fields { display: grid; grid-template-columns: 13mm 1fr; gap: 0.5mm 1.5mm; margin: 1.2mm 0 0; font-size: 8pt; line-height: 1.2; }
+				.k-fields { display: grid; grid-template-columns: 14.5mm 1fr; gap: 0.5mm 1.5mm; margin: 1.2mm 0 0; font-size: 8pt; line-height: 1.2; }
 				.k-fields dt { color: #555; }
 				.k-fields dd { margin: 0; font-weight: bold; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 				.k-pass { font-family: ui-monospace, Consolas, "Liberation Mono", monospace; font-size: 10pt; }
@@ -139,10 +138,8 @@ templ printCard(p PrintCards, c PrintCard) {
 							{ " · " + c.SessionName }
 						}
 					</dd>
-					if p.WithPassword {
-						<dt>Password</dt>
-						<dd class="k-pass">{ c.Password }</dd>
-					}
+					<dt>Password</dt>
+					<dd class="k-pass">{ orDots(c.Password, "............") }</dd>
 				</dl>
 			</div>
 		</div>

@@ -45,10 +45,9 @@ func (a *App) handleProfileSave(c *fiber.Ctx) error {
 		return fiber.ErrUnauthorized
 	}
 	in := service.ProfileInput{
-		Name:            c.FormValue("name"),
-		Email:           c.FormValue("email"),
-		CurrentPassword: c.FormValue("current_password"),
-		NewPassword:     c.FormValue("new_password"),
+		Name:        c.FormValue("name"),
+		Email:       c.FormValue("email"),
+		NewPassword: c.FormValue("new_password"),
 	}
 	if err := a.users.UpdateProfile(c.UserContext(), id, in); err != nil {
 		if fromModal(c) {
@@ -100,8 +99,6 @@ func (a *App) renderProfile(c *fiber.Ctx, sess auth.Session, u service.UserView,
 
 func profileErrMsg(err error) string {
 	switch {
-	case errors.Is(err, service.ErrWrongPassword):
-		return "Password lama salah"
 	case errors.Is(err, service.ErrValidation):
 		return err.Error()
 	case errors.Is(err, service.ErrUsernameTaken):

@@ -51,8 +51,8 @@ func (q *Queries) CountStudents(ctx context.Context, arg CountStudentsParams) (i
 }
 
 const createStudent = `-- name: CreateStudent :one
-INSERT INTO students (exam_no, name, major_id, religion_id, password_hash, is_active, session_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id
+INSERT INTO students (exam_no, name, major_id, religion_id, password_hash, is_active, session_id, password)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id
 `
 
 type CreateStudentParams struct {
@@ -63,6 +63,7 @@ type CreateStudentParams struct {
 	PasswordHash string      `json:"password_hash"`
 	IsActive     bool        `json:"is_active"`
 	SessionID    pgtype.UUID `json:"session_id"`
+	Password     string      `json:"password"`
 }
 
 func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (uuid.UUID, error) {
@@ -74,6 +75,7 @@ func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (u
 		arg.PasswordHash,
 		arg.IsActive,
 		arg.SessionID,
+		arg.Password,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -92,7 +94,8 @@ func (q *Queries) DeleteStudents(ctx context.Context, dollar_1 []uuid.UUID) erro
 const getStudent = `-- name: GetStudent :one
 SELECT s.id, s.exam_no, s.name, s.major_id, m.name AS major_name,
        s.religion_id, r.name AS religion_name, s.is_active, s.photo_path,
-       s.created_at, s.updated_at, s.session_id, ses.name AS session_name
+       s.created_at, s.updated_at, s.session_id, ses.name AS session_name,
+       s.password
 FROM students s
 LEFT JOIN majors m ON m.id = s.major_id
 LEFT JOIN religions r ON r.id = s.religion_id
@@ -114,6 +117,7 @@ type GetStudentRow struct {
 	UpdatedAt    time.Time   `json:"updated_at"`
 	SessionID    pgtype.UUID `json:"session_id"`
 	SessionName  pgtype.Text `json:"session_name"`
+	Password     string      `json:"password"`
 }
 
 func (q *Queries) GetStudent(ctx context.Context, id uuid.UUID) (GetStudentRow, error) {
@@ -133,6 +137,7 @@ func (q *Queries) GetStudent(ctx context.Context, id uuid.UUID) (GetStudentRow, 
 		&i.UpdatedAt,
 		&i.SessionID,
 		&i.SessionName,
+		&i.Password,
 	)
 	return i, err
 }
@@ -324,20 +329,26 @@ func (q *Queries) SetStudentsActive(ctx context.Context, arg SetStudentsActivePa
 
 const updateStudent = `-- name: UpdateStudent :exec
 UPDATE students
-SET exam_no = $2, name = $3, major_id = $4, religion_id = $5, is_active = $6, session_id = $7, updated_at = now()
+SET exam_no = $2, name = $3, major_id = $4, religion_id = $5, is_active = $6, session_id = $7,
+    password = COALESCE($8, password),
+    password_hash = COALESCE($9, password_hash),
+    updated_at = now()
 WHERE id = $1
 `
 
 type UpdateStudentParams struct {
-	ID         uuid.UUID   `json:"id"`
-	ExamNo     string      `json:"exam_no"`
-	Name       string      `json:"name"`
-	MajorID    pgtype.UUID `json:"major_id"`
-	ReligionID pgtype.Int2 `json:"religion_id"`
-	IsActive   bool        `json:"is_active"`
-	SessionID  pgtype.UUID `json:"session_id"`
+	ID           uuid.UUID   `json:"id"`
+	ExamNo       string      `json:"exam_no"`
+	Name         string      `json:"name"`
+	MajorID      pgtype.UUID `json:"major_id"`
+	ReligionID   pgtype.Int2 `json:"religion_id"`
+	IsActive     bool        `json:"is_active"`
+	SessionID    pgtype.UUID `json:"session_id"`
+	Password     pgtype.Text `json:"password"`
+	PasswordHash pgtype.Text `json:"password_hash"`
 }
 
+// password dan password_hash NULL berarti password tidak diubah.
 func (q *Queries) UpdateStudent(ctx context.Context, arg UpdateStudentParams) error {
 	_, err := q.db.Exec(ctx, updateStudent,
 		arg.ID,
@@ -347,21 +358,9 @@ func (q *Queries) UpdateStudent(ctx context.Context, arg UpdateStudentParams) er
 		arg.ReligionID,
 		arg.IsActive,
 		arg.SessionID,
+		arg.Password,
+		arg.PasswordHash,
 	)
-	return err
-}
-
-const updateStudentPassword = `-- name: UpdateStudentPassword :exec
-UPDATE students SET password_hash = $2, updated_at = now() WHERE id = $1
-`
-
-type UpdateStudentPasswordParams struct {
-	ID           uuid.UUID `json:"id"`
-	PasswordHash string    `json:"password_hash"`
-}
-
-func (q *Queries) UpdateStudentPassword(ctx context.Context, arg UpdateStudentPasswordParams) error {
-	_, err := q.db.Exec(ctx, updateStudentPassword, arg.ID, arg.PasswordHash)
 	return err
 }
 

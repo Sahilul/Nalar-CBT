@@ -14,8 +14,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"nalar/internal/auth"
 	"nalar/internal/domain/question"
 	"nalar/internal/richtext"
+	"nalar/internal/service"
 )
 
 // Stats adalah ringkasan hasil impor.
@@ -142,7 +144,12 @@ func (im *Importer) RunReader(ctx context.Context, r io.Reader) (Stats, error) {
 		st.Subjects++
 	}
 
-	// Peserta.
+	// Peserta. Password aplikasi lama tersimpan sebagai hash bcrypt, jadi semua
+	// peserta memakai password bawaan.
+	hash, err := auth.HashPassword(service.DefaultStudentPassword)
+	if err != nil {
+		return st, err
+	}
 	for _, v := range rows["pesertas"] {
 		// id, sesi, no_ujian, agama_id, jurusan_id, nama, password, api_token,
 		// status, block_reason, antiblock, created_at, updated_at, ava, blocked_at
@@ -156,8 +163,8 @@ func (im *Importer) RunReader(ctx context.Context, r io.Reader) (Stats, error) {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO students (exam_no, name, password_hash) VALUES ($1, $2, $3)
-			ON CONFLICT (exam_no) DO NOTHING`, examNo, name, ""); err != nil {
+			INSERT INTO students (exam_no, name, password_hash, password) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (exam_no) DO NOTHING`, examNo, name, hash, service.DefaultStudentPassword); err != nil {
 			return st, fmt.Errorf("peserta %s: %w", examNo, err)
 		}
 		st.Students++

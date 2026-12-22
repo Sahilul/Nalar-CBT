@@ -373,8 +373,8 @@ type Querier interface {
 	UpdateMediaFolder(ctx context.Context, arg UpdateMediaFolderParams) error
 	UpdateQuestion(ctx context.Context, arg UpdateQuestionParams) error
 	UpdateQuestionBank(ctx context.Context, arg UpdateQuestionBankParams) error
+	// password dan password_hash NULL berarti password tidak diubah.
 	UpdateStudent(ctx context.Context, arg UpdateStudentParams) error
-	UpdateStudentPassword(ctx context.Context, arg UpdateStudentPasswordParams) error
 	UpdateStudentPhoto(ctx context.Context, arg UpdateStudentPhotoParams) error
 	UpdateSubject(ctx context.Context, arg UpdateSubjectParams) error
 	UpdateSupport(ctx context.Context, arg UpdateSupportParams) (Support, error)

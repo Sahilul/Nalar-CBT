@@ -406,6 +406,7 @@ type Participant struct {
 	SessionName string
 	SeatNo      int32
 	PhotoPath   string
+	Password    string // kosong bila hanya tersimpan sebagai hash
 }
 
 // ListParticipants mengambil peserta event, opsional difilter per ruang dan
@@ -431,6 +432,7 @@ func (s *EventService) ListParticipants(ctx context.Context, eventID, roomID, se
 			SessionName: r.SessionName,
 			SeatNo:      r.SeatNo,
 			PhotoPath:   r.PhotoPath,
+			Password:    r.Password,
 		})
 	}
 	return out, nil

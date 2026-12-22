@@ -110,26 +110,25 @@ func (s *StudentImporter) Check(ctx context.Context, data []byte, cols []excel.C
 // Progress dipanggil setiap satu baris selesai diproses.
 type Progress func(done, created int, fail *Issue)
 
-// ImportRows membuat peserta dari baris yang sudah diperiksa. Password yang
-// dibuat sistem (kolom Password kosong) dikembalikan, dipetakan ke no ujian.
-func (s *StudentImporter) ImportRows(ctx context.Context, rows []excel.Row, fn Progress) (int, []service.StudentCredential, error) {
-	var creds []service.StudentCredential
+// ImportRows membuat peserta dari baris yang sudah diperiksa dan
+// mengembalikan jumlah yang berhasil dibuat.
+func (s *StudentImporter) ImportRows(ctx context.Context, rows []excel.Row, fn Progress) (int, error) {
 	majors, err := s.students.MajorLookup(ctx)
 	if err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	religions, err := s.students.ReligionLookup(ctx)
 	if err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	sessions, err := s.students.SessionLookup(ctx)
 	if err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	created := 0
 	for i, row := range rows {
 		if err := ctx.Err(); err != nil {
-			return created, creds, err
+			return created, err
 		}
 		in := service.StudentInput{
 			ExamNo:     row.Get("exam_no"),
@@ -141,19 +140,16 @@ func (s *StudentImporter) ImportRows(ctx context.Context, rows []excel.Row, fn P
 			SessionID:  lookupCode(sessions, row.Get("sesi")),
 		}
 		var fail *Issue
-		if _, plain, err := s.students.Create(ctx, in); err != nil {
+		if _, _, err := s.students.Create(ctx, in); err != nil {
 			fail = &Issue{Row: row.Number, Kind: "gagal", ExamNo: in.ExamNo, Message: err.Error()}
 		} else {
 			created++
-			if strings.TrimSpace(in.Password) == "" {
-				creds = append(creds, service.StudentCredential{ExamNo: strings.TrimSpace(in.ExamNo), Name: strings.TrimSpace(in.Name), Password: plain})
-			}
 		}
 		if fn != nil {
 			fn(i+1, created, fail)
 		}
 	}
-	return created, creds, nil
+	return created, nil
 }
 
 func joinInts(v []int) string {

@@ -4,14 +4,14 @@ import "nalar/internal/paths"
 
 // StudentFormView adalah data form peserta.
 type StudentFormView struct {
-	ID           string
-	ExamNo       string
-	Name         string
-	MajorID      string
-	ReligionID   int16
-	IsActive     bool
-	SessionID    string
-	PasswordNote string
+	ID         string
+	ExamNo     string
+	Name       string
+	MajorID    string
+	ReligionID int16
+	IsActive   bool
+	SessionID  string
+	Password   string
 }
 
 // SelectOption adalah pilihan dropdown.
@@ -36,11 +36,6 @@ templ studentFormBody(s *StudentFormView, majors, religions, sessions []SelectOp
 		</h1>
 		if errMsg != "" {
 			<div class="alert alert-err mb-4">{ errMsg }</div>
-		}
-		if s != nil && s.PasswordNote != "" {
-			<div class="alert alert-warn mb-4">
-				Password: <span class="font-mono font-semibold">{ s.PasswordNote }</span>. Catat sekarang, password ini tidak ditampilkan lagi.
-			</div>
 		}
 		<form method="post" action={ studentFormAction(s) } class="card p-6 space-y-4">
 			@csrfField(csrf)
@@ -72,6 +67,24 @@ func studentName(s *StudentFormView) string {
 		return ""
 	}
 	return s.Name
+}
+
+func studentPassword(s *StudentFormView) string {
+	if s == nil {
+		return ""
+	}
+	return s.Password
+}
+
+// studentPasswordHint menjelaskan arti isian password yang dikosongkan.
+func studentPasswordHint(s *StudentFormView) string {
+	switch {
+	case s == nil || s.ID == "":
+		return "Kosongkan untuk memakai nalar123. Password tercetak di kartu ujian."
+	case s.Password == "":
+		return "Password lama tidak bisa ditampilkan. Isi untuk menggantinya."
+	}
+	return "Tercetak di kartu ujian. Kosongkan bila tidak diubah."
 }
 
 func studentActive(s *StudentFormView) bool {

@@ -24,19 +24,20 @@ func TestPrintCardsPassword(t *testing.T) {
 	if err := PrintCardsPage(p).Render(context.Background(), &buf); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(buf.String(), "rahasia1") || strings.Contains(buf.String(), "Password") {
-		t.Fatal("kartu biasa tidak boleh memuat password")
-	}
-	buf.Reset()
-	p.WithPassword = true
-	if err := PrintCardsPage(p).Render(context.Background(), &buf); err != nil {
-		t.Fatal(err)
-	}
 	out := buf.String()
 	for _, want := range []string{"rahasia1", "Tempel foto 3×4", "NIP ........................"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("kartu password tidak memuat %q", want)
+			t.Errorf("kartu tidak memuat %q", want)
 		}
+	}
+	// Password lama yang hanya tersimpan sebagai hash: titik-titik.
+	buf.Reset()
+	p.Cards[0].Password = ""
+	if err := PrintCardsPage(p).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `<dd class="k-pass">............</dd>`) {
+		t.Error("kartu tanpa password seharusnya memuat titik-titik")
 	}
 }
 

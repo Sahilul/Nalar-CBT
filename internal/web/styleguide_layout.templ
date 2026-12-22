@@ -88,7 +88,6 @@ templ sgTable() {
 			@tableMenu(TableMenu{Label: "Cetak kartu", Icon: "printer", Items: []TableMenuItem{
 				{Label: "Semua hasil saringan", Icon: "users", Href: "#tabel", NewTab: true},
 				{Label: "Peserta terpilih", Icon: "check", Href: "#tabel", Selected: true, NewTab: true},
-				{Label: "Peserta terpilih dengan password baru", Icon: "key", Href: "#tabel", Selected: true, Confirm: "Buat password baru untuk peserta terpilih lalu cetak kartunya? Password lama dan kartu lama tidak berlaku lagi."},
 			}}, func(string) bool { return true })
 			@RowMenu("Cetak", "printer", []TableMenuItem{
 				{Label: "Berita acara", Icon: "clipboard", Href: "#tabel", NewTab: true},

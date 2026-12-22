@@ -21,7 +21,6 @@ func (a *App) registerKartuRoutes(admin fiber.Router) {
 	g.Get("/foto/:id", a.handleStudentPhoto)
 	g.Get("/cetak", authmw.RequirePerm("kartu.print"), a.handleKartuPrint)
 	g.Post("/cetak", authmw.RequirePerm("kartu.print"), a.handleKartuPrint)
-	g.Post("/cetak-password", authmw.RequirePerm("kartu.print"), authmw.RequirePerm("peserta.regenerate"), a.handleKartuPrintPassword)
 }
 
 // pickEvent memilih event dari ?event_id. Bila kosong atau tidak dikenal:
@@ -200,8 +199,11 @@ func (a *App) handleKartuList(c *fiber.Ctx) error {
 		cfg.EmptyText = "Tidak ada peserta yang cocok dengan saringan."
 	}
 	cfg.Total = int64(len(parts))
-	noPhoto := 0
+	noPhoto, noPass := 0, 0
 	for _, p := range parts {
+		if p.Password == "" {
+			noPass++
+		}
 		if p.PhotoPath == "" {
 			noPhoto++
 		}
@@ -228,17 +230,14 @@ func (a *App) handleKartuList(c *fiber.Ctx) error {
 		Items: []web.TableMenuItem{
 			{Label: "Semua hasil saringan", Icon: "users", Href: printURL + "?" + f.query(c).Encode(), NewTab: true},
 			{Label: "Peserta terpilih", Icon: "check", Href: printURL + "?event_id=" + eventID, Selected: true, NewTab: true},
-			{Label: "Peserta terpilih dengan password baru", Icon: "key", Perm: "peserta.regenerate",
-				Href: paths.Admin + "/kartu/cetak-password?event_id=" + eventID, Selected: true,
-				Confirm: "Buat password baru untuk peserta terpilih lalu cetak kartunya? Password lama dan kartu yang sudah dicetak tidak berlaku lagi."},
 		},
 	}}
 	withoutRoom, err := a.events.CountStudentsWithoutRoom(c.UserContext(), f.Event.ID)
 	if err != nil {
 		return err
 	}
-	if withoutRoom > 0 || noPhoto > 0 {
-		cfg.Notice = web.KartuNoticeText(web.KartuNotice{EventID: eventID, WithoutRoom: withoutRoom, WithoutPhoto: noPhoto}, can)
+	if withoutRoom > 0 || noPhoto > 0 || noPass > 0 {
+		cfg.Notice = web.KartuNoticeText(web.KartuNotice{EventID: eventID, WithoutRoom: withoutRoom, WithoutPhoto: noPhoto, WithoutPassword: noPass}, can)
 	}
 	return renderHTML(c, web.KartuPage(view, groups, can, cfg))
 }
@@ -277,6 +276,7 @@ func printCard(p service.Participant) web.PrintCard {
 		MajorName:   p.MajorName,
 		RoomName:    p.RoomName,
 		SessionName: p.SessionName,
+		Password:    p.Password,
 	}
 	if p.PhotoPath != "" {
 		pc.PhotoURL = paths.Admin + "/kartu/foto/" + p.StudentID.String()
@@ -308,6 +308,8 @@ func (a *App) handleKartuPrint(c *fiber.Ctx) error {
 		p.Cards = append(p.Cards, printCard(pt))
 	}
 	a.audit(c, "kartu.print", f.Event.ID.String(), map[string]any{"count": len(p.Cards)})
+	// Kartu memuat password, jadi halamannya tidak disimpan di cache.
+	c.Set(fiber.HeaderCacheControl, "no-store")
 	return renderHTML(c, web.PrintCardsPage(p))
 }
 
@@ -329,50 +331,6 @@ func (a *App) selectedParticipants(c *fiber.Ctx, eventID uuid.UUID, ids []uuid.U
 		}
 	}
 	return out, nil
-}
-
-// handleKartuPrintPassword membuat password baru untuk peserta terpilih lalu
-// mencetak kartunya beserta password itu. Password tidak tersimpan dalam
-// bentuk terbaca, jadi lembar ini satu-satunya salinan; halaman tidak boleh
-// disimpan di cache.
-func (a *App) handleKartuPrintPassword(c *fiber.Ctx) error {
-	f, _, err := a.kartuFilterFrom(c)
-	if err != nil {
-		return err
-	}
-	if f.Event == nil {
-		return fiber.NewError(fiber.StatusNotFound, "event tidak ditemukan")
-	}
-	parts, err := a.selectedParticipants(c, f.Event.ID, collectIDs(c))
-	if err != nil {
-		return err
-	}
-	back := paths.Admin + "/kartu?event_id=" + f.Event.ID.String()
-	if len(parts) == 0 {
-		return c.Redirect(back+"&err="+url.QueryEscape("Pilih peserta yang kartunya mau dicetak dengan password baru."), fiber.StatusSeeOther)
-	}
-	ids := make([]uuid.UUID, 0, len(parts))
-	for _, p := range parts {
-		ids = append(ids, p.StudentID)
-	}
-	creds, err := a.students.RegeneratePasswords(c.UserContext(), ids)
-	if err != nil {
-		return err
-	}
-	pass := make(map[string]string, len(creds))
-	for _, cr := range creds {
-		pass[cr.ExamNo] = cr.Password
-	}
-	a.audit(c, "student.regenerate_password", f.Event.ID.String(), map[string]any{"count": len(creds), "source": "kartu"})
-	p := a.kartuSheet(c, f.Event)
-	p.WithPassword = true
-	for _, pt := range parts {
-		card := printCard(pt)
-		card.Password = pass[pt.ExamNo]
-		p.Cards = append(p.Cards, card)
-	}
-	c.Set(fiber.HeaderCacheControl, "no-store")
-	return renderHTML(c, web.PrintCardsPage(p))
 }
 
 func photoBadge(path string) string {

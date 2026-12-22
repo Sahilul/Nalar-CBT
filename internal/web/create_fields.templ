@@ -91,12 +91,11 @@ templ StudentFields(p string, s *StudentFormView, majors, religions, sessions []
 			}
 		</div>
 	</div>
-	if s == nil || s.ID == "" {
-		<div>
-			<label for={ p + "-stu-pw" } class="label">Password</label>
-			<input id={ p + "-stu-pw" } name="password" type="text" placeholder="kosongkan untuk dibuat otomatis" autocomplete="off" class="field w-full"/>
-		</div>
-	}
+	<div>
+		<label for={ p + "-stu-pw" } class="label">Password</label>
+		<input id={ p + "-stu-pw" } name="password" type="text" value={ studentPassword(s) } autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby={ p + "-stu-pw-hint" } class="field w-full"/>
+		<p id={ p + "-stu-pw-hint" } class="mt-1.5 text-xs text-slate-500">{ studentPasswordHint(s) }</p>
+	</div>
 	<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
 		<input type="checkbox" name="is_active" value="1" checked?={ studentActive(s) } class="chk"/>
 		Aktif
@@ -251,16 +250,10 @@ templ ProfileFields(p string, v ProfileView) {
 	</div>
 	<div class="border-t border-slate-100 pt-4">
 		<p class="text-xs font-bold uppercase tracking-wide text-slate-500">Ganti password</p>
-		<p class="mt-1 text-sm text-slate-600">Kosongkan kedua kolom bila tidak ingin mengganti.</p>
+		<p class="mt-1 text-sm text-slate-600">Minimal 8 karakter. Kosongkan bila tidak ingin mengganti.</p>
 	</div>
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-		<div>
-			<label for={ p + "-prf-cur" } class="label">Password lama</label>
-			<input id={ p + "-prf-cur" } name="current_password" type="password" autocomplete="current-password" class="field w-full"/>
-		</div>
-		<div>
-			<label for={ p + "-prf-new" } class="label">Password baru</label>
-			<input id={ p + "-prf-new" } name="new_password" type="password" autocomplete="new-password" class="field w-full"/>
-		</div>
+	<div>
+		<label for={ p + "-prf-new" } class="label">Password baru</label>
+		<input id={ p + "-prf-new" } name="new_password" type="password" autocomplete="new-password" class="field w-full"/>
 	</div>
 }

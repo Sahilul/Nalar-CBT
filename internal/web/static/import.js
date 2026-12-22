@@ -119,12 +119,7 @@
       "<h3 tabindex=\"-1\">" + (j.status === "putus" ? "Progres import terputus" : j.status === "gagal" ? "Import terhenti" : fail ? "Import selesai dengan catatan" : "Import selesai") + "</h3>" +
       "<p>" + (j.message ? esc(j.message) : fmt(j.created) + " peserta baru tersimpan" + (sec ? " dalam " + fmt(sec) + " detik" : "") + ".") + "</p></div></div>";
     var stats = j.status === "putus" ? "" : "<div class=\"imp-stats\">" + stat(j.total, "Diproses") + stat(j.created, "Dibuat", "ok") + stat(j.failed, "Gagal", j.failed ? "bad" : "") + "</div>";
-    // Password buatan sistem: berkas sekali unduh, berlaku 30 menit.
-    var pw = j.password_url
-      ? "<div class=\"alert alert-ok\">" + fmt(j.passwords) + " peserta mendapat password buatan sistem. Unduh daftarnya sekarang, berkas hanya bisa diunduh sekali.</div>" +
-        "<p><a class=\"btn btn-primary\" href=\"" + esc(j.password_url) + "\" download>Unduh daftar password (.xlsx)</a></p>"
-      : "";
-    show(f, head + stats + issueTable(j.errors, "Baris gagal") + pw +
+    show(f, head + stats + issueTable(j.errors, "Baris gagal") +
       "<div class=\"imp-actions\"><button type=\"button\" class=\"btn btn-secondary\" data-imp-act=\"again\">Import lagi</button>" +
       "<button type=\"button\" class=\"btn btn-primary\" data-imp-act=\"finish\">Selesai</button></div>");
   }

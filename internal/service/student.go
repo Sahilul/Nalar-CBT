@@ -2,11 +2,8 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
-	"math/big"
-	"sort"
 	"strings"
 	"time"
 
@@ -18,6 +15,10 @@ import (
 	"nalar/internal/auth"
 	"nalar/internal/db/gen"
 )
+
+// DefaultStudentPassword dipakai bila password peserta baru dikosongkan, di
+// form maupun di Excel.
+const DefaultStudentPassword = "nalar123"
 
 // Student adalah peserta ujian.
 type Student struct {
@@ -34,6 +35,9 @@ type Student struct {
 	UpdatedAt    string
 	SessionID    string
 	SessionName  string
+	// Password hanya diisi oleh Get; kosong bila password lama hanya
+	// tersimpan sebagai hash.
+	Password string
 }
 
 // StudentInput adalah masukan peserta. SessionID kosong berarti sesi master
@@ -137,7 +141,8 @@ func (s *StudentService) Get(ctx context.Context, id uuid.UUID) (Student, error)
 	return studentFromGetRow(r), nil
 }
 
-// Create membuat peserta baru dan mengembalikan password cetak.
+// Create membuat peserta baru dan mengembalikan passwordnya. Password kosong
+// diganti DefaultStudentPassword.
 func (s *StudentService) Create(ctx context.Context, in StudentInput) (uuid.UUID, string, error) {
 	in.ExamNo, in.Name = strings.TrimSpace(in.ExamNo), strings.TrimSpace(in.Name)
 	if in.ExamNo == "" || in.Name == "" {
@@ -145,11 +150,7 @@ func (s *StudentService) Create(ctx context.Context, in StudentInput) (uuid.UUID
 	}
 	plain := strings.TrimSpace(in.Password)
 	if plain == "" {
-		var err error
-		plain, err = GeneratePassword(8)
-		if err != nil {
-			return uuid.Nil, "", err
-		}
+		plain = DefaultStudentPassword
 	}
 	hash, err := auth.HashPassword(plain)
 	if err != nil {
@@ -175,6 +176,7 @@ func (s *StudentService) Create(ctx context.Context, in StudentInput) (uuid.UUID
 		PasswordHash: hash,
 		IsActive:     in.IsActive,
 		SessionID:    sid,
+		Password:     plain,
 	})
 	if err != nil {
 		if IsUniqueViolation(err) {
@@ -188,7 +190,7 @@ func (s *StudentService) Create(ctx context.Context, in StudentInput) (uuid.UUID
 	return id, plain, nil
 }
 
-// Update mengubah peserta.
+// Update mengubah peserta. Password kosong berarti tidak diubah.
 func (s *StudentService) Update(ctx context.Context, id uuid.UUID, in StudentInput) error {
 	in.ExamNo, in.Name = strings.TrimSpace(in.ExamNo), strings.TrimSpace(in.Name)
 	if in.ExamNo == "" || in.Name == "" {
@@ -206,6 +208,14 @@ func (s *StudentService) Update(ctx context.Context, id uuid.UUID, in StudentInp
 	if err != nil {
 		return err
 	}
+	var pass, hash pgtype.Text
+	if plain := strings.TrimSpace(in.Password); plain != "" {
+		h, err := auth.HashPassword(plain)
+		if err != nil {
+			return err
+		}
+		pass, hash = pgtype.Text{String: plain, Valid: true}, pgtype.Text{String: h, Valid: true}
+	}
 	err = s.q.UpdateStudent(ctx, gen.UpdateStudentParams{
 		ID:         id,
 		ExamNo:     in.ExamNo,
@@ -214,6 +224,9 @@ func (s *StudentService) Update(ctx context.Context, id uuid.UUID, in StudentInp
 		ReligionID: rid,
 		IsActive:   in.IsActive,
 		SessionID:  sid,
+
+		Password:     pass,
+		PasswordHash: hash,
 	})
 	if err != nil && IsUniqueViolation(err) {
 		return fmt.Errorf("%w: no ujian sudah dipakai", ErrValidation)
@@ -240,43 +253,6 @@ func (s *StudentService) SetActive(ctx context.Context, ids []uuid.UUID, active 
 	return s.q.SetStudentsActive(ctx, gen.SetStudentsActiveParams{Column1: ids, IsActive: active})
 }
 
-// StudentCredential adalah password peserta yang baru dibuat sistem, untuk
-// dibagikan ke peserta (diunduh admin sekali sebagai xlsx).
-type StudentCredential struct {
-	ExamNo   string
-	Name     string
-	Password string
-}
-
-// RegeneratePasswords membuat password baru untuk peserta terpilih dan
-// mengembalikannya urut nomor ujian. Peserta yang tidak ditemukan dilewati.
-func (s *StudentService) RegeneratePasswords(ctx context.Context, ids []uuid.UUID) ([]StudentCredential, error) {
-	out := make([]StudentCredential, 0, len(ids))
-	for _, id := range ids {
-		st, err := s.q.GetStudent(ctx, id)
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue
-			}
-			return nil, err
-		}
-		plain, err := GeneratePassword(8)
-		if err != nil {
-			return nil, err
-		}
-		hash, err := auth.HashPassword(plain)
-		if err != nil {
-			return nil, err
-		}
-		if err := s.q.UpdateStudentPassword(ctx, gen.UpdateStudentPasswordParams{ID: id, PasswordHash: hash}); err != nil {
-			return nil, err
-		}
-		out = append(out, StudentCredential{ExamNo: st.ExamNo, Name: st.Name, Password: plain})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ExamNo < out[j].ExamNo })
-	return out, nil
-}
-
 // IDsByExamNo mencari id peserta berdasarkan nomor ujian.
 func (s *StudentService) IDsByExamNo(ctx context.Context, examNos []string) ([]uuid.UUID, error) {
 	if len(examNos) == 0 {
@@ -298,21 +274,6 @@ func (s *StudentService) SetPhoto(ctx context.Context, id uuid.UUID, key string)
 	return s.q.UpdateStudentPhoto(ctx, gen.UpdateStudentPhotoParams{ID: id, PhotoPath: key})
 }
 
-// GeneratePassword membuat password acak sepanjang n karakter.
-func GeneratePassword(n int) (string, error) {
-	const charset = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	buf := make([]byte, n)
-	max := big.NewInt(int64(len(charset)))
-	for i := range buf {
-		v, err := rand.Int(rand.Reader, max)
-		if err != nil {
-			return "", err
-		}
-		buf[i] = charset[v.Int64()]
-	}
-	return string(buf), nil
-}
-
 func studentFromRow(r gen.ListStudentsRow) Student {
 	st := buildStudent(r.ID, r.ExamNo, r.Name, r.MajorID, r.MajorName, r.ReligionID, r.ReligionName, r.IsActive, r.PhotoPath, r.CreatedAt, r.UpdatedAt)
 	st.SessionID, st.SessionName = uuidText(r.SessionID), r.SessionName.String
@@ -322,6 +283,7 @@ func studentFromRow(r gen.ListStudentsRow) Student {
 func studentFromGetRow(r gen.GetStudentRow) Student {
 	st := buildStudent(r.ID, r.ExamNo, r.Name, r.MajorID, r.MajorName, r.ReligionID, r.ReligionName, r.IsActive, r.PhotoPath, r.CreatedAt, r.UpdatedAt)
 	st.SessionID, st.SessionName = uuidText(r.SessionID), r.SessionName.String
+	st.Password = r.Password
 	return st
 }
 

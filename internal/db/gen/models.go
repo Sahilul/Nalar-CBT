@@ -425,6 +425,7 @@ type Student struct {
 	CreatedAt    time.Time   `json:"created_at"`
 	UpdatedAt    time.Time   `json:"updated_at"`
 	SessionID    pgtype.UUID `json:"session_id"`
+	Password     string      `json:"password"`
 }
 
 type Subject struct {

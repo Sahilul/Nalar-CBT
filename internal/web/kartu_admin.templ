@@ -10,6 +10,8 @@ type KartuNotice struct {
 	EventID      string
 	WithoutRoom  int64
 	WithoutPhoto int
+	// WithoutPassword: password hanya tersimpan sebagai hash.
+	WithoutPassword int
 }
 
 // KartuPage adalah halaman Pelaksanaan > Kartu ujian.
@@ -37,6 +39,14 @@ templ KartuNoticeText(n KartuNotice, can CanFunc) {
 				{ strconv.Itoa(n.WithoutPhoto) } peserta belum punya foto; kartunya dicetak dengan kotak tempel foto.
 				if can("peserta.update") {
 					<a class="font-bold underline" href={ templ.SafeURL(paths.Admin + "/peserta") }>Unggah foto di menu Peserta</a>
+				}
+			</p>
+		}
+		if n.WithoutPassword > 0 {
+			<p>
+				{ strconv.Itoa(n.WithoutPassword) } peserta belum punya password yang bisa dicetak; kartunya memuat titik-titik.
+				if can("peserta.update") {
+					<a class="font-bold underline" href={ templ.SafeURL(paths.Admin + "/peserta") }>Isi password lewat Ubah di menu Peserta</a>
 				}
 			</p>
 		}

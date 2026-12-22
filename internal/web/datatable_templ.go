@@ -42,7 +42,7 @@ type TableAction struct {
 	// Modal membuka tautan sebagai modal Ubah (ui.js data-edit-open).
 	Modal bool
 	// Confirm adalah pertanyaan konfirmasi aksi massal selain hapus (mis.
-	// "Regenerate password ..."). Kosong memakai pertanyaan umum dari Label.
+	// "Nonaktifkan ..."). Kosong memakai pertanyaan umum dari Label.
 	Confirm string
 }
 
@@ -1220,7 +1220,7 @@ func rowActTone(label string) string {
 		return "primary"
 	case "edit", "ubah":
 		return "edit"
-	case "kunci", "buka kunci", "nonaktifkan", "aktifkan", "regenerate password":
+	case "kunci", "buka kunci", "nonaktifkan", "aktifkan":
 		return "state"
 	case "duplikat", "salin":
 		return "copy"

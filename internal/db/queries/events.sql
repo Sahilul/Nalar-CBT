@@ -237,7 +237,7 @@ SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
        COALESCE(r.name, '') AS room_name,
        COALESCE(ss.name, '') AS session_name,
        COALESCE(m.seat_no, 0)::int AS seat_no,
-       s.photo_path
+       s.photo_path, s.password
 FROM event_room_members m
 JOIN event_rooms r ON r.id = m.room_id
 JOIN students s ON s.id = m.student_id

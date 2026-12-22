@@ -35,8 +35,11 @@ tanda centang.
 3. **Impor peserta** di menu **Peserta**. Peserta bisa ditambah satu per satu
    atau diimpor dari berkas Excel. Unduh templatnya lewat **Import Excel >
    Template**. Kolom: No Ujian (wajib), Nama (wajib), Kode Jurusan, Kode Agama,
-   **Kode Sesi** (wajib, sesuai kode di Master > Sesi), dan Password (kosong =
-   dibuat otomatis). Baris dengan kode sesi kosong atau tidak dikenal ditolak.
+   **Kode Sesi** (wajib, sesuai kode di Master > Sesi), dan Password. Password
+   dipakai persis seperti yang diisi; kosong berarti `nalar123`. Baris dengan
+   kode sesi kosong atau tidak dikenal ditolak. Bila password diawali angka 0,
+   ubah format kolomnya menjadi Teks supaya angka 0 tidak dibuang Excel.
+   Password satu peserta diganti lewat **Ubah**.
 4. **Buat bank soal** di menu **Banksoal**. Buat bank, isi soal, lalu susun
    blueprint bila soal akan diacak per paket.
 5. **Susun event dan jadwal** di menu **Event** lalu **Jadwal**. Tentukan ruang,
@@ -104,14 +107,12 @@ diimpor tanpa diedit.
    yang sudah mulai tidak perlu token lagi saat melanjutkan ujian.
 7. Cetak kartu peserta di **Pelaksanaan > Kartu ujian**. Pilih event; saring
    per ruang, sesi, jurusan, atau group bila perlu. Tombol **Cetak kartu**
-   berisi tiga pilihan:
-   - **Semua hasil saringan**: kartu tanpa password, 8 kartu per halaman A4.
+   berisi dua pilihan:
+   - **Semua hasil saringan**: 8 kartu per halaman A4.
    - **Peserta terpilih**: centang baris dulu, misalnya untuk mencetak ulang
      kartu yang hilang.
-   - **Peserta terpilih dengan password baru**: password peserta terpilih
-     dibuat ulang lalu dicetak di kartu. Password lama dan kartu lama tidak
-     berlaku lagi. Lembar ini satu-satunya salinan password baru, jadi cetak
-     sebelum menutup tab.
+   Kartu memuat nomor ujian dan password peserta. Mencetak ulang tidak
+   mengubah password, jadi kartu lama tetap berlaku.
    Peserta tanpa ruang di event tidak punya kartu; halaman memberi tahu
    jumlahnya. Peserta tanpa foto dicetak dengan kotak tempel foto.
 8. **Ulang otomatis** (opsional): di form jadwal, centang **Ulang otomatis bila

@@ -35,7 +35,8 @@ WHERE (sqlc.narg('q')::text IS NULL OR s.name ILIKE '%' || sqlc.narg('q')::text 
 -- name: GetStudent :one
 SELECT s.id, s.exam_no, s.name, s.major_id, m.name AS major_name,
        s.religion_id, r.name AS religion_name, s.is_active, s.photo_path,
-       s.created_at, s.updated_at, s.session_id, ses.name AS session_name
+       s.created_at, s.updated_at, s.session_id, ses.name AS session_name,
+       s.password
 FROM students s
 LEFT JOIN majors m ON m.id = s.major_id
 LEFT JOIN religions r ON r.id = s.religion_id
@@ -43,16 +44,17 @@ LEFT JOIN exam_sessions ses ON ses.id = s.session_id
 WHERE s.id = $1;
 
 -- name: CreateStudent :one
-INSERT INTO students (exam_no, name, major_id, religion_id, password_hash, is_active, session_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id;
+INSERT INTO students (exam_no, name, major_id, religion_id, password_hash, is_active, session_id, password)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id;
 
 -- name: UpdateStudent :exec
+-- password dan password_hash NULL berarti password tidak diubah.
 UPDATE students
-SET exam_no = $2, name = $3, major_id = $4, religion_id = $5, is_active = $6, session_id = $7, updated_at = now()
+SET exam_no = $2, name = $3, major_id = $4, religion_id = $5, is_active = $6, session_id = $7,
+    password = COALESCE(sqlc.narg('password'), password),
+    password_hash = COALESCE(sqlc.narg('password_hash'), password_hash),
+    updated_at = now()
 WHERE id = $1;
-
--- name: UpdateStudentPassword :exec
-UPDATE students SET password_hash = $2, updated_at = now() WHERE id = $1;
 
 -- name: UpdateStudentPhoto :exec
 UPDATE students SET photo_path = $2, updated_at = now() WHERE id = $1;
