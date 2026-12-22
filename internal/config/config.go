@@ -154,7 +154,7 @@ func Default() Config {
 			Region:    "us-east-1",
 		},
 		Exam: Exam{ //nolint:gosec // ExoSecret bawaan development; produksi mengisi EXAM_EXO_SECRET
-			FinishText: "Ujian Anda telah selesai. Silakan hubungi pengawas bila ada kendala.",
+			FinishText: "Terima kasih sudah mengerjakan dengan jujur.",
 			ExoSecret:  "nalar-exo-secret",
 		},
 	}

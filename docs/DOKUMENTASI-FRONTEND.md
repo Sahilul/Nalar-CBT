@@ -41,7 +41,7 @@ Nalar CBT adalah aplikasi ujian sekolah berbasis web. Ada dua aplikasi dalam sat
 |---|---|
 | Backend | Go 1.26, Fiber v2, PostgreSQL 16, Redis 7 |
 | Halaman admin | HTML dari server (templ), Tailwind v4, JavaScript tanpa framework |
-| Aplikasi ujian | Satu halaman, seluruh layar digambar `exam.js` dari API JSON |
+| Aplikasi ujian | Satu halaman, seluruh layar digambar `exam.js` dari API JSON, gaya di `exam.css` (tanpa Tailwind) |
 | Rumus | KaTeX, disimpan di server sendiri |
 
 ### Kesiapan API
@@ -929,7 +929,9 @@ Rekap nilai semua jadwal dalam satu event.
 | `security.browser_agents` | Browser yang diizinkan | JSON |
 
 `exam.theme` dikirim ke aplikasi ujian, tetapi tampilan sekarang hanya memakai
-`exam.color`. Tema gelap bisa dikerjakan di frontend baru.
+`exam.color`. Warna itu menjadi warna dasar semua layar siswa; warna tua, tipis, dan
+garisnya dihitung `applyColor` di `exam.js`. Warna yang terlalu terang untuk teks putih
+digelapkan secukupnya. Merah, kuning, dan hitam tidak ikut berubah.
 
 ### 9.2 Tab lain
 
@@ -1138,6 +1140,7 @@ Di area soal, salin, potong, klik kanan, dan seleksi teks dimatikan. Halaman mem
 **Isi `schedules[]`**: `id`, `name`, `event_name`, `session_name`, `open_session`, `session_open`,
 `room_name`, `start_time`, `duration_min`, `min_submit_min`, `use_token`, `show_result`,
 `part_count`, `status`, `attempt_id`, `retake`, `retake_open`, `locked_by`.
+`room_name` adalah ruang siswa di event itu, atau ruang jadwal bila siswa belum dibagi ke ruang.
 
 **Isi `results[]`**: `attempt_id`, `schedule_id`, `name`, `event_name`, `duration_min`, `status`,
 `show_result`, `score`, `started_at`, `submitted_at`.
@@ -1342,13 +1345,13 @@ dibedakan warna, dan target sentuh minimal 44 px di aplikasi ujian.
 
 | Yang dicari | Letak |
 |---|---|
-| Aplikasi ujian siswa | `internal/web/static/exam.js`, kerangka `internal/web/exam.templ` |
+| Aplikasi ujian siswa | `internal/web/static/exam.js`, `internal/web/static/exam.css`, kerangka `internal/web/exam.templ` |
 | Halaman admin | `internal/web/*.templ` |
 | Menu | `internal/web/menu.go` |
 | JS halaman operasional (Monitor, Koreksi, Hasil, Analisis, Ledger, Setting) | `internal/web/static/pages.js` |
 | JS umum (modal, dropdown, tabel) | `internal/web/static/ui.js` |
 | Editor soal | `internal/web/static/editor.js` |
-| CSS sumber | `assets/css/input.css`, hasil di `internal/web/static/app.css` |
+| CSS admin | `assets/css/input.css`, hasil di `internal/web/static/app.css` |
 | Rute dan handler | `internal/server/*_handlers.go` |
 | Logika dan validasi | `internal/service` |
 | Alamat dasar admin | `internal/paths` |

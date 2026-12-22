@@ -1,7 +1,8 @@
 package web
 
 // ExamApp adalah kerangka aplikasi ujian peserta. Seluruh layar (login,
-// jadwal, token, soal, selesai) dirender oleh static/exam.js.
+// jadwal, token, soal, selesai) dirender oleh static/exam.js dengan gaya
+// static/exam.css.
 templ ExamApp() {
 	<!DOCTYPE html>
 	<html lang="id" translate="no">
@@ -10,19 +11,23 @@ templ ExamApp() {
 			<meta name="google" content="notranslate"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>Ujian · Nalar CBT</title>
-			<link rel="stylesheet" href={ Asset("app.css") }/>
+			<link rel="preload" href="/static/vendor/fonts/atkinson-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin/>
 			<link rel="stylesheet" href={ Asset("vendor/katex/katex.min.css") }/>
+			<link rel="stylesheet" href={ Asset("exam.css") }/>
 			<script src={ Asset("vendor/katex/katex.min.js") } defer></script>
 			<script src={ Asset("vendor/katex/auto-render.min.js") } defer></script>
-			<script src={ Asset("ui.js") } defer></script>
 			<script src={ Asset("exam.js") } defer></script>
 		</head>
-		<body class="ex-body min-h-screen bg-slate-100 font-sans text-slate-900 antialiased">
+		<body>
 			<div id="exam-app" class="notranslate" translate="no" data-version={ AppVersion }>
-				<div class="flex min-h-screen items-center justify-center text-sm text-slate-500">Memuat aplikasi ujian...</div>
+				<div class="app">
+					<main class="layar">
+						<p role="status">Memuat aplikasi ujian…</p>
+					</main>
+				</div>
 			</div>
 			<noscript>
-				<div class="p-6 text-center text-red-700">Aplikasi ujian membutuhkan JavaScript.</div>
+				<p class="gagal">Aplikasi ujian membutuhkan JavaScript. Aktifkan JavaScript di browser, atau panggil pengawas.</p>
 			</noscript>
 		</body>
 	</html>

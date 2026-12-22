@@ -289,7 +289,8 @@ type Querier interface {
 	ListStudentRetakeCandidates(ctx context.Context, studentID uuid.UUID) ([]ListStudentRetakeCandidatesRow, error)
 	// Jadwal peserta dengan tanggal ujian hari ini (tanggal lokal dari aplikasi),
 	// ditambah ujian yang masih berjalan walau peserta sudah dikeluarkan dari
-	// group targetnya. my_session adalah sesi peserta (master).
+	// group targetnya. my_session adalah sesi peserta (master); room_name ruang
+	// peserta di event, atau ruang jadwal.
 	ListStudentSchedulesToday(ctx context.Context, arg ListStudentSchedulesTodayParams) ([]ListStudentSchedulesTodayRow, error)
 	ListStudents(ctx context.Context, arg ListStudentsParams) ([]ListStudentsRow, error)
 	ListStudentsWithWork(ctx context.Context, dollar_1 []uuid.UUID) ([]string, error)

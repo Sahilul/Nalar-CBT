@@ -100,7 +100,8 @@ ORDER BY sequence, id;
 -- name: ListStudentSchedulesToday :many
 -- Jadwal peserta dengan tanggal ujian hari ini (tanggal lokal dari aplikasi),
 -- ditambah ujian yang masih berjalan walau peserta sudah dikeluarkan dari
--- group targetnya. my_session adalah sesi peserta (master).
+-- group targetnya. my_session adalah sesi peserta (master); room_name ruang
+-- peserta di event, atau ruang jadwal.
 SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min,
        sc.show_result, sc.use_token, sc.exam_date, sc.start_time,
        sc.open_session_id, sc.retake_enabled, sc.kkm, sc.max_retakes, sc.ai_grading,
@@ -108,7 +109,10 @@ SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min,
        my.id AS my_session_id,
        COALESCE(my.name, '')::text AS my_session_name,
        e.name AS event_name,
-       COALESCE(r.name, '') AS room_name,
+       COALESCE((SELECT er.name FROM event_room_members rm
+                 JOIN event_rooms er ON er.id = rm.room_id
+                 WHERE rm.student_id = sqlc.arg(student_id)::uuid AND er.event_id = sc.event_id
+                 ORDER BY er.name LIMIT 1), r.name, '')::text AS room_name,
        (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = sc.id) AS part_count
 FROM exam_schedules sc
 JOIN events e ON e.id = sc.event_id
