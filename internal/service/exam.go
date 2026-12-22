@@ -535,6 +535,7 @@ type TodaySchedule struct {
 	RetakeEnabled bool
 	KKM           float64
 	MaxRetakes    int32
+	AIGrading     bool
 }
 
 // ListTodaySchedules mengambil jadwal peserta dengan tanggal ujian hari ini,
@@ -563,6 +564,7 @@ func (s *ExamService) ListTodaySchedules(ctx context.Context, studentID uuid.UUI
 			RetakeEnabled:   r.RetakeEnabled,
 			KKM:             numericFloat(r.Kkm),
 			MaxRetakes:      r.MaxRetakes,
+			AIGrading:       r.AiGrading,
 		}
 		if att, err := s.q.GetAttemptByScheduleStudent(ctx, gen.GetAttemptByScheduleStudentParams{
 			ScheduleID: r.ID,

@@ -117,8 +117,12 @@ diimpor tanpa diedit.
 8. **Ulang otomatis** (opsional): di form jadwal, centang **Ulang otomatis bila
    di bawah KKM**, lalu isi **KKM** dan **Maksimal mengulang** (0 = tanpa
    batas).
-   - Peserta yang nilainya di bawah KKM bisa langsung **Kerjakan ulang** dari
+   - Peserta yang nilainya di bawah KKM langsung **Kerjakan ulang** dari
      layar selesai, tanpa token. Soal dan pilihan jawaban diacak ulang.
+   - Selama masih ada kesempatan, peserta tidak bisa kembali ke daftar jadwal
+     atau hasil ujian: layar selesai hanya punya tombol Kerjakan ulang, dan
+     daftar jadwal hanya menampilkan ujian yang harus diulang. Jalan kembali
+     terbuka setelah nilainya mencapai KKM atau kesempatan habis.
    - Nilai akhir adalah nilai tertinggi dari semua percobaan. Jumlah keluar
      layar terbawa ke percobaan berikutnya.
    - Selama peserta masih harus mengulang, jadwal lain di hari itu terkunci

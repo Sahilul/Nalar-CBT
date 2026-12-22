@@ -478,6 +478,17 @@ func TestIntegrationAIRetake(t *testing.T) {
 	if pend, err := s.PendingRetakes(ctx, f.student); err != nil || len(pend) != 1 || pend[0].ScheduleID != f.schedule {
 		t.Fatalf("PendingRetakes = %+v err=%v", pend, err)
 	}
+	// Daftar jadwal siswa membawa ai_grading supaya info ulangnya tetap ada.
+	var groupID uuid.UUID
+	if err := pool.QueryRow(ctx, "INSERT INTO groups (name) VALUES ('Kelas AI') RETURNING id").Scan(&groupID); err != nil {
+		t.Fatal(err)
+	}
+	testExec(t, pool, "INSERT INTO group_members (group_id, student_id) VALUES ($1, $2)", groupID, f.student)
+	testExec(t, pool, "INSERT INTO exam_schedule_groups (schedule_id, group_id) VALUES ($1, $2)", f.schedule, groupID)
+	today, err := s.ListTodaySchedules(ctx, f.student)
+	if err != nil || len(today) != 1 || !today[0].AIGrading || !today[0].RetakeEnabled {
+		t.Fatalf("ListTodaySchedules = %+v err=%v", today, err)
+	}
 
 	// Pekerjaan percobaan 1 yang tertinggal tidak menilai percobaan 2.
 	testExec(t, pool, "UPDATE ai_grading_jobs SET status = 'queued', next_run_at = now() WHERE attempt_id = $1", f.attempt)

@@ -241,7 +241,7 @@ func (a *App) handlePesertaSchedules(c *fiber.Ctx) error {
 			item["status"] = string(r.Attempt.Status)
 			item["attempt_id"] = r.Attempt.ID.String()
 			if r.RetakeEnabled {
-				cfg := service.ScheduleConfig{ID: r.ID, RetakeEnabled: true, KKM: r.KKM, MaxRetakes: r.MaxRetakes}
+				cfg := service.ScheduleConfig{ID: r.ID, RetakeEnabled: true, KKM: r.KKM, MaxRetakes: r.MaxRetakes, AIGrading: r.AIGrading}
 				if info := a.retakeInfo(c, cfg, *r.Attempt); info != nil {
 					item["retake"] = info
 				}

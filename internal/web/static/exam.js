@@ -639,12 +639,23 @@
       // Kecuali yang harus diulang sekarang: tampil paling atas.
       var list = (r.schedules || []).filter(function (s) { return s.retake_open || (s.status !== "submitted" && s.status !== "graded"); });
       list.sort(function (a, b) { return (b.retake_open ? 1 : 0) - (a.retake_open ? 1 : 0); });
+      // Masih harus mengulang: daftar hanya berisi jadwal yang diulang (dan
+      // ujian yang sudah berjalan); jadwal lain dan tab Hasil ujian disembunyikan
+      // sampai nilai mencapai KKM atau kesempatan habis.
+      var mustRetake = list.filter(function (s) { return s.retake_open; });
+      if (mustRetake.length) list = list.filter(function (s) { return scheduleState(s) !== "locked"; });
+      var tabs = root.querySelector(".ex-tabs");
+      if (tabs) tabs.hidden = mustRetake.length > 0;
       S.list = list;
       var today = root.querySelector("[data-role=today]");
       if (today && r.server_time) today.textContent = fmtLongDate(new Date(r.server_time));
       var html = "";
       if (msg) html += '<div class="mb-4">' + alertBox(msg.text, msg.kind) + "</div>";
-      if (!list.length) {
+      if (mustRetake.length) {
+        html += '<div class="mb-4">' + alertBox("Nilai " + mustRetake[0].name + " belum mencapai KKM. Kerjakan ulang dulu. Jadwal lain dan hasil ujian terbuka lagi setelah nilaimu mencapai KKM atau kesempatan mengulang habis.", "warn") + '</div><div class="grid gap-3">';
+        list.forEach(function (s) { html += scheduleCard(s); });
+        html += "</div>";
+      } else if (!list.length) {
         html += '<div class="card p-6 sm:p-8"><h2 class="text-base font-extrabold text-slate-900">Tidak ada ujian yang perlu dikerjakan hari ini</h2>' +
           '<p class="mt-1 text-sm text-slate-600">Ujian yang sudah dikumpulkan ada di tab Hasil ujian.</p>' +
           '<button type="button" data-tab="hasil" class="btn btn-secondary btn-sm mt-4">Buka hasil ujian</button></div>';
@@ -661,7 +672,9 @@
       }
       // Sesi dibuka pengawas kapan saja; selama ada jadwal yang menunggu,
       // daftar disegarkan tiap 30 detik.
-      var waiting = list.some(function (s) { var st = scheduleState(s); return st === "waiting" || st === "other" || st === "locked"; });
+      // Saat harus mengulang, daftar juga disegarkan: pengawas bisa menjeda atau
+      // menghentikan ulang otomatis, dan jadwal lain terbuka lagi.
+      var waiting = mustRetake.length > 0 || list.some(function (s) { var st = scheduleState(s); return st === "waiting" || st === "other" || st === "locked"; });
       if (waiting) {
         S.refresh = setTimeout(function () { if (S.tab === "jadwal" && document.getElementById("ex-tabbody")) showSchedules(null, "jadwal"); }, 30000);
       }
@@ -1602,13 +1615,16 @@
       (rt && rt.try_no > 1 ? row("Percobaan", esc(String(rt.try_no))) : "") +
       "</dl>" +
       '<p class="ex-fin-note">' + esc(text) + "</p>" +
-      '<div class="ex-fin-actions">' +
+      // Di bawah KKM dan masih ada kesempatan: hanya bisa mengerjakan ulang,
+      // tidak ada jalan kembali ke jadwal. Selama nilai AI ditunggu (paling
+      // lama 2 menit) juga belum ada tombol, karena hasilnya belum diketahui.
+      (rt && wait === "ai" ? "" : '<div class="ex-fin-actions">' +
       (rt && rt.state === "can_retake"
-        ? '<button type="button" data-act="retake" class="btn btn-primary w-full">Kerjakan ulang</button>' +
-          '<button type="button" data-act="home" class="btn btn-secondary w-full">Kembali ke jadwal</button>'
+        ? '<button type="button" data-act="retake" class="btn btn-primary w-full">Kerjakan ulang</button>'
         : '<button type="button" data-act="back" class="btn btn-primary w-full">Lihat hasil ujian</button>' +
           '<button type="button" data-act="home" class="btn btn-secondary w-full">Kembali ke jadwal</button>') +
-      "</div></section></main>";
+      "</div>") +
+      "</section></main>";
     S.schedule = null;
     // Nilai belum ada (dinilai worker setelah waktu habis, atau jawaban
     // uraian masih dinilai AI): periksa lagi sampai nilai bisa ditampilkan.
@@ -1659,7 +1675,7 @@
     var kkm = fmtScore(rt.kkm), fin = rt.score != null ? fmtScore(rt.score) : "-";
     switch (rt.state) {
       case "passed": return alertBox("Sudah mencapai KKM " + kkm + ".", "ok");
-      case "can_retake": return alertBox("Belum mencapai KKM " + kkm + ". " + triesText(rt) + ". Kerjakan ulang sebelum mengerjakan ujian lain.", "warn");
+      case "can_retake": return alertBox("Belum mencapai KKM " + kkm + ". " + triesText(rt) + ". Kerjakan ulang sekarang. Jadwal lain terbuka setelah nilaimu mencapai KKM atau kesempatan mengulang habis.", "warn");
       case "exhausted": return alertBox("Kesempatan mengulang sudah habis. Nilai akhirmu " + fin + " (KKM " + kkm + "). Hubungi guru mapel.", "warn");
       case "stopped": return alertBox("Ulang otomatis dihentikan pengawas. Nilai akhirmu " + fin + " (KKM " + kkm + ").", "warn");
       default:
@@ -1676,6 +1692,10 @@
       if (btn) { btn.disabled = true; btn.textContent = "Memproses..."; }
       startRetake(sch).then(function (r) {
         if (r.ok || r._status === 401) return;
+        // Ditolak server (sesi ditutup, dijeda, atau dihentikan pengawas):
+        // daftar jadwal mengikuti keadaan terbaru, jadi siswa tidak tertahan
+        // di layar yang tombolnya hanya Kerjakan ulang.
+        if (r._status === 409) { showSchedules({ text: r.error || "Belum bisa mengulang.", kind: "warn" }, "jadwal"); return; }
         if (btn) { btn.disabled = false; btn.textContent = "Kerjakan ulang"; }
         infoBox("Belum bisa mengulang", "<p>" + esc(r.error || "Gagal memulai ulang. Coba lagi.") + "</p>");
       });
