@@ -114,6 +114,21 @@ diimpor tanpa diedit.
      sebelum menutup tab.
    Peserta tanpa ruang di event tidak punya kartu; halaman memberi tahu
    jumlahnya. Peserta tanpa foto dicetak dengan kotak tempel foto.
+8. **Ulang otomatis** (opsional): di form jadwal, centang **Ulang otomatis bila
+   di bawah KKM**, lalu isi **KKM** dan **Maksimal mengulang** (0 = tanpa
+   batas).
+   - Peserta yang nilainya di bawah KKM bisa langsung **Kerjakan ulang** dari
+     layar selesai, tanpa token. Soal dan pilihan jawaban diacak ulang.
+   - Nilai akhir adalah nilai tertinggi dari semua percobaan. Jumlah keluar
+     layar terbawa ke percobaan berikutnya.
+   - Selama peserta masih harus mengulang, jadwal lain di hari itu terkunci
+     untuknya.
+   - Di Monitor, peserta yang mengulang diberi tanda **Percobaan N**. Tombol
+     **⋯ > Hentikan ulang** menghentikannya; nilainya tetap dan peserta bisa
+     mengerjakan ujian lain.
+   - Jadwal berisi soal Uraian atau Setuju/Tidak hanya bisa memakai ulang
+     otomatis bila jadwal memakai **Koreksi AI** dan semua soal itu punya
+     jawaban rujukan atau pedoman penilaian (lihat bagian 6).
 
 ## 5. Saat ujian berlangsung
 
@@ -159,7 +174,7 @@ diimpor tanpa diedit.
    - Pilih jadwal (jadwal dengan sisa koreksi ada di atas), lalu pilih cara:
      **Per soal** (satu nomor untuk semua peserta, disarankan supaya
      penilaian konsisten) atau **Per peserta**.
-   - Soal dan kunci/rubrik tampil sekali di atas. Isi nilai 0 sampai 100,
+   - Soal, jawaban rujukan, dan pedoman penilaian tampil sekali di atas. Isi nilai 0 sampai 100,
      tekan **Enter**; kursor pindah ke jawaban berikutnya. Tombol 0 / 50 / 100
      langsung menyimpan. Catatan boleh dikosongkan.
    - Tab **Belum dikoreksi / Sudah** dan bilah progres menunjukkan sisa
@@ -167,18 +182,49 @@ diimpor tanpa diedit.
      peserta dihitung ulang otomatis.
    - Guru hanya melihat jadwal yang memakai bank soal miliknya atau mapel
      yang ia koreksi.
-2. Menu **Hasil ujian** berisi ringkasan jadwal (peserta, rata-rata, tertinggi,
+   - Bila jadwal memakai Koreksi AI, jawaban yang sudah dinilai AI berlabel
+     **AI 75** beserta alasannya. Simpan nilai lain untuk menggantinya; nilai
+     guru selalu dipakai dan alasan AI tetap tampil sebagai rujukan. Tab
+     **Dinilai AI**, **Perlu dicek** (AI ragu, atau jawaban berisi perintah
+     ke penilai, tidak terbaca, atau di luar topik), dan **Gagal AI** muncul
+     bila ada isinya. Begitu guru menyimpan nilai, jawaban keluar dari tab
+     Perlu dicek; tanda AI tetap tertulis sebagai rujukan.
+2. **Koreksi AI** (opsional) menilai jawaban Uraian dan Setuju/Tidak dengan
+   model AI, sehingga guru tidak perlu mengoreksi satu per satu.
+   - Admin mengatur penyedia di **Setting > Koreksi AI**: format API
+     (Anthropic atau Kompatibel OpenAI untuk model lokal seperti Ollama),
+     alamat API, model, dan kunci API. **Uji koreksi** mencoba isian tanpa
+     menyimpan; **Simpan** dengan Koreksi AI aktif menjalankan uji singkat
+     dan menolak menyimpan bila uji gagal. Kunci API disimpan terenkripsi
+     (butuh `APP_KEY` di server) dan tidak pernah ditampilkan lagi.
+   - Di form jadwal, centang **Koreksi uraian dengan AI**. Keterangan di
+     bawahnya menyebut berapa soal yang belum bisa dinilai AI.
+   - Soal hanya dinilai AI bila punya **Jawaban rujukan** atau **Pedoman
+     penilaian** (diisi di editor soal). Soal tanpa keduanya, dan soal atau
+     jawaban bergambar bila **Model bisa membaca gambar** mati, tetap
+     dikoreksi guru.
+   - Jawaban masuk antrean saat peserta selesai. Untuk jadwal yang sudah
+     lewat, buka Koreksi lalu **Koreksi AI > Koreksi dengan AI**. Jawaban
+     yang gagal diulang lewat **Koreksi AI > Ulangi yang gagal**.
+   - Yang dikirim ke penyedia hanya teks soal, jawaban rujukan, pedoman, dan
+     jawaban siswa (serta gambarnya bila diizinkan); nama dan nomor ujian
+     tidak ikut. Siswa tidak melihat alasan AI.
+   - Bila penyedia menolak kunci API atau model tidak ditemukan, antrean
+     berhenti dan banner muncul di Setting dan Koreksi. Perbaiki
+     pengaturannya, lalu tekan **Lanjutkan**.
+3. Menu **Hasil ujian** berisi ringkasan jadwal (peserta, rata-rata, tertinggi,
    terendah) dan daftar semua peserta terdaftar. Tab **Menunggu koreksi**
-   berisi peserta yang sudah mengumpulkan tapi uraiannya belum dinilai;
+   berisi peserta yang sudah mengumpulkan tapi uraiannya belum dinilai
+   (berlabel **Menunggu AI** selama masih dinilai Koreksi AI);
    tombol **Koreksi** membuka koreksi peserta itu. **Detail** menampilkan
    jawaban per soal (saring **Salah saja** atau **Ragu**) dan tombol
    **Cetak ▾** tanpa/dengan kunci. Rekap diunduh lewat **Unduh Excel**.
-3. Menu **Analisis soal** menampilkan, per bank soal, tingkat kesukaran (p),
+4. Menu **Analisis soal** menampilkan, per bank soal, tingkat kesukaran (p),
    daya beda, dan sebaran pengecoh. Halaman menyebut kapan terakhir dihitung dan berapa
    hasil baru sejak itu; klik **Hitung ulang** untuk memperbarui. Tab
    **Perlu revisi** berisi soal yang terlalu sukar/mudah atau daya bedanya
    rendah; **Buka soal** langsung ke editornya.
-4. Menu **Ledger nilai** berisi rekap nilai semua jadwal satu kegiatan, dengan total,
+5. Menu **Ledger nilai** berisi rekap nilai semua jadwal satu kegiatan, dengan total,
    rata-rata, peringkat, dan rata-rata kelas. "-" berarti belum ikut,
    "Menunggu" berarti belum dikoreksi. **Unduh ▾** berisi Excel dan Cetak.
 

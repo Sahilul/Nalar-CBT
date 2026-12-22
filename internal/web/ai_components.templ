@@ -1,0 +1,37 @@
+package web
+
+// SecretField adalah isian rahasia (mis. kunci API). Nilai tersimpan tidak
+// pernah dirender: yang tampil hanya keterangan Tersimpan dengan tombol Ganti
+// dan Hapus. Form mengirim <name>_action bernilai keep, set, atau clear, dan
+// <name> berisi nilai baru bila set. Perilakunya di ui.js (data-secret).
+templ SecretField(id, name, label string, saved bool, hint string) {
+	<div data-secret data-secret-has?={ saved }>
+		<label class="label" for={ id }>{ label }</label>
+		<input type="hidden" name={ name + "_action" } value="keep" data-secret-action/>
+		<div class="flex flex-wrap items-center gap-2" data-secret-saved hidden?={ !saved }>
+			<span class="field-secret">Tersimpan</span>
+			<button type="button" class="btn btn-secondary btn-sm" data-secret-change>Ganti</button>
+			<button type="button" class="link link-danger" data-secret-clear>Hapus</button>
+		</div>
+		<p class="text-sm text-amber-700" data-secret-cleared hidden>Akan dihapus saat disimpan. <button type="button" class="link" data-secret-undo>Batal</button></p>
+		<div class="flex items-center gap-2" data-secret-edit hidden?={ saved }>
+			<input id={ id } name={ name } type="password" autocomplete="new-password" spellcheck="false" class="field w-full" disabled?={ saved } aria-describedby={ id + "-hint" } data-secret-input/>
+			<button type="button" class="link" data-secret-undo hidden?={ !saved }>Batal</button>
+		</div>
+		if hint != "" {
+			<p id={ id + "-hint" } class="mt-1.5 text-xs text-slate-500">{ hint }</p>
+		}
+	</div>
+}
+
+// AIHaltBanner memberi tahu bahwa antrean Koreksi AI berhenti karena
+// kesalahan penyedia. canResume menampilkan tombol Lanjutkan
+// (data-act="ai-resume").
+templ AIHaltBanner(reason, since string, canResume bool) {
+	<div class="alert alert-warn flex flex-wrap items-center gap-x-3 gap-y-2" role="status" data-role="ai-halt">
+		<span class="min-w-0 flex-1 basis-64">Koreksi AI berhenti: <span data-role="ai-halt-reason">{ reason }</span> sejak <span data-role="ai-halt-at">{ since }</span>. Perbaiki di Pengaturan, lalu tekan Lanjutkan.</span>
+		if canResume {
+			<button type="button" class="btn btn-secondary btn-sm" data-act="ai-resume">Lanjutkan</button>
+		}
+	</div>
+}

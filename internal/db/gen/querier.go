@@ -6,18 +6,27 @@ package gen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Querier interface {
+	AIUsageSince(ctx context.Context, since time.Time) (AIUsageSinceRow, error)
 	AddGroupMember(ctx context.Context, arg AddGroupMemberParams) error
 	AddQuestionSupport(ctx context.Context, arg AddQuestionSupportParams) error
 	AddRoomMembers(ctx context.Context, arg AddRoomMembersParams) error
 	AddScheduleGroups(ctx context.Context, arg AddScheduleGroupsParams) error
 	AddSchedulePart(ctx context.Context, arg AddSchedulePartParams) error
+	// Salin percobaan yang selesai ke riwayat sebelum attempt dipakai ulang.
+	ArchiveAttemptTry(ctx context.Context, arg ArchiveAttemptTryParams) error
+	// Siswa sedang menunggu nilai di layar Selesai: pekerjaannya didahulukan.
+	BoostAIJobs(ctx context.Context, arg BoostAIJobsParams) error
 	CanCorrectSchedule(ctx context.Context, arg CanCorrectScheduleParams) (bool, error)
+	// Mengambil pekerjaan siap jalan. SKIP LOCKED membuat beberapa worker aman
+	// berjalan bersamaan. Urutan per soal supaya awalan prompt bisa di-cache.
+	ClaimAIJobs(ctx context.Context, lim int32) ([]ClaimAIJobsRow, error)
 	ClearQuestionSupports(ctx context.Context, questionID uuid.UUID) error
 	// Jumlah admin aktif selain id yang diberikan.
 	CountActiveAdminsExcept(ctx context.Context, ids []uuid.UUID) (int64, error)
@@ -26,6 +35,9 @@ type Querier interface {
 	CountAnsweredQuestions(ctx context.Context, dollar_1 []uuid.UUID) (int64, error)
 	CountAttemptsByStatus(ctx context.Context, scheduleID uuid.UUID) ([]CountAttemptsByStatusRow, error)
 	CountAuditLogs(ctx context.Context, q_ pgtype.Text) (int64, error)
+	// Jumlah soal bertipe tertentu di bank-bank (dipakai menolak ulang otomatis
+	// untuk jadwal berisi soal yang dikoreksi manual).
+	CountBankQuestionsOfTypes(ctx context.Context, arg CountBankQuestionsOfTypesParams) (int32, error)
 	// Hasil (attempt dinilai) dari jadwal yang memakai bank ini setelah waktu tertentu.
 	CountBankResultsSince(ctx context.Context, arg CountBankResultsSinceParams) (int64, error)
 	CountDevices(ctx context.Context) (int64, error)
@@ -35,10 +47,19 @@ type Querier interface {
 	CountExamSessions(ctx context.Context, q_ pgtype.Text) (int64, error)
 	CountExamTokens(ctx context.Context) (int64, error)
 	CountMajors(ctx context.Context, q_ pgtype.Text) (int64, error)
+	// Soal manual (Uraian, Setuju/Tidak) di bank jadwal, berapa yang belum
+	// punya jawaban rujukan maupun pedoman (tetap dikoreksi guru), dan berapa
+	// yang bergambar (butuh model yang bisa membaca gambar).
+	CountManualQuestionsWithoutGuide(ctx context.Context, arg CountManualQuestionsWithoutGuideParams) (CountManualQuestionsWithoutGuideRow, error)
 	CountMediaInFolder(ctx context.Context, folderID pgtype.UUID) (int64, error)
 	CountMedias(ctx context.Context, arg CountMediasParams) (int64, error)
+	// Pekerjaan AI yang belum selesai untuk percobaan attempt saat ini.
+	CountOpenAIJobs(ctx context.Context, attemptID uuid.UUID) (int64, error)
+	CountOpenAIJobsAll(ctx context.Context) (int64, error)
 	CountQuestions(ctx context.Context, arg CountQuestionsParams) (int64, error)
 	CountQuestionsByType(ctx context.Context, bankID uuid.UUID) ([]CountQuestionsByTypeRow, error)
+	// Ringkasan pekerjaan AI percobaan berjalan satu jadwal (halaman Koreksi).
+	CountScheduleAIJobs(ctx context.Context, scheduleID uuid.UUID) (CountScheduleAIJobsRow, error)
 	CountScheduleParts(ctx context.Context, scheduleID uuid.UUID) (int32, error)
 	CountScheduleResults(ctx context.Context, scheduleID uuid.UUID) (int64, error)
 	CountStudents(ctx context.Context, arg CountStudentsParams) (int64, error)
@@ -93,12 +114,14 @@ type Querier interface {
 	EmptyTrash(ctx context.Context) ([]string, error)
 	ExtendAttemptDeadline(ctx context.Context, arg ExtendAttemptDeadlineParams) error
 	FindExamToken(ctx context.Context, token string) (ExamToken, error)
+	FinishAIJob(ctx context.Context, arg FinishAIJobParams) error
 	// Sesi bawaan untuk peserta yang dibuat tanpa sesi (impor versi lama).
 	FirstExamSession(ctx context.Context) (uuid.UUID, error)
 	GetActiveExamToken(ctx context.Context) (ExamToken, error)
 	GetAttempt(ctx context.Context, id uuid.UUID) (ExamAttempt, error)
 	GetAttemptByScheduleStudent(ctx context.Context, arg GetAttemptByScheduleStudentParams) (ExamAttempt, error)
 	GetAttemptDetail(ctx context.Context, id uuid.UUID) (GetAttemptDetailRow, error)
+	GetAttemptForAI(ctx context.Context, id uuid.UUID) (GetAttemptForAIRow, error)
 	GetBankStatistic(ctx context.Context, bankID uuid.UUID) (BankStatistic, error)
 	GetBlueprint(ctx context.Context, id uuid.UUID) (Blueprint, error)
 	GetDeviceByStudentDevice(ctx context.Context, arg GetDeviceByStudentDeviceParams) (Device, error)
@@ -124,8 +147,12 @@ type Querier interface {
 	GetSupport(ctx context.Context, id uuid.UUID) (Support, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
 	GetUserByUsername(ctx context.Context, username string) (GetUserByUsernameRow, error)
+	HasTeacherReview(ctx context.Context, arg HasTeacherReviewParams) (bool, error)
 	IncrementDeviceBlur(ctx context.Context, arg IncrementDeviceBlurParams) error
 	IncrementExamTokenUse(ctx context.Context, id uuid.UUID) error
+	// Pekerjaan baru; jawaban yang sudah punya pekerjaan untuk percobaan yang
+	// sama tidak dimasukkan lagi.
+	InsertAIJob(ctx context.Context, arg InsertAIJobParams) (int64, error)
 	InsertAttemptEvent(ctx context.Context, arg InsertAttemptEventParams) error
 	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
 	InsertBankLimit(ctx context.Context, arg InsertBankLimitParams) error
@@ -137,6 +164,8 @@ type Querier interface {
 	InsertSubjectReligion(ctx context.Context, arg InsertSubjectReligionParams) error
 	// Peserta terdaftar di jadwal bila anggota salah satu group target.
 	IsStudentEnrolled(ctx context.Context, arg IsStudentEnrolledParams) (bool, error)
+	// Attempt jadwal yang sudah dikumpulkan, untuk menu Koreksi dengan AI.
+	ListAIScheduleAttempts(ctx context.Context, scheduleID uuid.UUID) ([]uuid.UUID, error)
 	// Peserta satu jadwal untuk berita acara dan daftar hadir: anggota group
 	// target atau yang sudah punya attempt. Ruang mengikuti ListMonitorRows
 	// (ruang attempt, lalu ruang peserta di event jadwal, lalu ruang jadwal);
@@ -144,6 +173,7 @@ type Querier interface {
 	ListAdminSheetRoster(ctx context.Context, scheduleID uuid.UUID) ([]ListAdminSheetRosterRow, error)
 	ListAnswers(ctx context.Context, attemptID uuid.UUID) ([]ListAnswersRow, error)
 	ListAttemptAnswerDetails(ctx context.Context, attemptID uuid.UUID) ([]ListAttemptAnswerDetailsRow, error)
+	ListAttemptTries(ctx context.Context, attemptID uuid.UUID) ([]ListAttemptTriesRow, error)
 	ListAttemptsBySchedule(ctx context.Context, scheduleID uuid.UUID) ([]ListAttemptsByScheduleRow, error)
 	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]AuditLog, error)
 	ListBankAnswersForStats(ctx context.Context, bankID uuid.UUID) ([]ListBankAnswersForStatsRow, error)
@@ -152,7 +182,8 @@ type Querier interface {
 	ListBankGradedAttempts(ctx context.Context, bankID uuid.UUID) ([]ListBankGradedAttemptsRow, error)
 	ListBankLimits(ctx context.Context, bankID uuid.UUID) ([]QuestionBankBlueprintLimit, error)
 	ListBankQuestionsForStats(ctx context.Context, bankID uuid.UUID) ([]ListBankQuestionsForStatsRow, error)
-	// Nilai koreksi terbaru (0-100) tiap jawaban uraian bank ini.
+	// Nilai koreksi (0-100) tiap jawaban uraian bank ini: nilai guru bila ada,
+	// selain itu nilai AI; yang terbaru bila ada beberapa.
 	ListBankReviewsForStats(ctx context.Context, bankID uuid.UUID) ([]ListBankReviewsForStatsRow, error)
 	// Jadwal yang memakai bank ini dan sudah punya hasil.
 	ListBankSchedules(ctx context.Context, bankID uuid.UUID) ([]ListBankSchedulesRow, error)
@@ -167,6 +198,8 @@ type Querier interface {
 	// Jawaban koreksi manual satu jadwal (jawaban terbaru per attempt+soal)
 	// beserta nilai koreksi terbaru. Saring per soal, per peserta, dan keadaan
 	// (keadaan sudah/belum dan halaman disusun di service).
+	// Nilai, alasan, dan tanda AI tetap tampil sebagai rujukan walau guru sudah
+	// menilai; saringan "Perlu dicek" hanya menghitung nilai yang masih dari AI.
 	ListCorrectionItems(ctx context.Context, arg ListCorrectionItemsParams) ([]ListCorrectionItemsRow, error)
 	// Jadwal yang punya jawaban koreksi manual dari peserta yang sudah
 	// mengumpulkan, dengan jumlah total dan yang sudah dikoreksi. user_id NULL =
@@ -174,6 +207,8 @@ type Querier interface {
 	// bank mapel yang ia koreksi.
 	ListCorrectionSchedules(ctx context.Context, arg ListCorrectionSchedulesParams) ([]ListCorrectionSchedulesRow, error)
 	ListDevices(ctx context.Context, arg ListDevicesParams) ([]ListDevicesRow, error)
+	// Koreksi guru lebih dulu, lalu yang terbaru: pemakai yang mengambil satu
+	// koreksi per soal (baris pertama) mendapat nilai guru bila ada.
 	ListEssayReviews(ctx context.Context, attemptID uuid.UUID) ([]ListEssayReviewsRow, error)
 	ListEventLedger(ctx context.Context, id uuid.UUID) ([]ListEventLedgerRow, error)
 	// Anggota ruang event beserta sesi peserta. session_id kosong (uuid nol)
@@ -208,6 +243,7 @@ type Querier interface {
 	ListQuestionCompetences(ctx context.Context, dollar_1 []uuid.UUID) ([]ListQuestionCompetencesRow, error)
 	ListQuestionSupports(ctx context.Context, questionID uuid.UUID) ([]Support, error)
 	ListQuestions(ctx context.Context, arg ListQuestionsParams) ([]Question, error)
+	ListQuestionsForAI(ctx context.Context, ids []uuid.UUID) ([]ListQuestionsForAIRow, error)
 	// Kunci jawaban untuk penilaian, plus kolom matriks (penilaian per baris)
 	// dan waktu dibuat (soal yang ditambah setelah attempt dikumpulkan diabaikan).
 	ListQuestionsForEvaluate(ctx context.Context, ids []uuid.UUID) ([]ListQuestionsForEvaluateRow, error)
@@ -237,6 +273,10 @@ type Querier interface {
 	ListStudentIDsFiltered(ctx context.Context, arg ListStudentIDsFilteredParams) ([]uuid.UUID, error)
 	// Riwayat ujian yang sudah selesai milik satu peserta (semua tanggal).
 	ListStudentResults(ctx context.Context, studentID uuid.UUID) ([]ListStudentResultsRow, error)
+	// Attempt peserta yang mungkin masih harus diulang: jadwal ulang otomatis,
+	// sudah dinilai, belum dihentikan. Sisanya (KKM, kesempatan, jadwal masih
+	// bisa dikerjakan) diperiksa di layanan.
+	ListStudentRetakeCandidates(ctx context.Context, studentID uuid.UUID) ([]ListStudentRetakeCandidatesRow, error)
 	// Jadwal peserta dengan tanggal ujian hari ini (tanggal lokal dari aplikasi),
 	// ditambah ujian yang masih berjalan. my_session adalah sesi peserta (master).
 	ListStudentSchedulesToday(ctx context.Context, arg ListStudentSchedulesTodayParams) ([]ListStudentSchedulesTodayRow, error)
@@ -270,18 +310,38 @@ type Querier interface {
 	// open_session_id NULL berarti jadwal ditutup.
 	OpenScheduleSession(ctx context.Context, arg OpenScheduleSessionParams) (int64, error)
 	Ping(ctx context.Context) (int32, error)
+	// Kosongkan percobaan berjalan untuk percobaan berikutnya: jawaban dan
+	// koreksi dihapus, status kembali not_started dengan try_no naik. blur_count
+	// dan blocked tidak direset (keputusan D). Hanya attempt yang sudah dinilai
+	// dan versinya belum berubah sejak dibaca.
+	PrepareRetake(ctx context.Context, arg PrepareRetakeParams) (int64, error)
 	QuestionHasAnswers(ctx context.Context, questionID uuid.UUID) (bool, error)
+	// Antrean berhenti sebelum pekerjaan ini dijalankan: dikembalikan tanpa
+	// dihitung sebagai percobaan.
+	ReleaseAIJob(ctx context.Context, id uuid.UUID) error
 	RemoveGroupMembers(ctx context.Context, arg RemoveGroupMembersParams) error
 	RemoveRoomMembers(ctx context.Context, arg RemoveRoomMembersParams) error
 	ReplaceScheduleGroups(ctx context.Context, scheduleID uuid.UUID) error
 	ReplaceScheduleParts(ctx context.Context, scheduleID uuid.UUID) error
+	// Memasukkan lagi pekerjaan yang gagal atau dilewati (menu Koreksi dengan AI).
+	RequeueAIJob(ctx context.Context, arg RequeueAIJobParams) (int64, error)
+	// Pekerjaan gagal atau dilewati untuk percobaan attempt saat ini.
+	RequeueAttemptAIJobs(ctx context.Context, attemptID uuid.UUID) (int64, error)
+	// Ulangi yang gagal untuk satu jadwal.
+	RequeueFailedAIJobs(ctx context.Context, scheduleID uuid.UUID) (int64, error)
+	// Pekerjaan yang tertahan di running (worker mati di tengah jalan).
+	RequeueStaleAIJobs(ctx context.Context) (int64, error)
 	ResetAttempt(ctx context.Context, id uuid.UUID) error
 	RestoreMedias(ctx context.Context, dollar_1 []uuid.UUID) error
+	// Kesalahan sementara: dicoba lagi pada next_run_at.
+	RetryAIJob(ctx context.Context, arg RetryAIJobParams) error
 	RevokeExamTokens(ctx context.Context) (int64, error)
 	// Sesi yang masih dipakai peserta atau sedang dibuka di jadwal (tidak boleh dihapus).
 	SessionsInUse(ctx context.Context, dollar_1 []uuid.UUID) ([]SessionsInUseRow, error)
 	// Hanya attempt yang sudah dikumpulkan; attempt yang baru di-reset tidak
 	// boleh menjadi 'graded'. Nilai ulang (koreksi esai) tetap boleh.
+	// Nilai akhir adalah yang tertinggi dari percobaan sekarang dan riwayatnya
+	// (ulang otomatis, docs/spec/ulang-otomatis.md keputusan A).
 	SetAttemptScore(ctx context.Context, arg SetAttemptScoreParams) (int64, error)
 	SetDeviceVerified(ctx context.Context, arg SetDeviceVerifiedParams) error
 	SetQuestionBankLocked(ctx context.Context, arg SetQuestionBankLockedParams) error
@@ -291,6 +351,8 @@ type Querier interface {
 	// Setup awal hanya terbuka bila belum ada pengguna dan tanda setup.done
 	// belum pernah ditulis.
 	SetupNeeded(ctx context.Context) (bool, error)
+	// Hentikan ulang (Monitor): peserta tidak diminta mengulang lagi.
+	StopRetake(ctx context.Context, id uuid.UUID) (int64, error)
 	TouchUserLogin(ctx context.Context, id uuid.UUID) error
 	// Ruang milik event asal, jadi dikosongkan. Sesi berlaku untuk semua event.
 	TransferExamSchedules(ctx context.Context, arg TransferExamSchedulesParams) (int64, error)
@@ -318,9 +380,16 @@ type Querier interface {
 	UpdateSupport(ctx context.Context, arg UpdateSupportParams) (Support, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) error
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
+	// Nilai AI. Tidak ditulis bila guru sudah menilai jawaban ini.
+	UpsertAIReview(ctx context.Context, arg UpsertAIReviewParams) (int64, error)
+	// Hanya bila attempt sudah dimulai sebelum jawaban dibuat (at), supaya sisa
+	// antrean dari sebelum reset atau percobaan ulang tidak masuk. FOR SHARE
+	// menunggu transaksi yang sedang mengubah attempt (reset, ulang) selesai,
+	// lalu memeriksa ulang dengan started_at terbaru.
 	UpsertAnswer(ctx context.Context, arg UpsertAnswerParams) error
 	UpsertBankStatistic(ctx context.Context, arg UpsertBankStatisticParams) error
 	UpsertDevice(ctx context.Context, arg UpsertDeviceParams) (Device, error)
+	// Koreksi dari guru (source bawaan 'guru').
 	UpsertEssayReview(ctx context.Context, arg UpsertEssayReviewParams) (EssayReview, error)
 	UpsertItemStatistic(ctx context.Context, arg UpsertItemStatisticParams) error
 	UpsertSetting(ctx context.Context, arg UpsertSettingParams) error

@@ -24,6 +24,7 @@ func (a *App) registerMonitorRoutes(admin fiber.Router) {
 	admin.Get("/monitor/snapshot", a.requirePerm("monitor.view"), a.handleMonitorSnapshot)
 	admin.Post("/monitor/reset", a.requirePerm("monitor.reset"), a.handleMonitorReset)
 	admin.Post("/monitor/unblock", a.requirePerm("monitor.reset"), a.handleMonitorUnblock)
+	admin.Post("/monitor/stop-retake", a.requirePerm("monitor.reset"), a.handleMonitorStopRetake)
 	admin.Post("/monitor/extend", a.requirePerm("monitor.reset"), a.handleMonitorExtend)
 	admin.Post("/monitor/reset-login", a.requirePerm("monitor.reset"), a.handleMonitorResetLogin)
 	admin.Post("/monitor/broadcast", a.requirePerm("monitor.view"), a.handleMonitorBroadcast)
@@ -359,6 +360,24 @@ func (a *App) handleMonitorUnblock(c *fiber.Ctx) error {
 	}
 	a.audit(c, "monitor.unblock", attemptID.String(), nil)
 	a.broadcastMonitor(c, attemptID, "unblock")
+	return apiOK(c, fiber.Map{"ok": true})
+}
+
+// handleMonitorStopRetake menghentikan ulang otomatis peserta: nilainya
+// tetap, dan jadwal lain peserta terbuka lagi.
+func (a *App) handleMonitorStopRetake(c *fiber.Ctx) error {
+	attemptID, err := uuid.Parse(c.FormValue("attempt_id"))
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Attempt tidak valid")
+	}
+	if err := a.exams.StopRetake(c.UserContext(), attemptID); err != nil {
+		if errors.Is(err, service.ErrNotFound) {
+			return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Attempt tidak ditemukan")
+		}
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menghentikan ulang")
+	}
+	a.audit(c, "monitor.stop_retake", attemptID.String(), nil)
+	a.broadcastMonitor(c, attemptID, "stop-retake")
 	return apiOK(c, fiber.Map{"ok": true})
 }
 

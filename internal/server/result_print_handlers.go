@@ -65,6 +65,9 @@ func (a *App) handleResultPrint(c *fiber.Ctx) error {
 		BlurCount: int(d.BlurCount),
 		WithKey:   c.Query("kunci") == "1",
 	}
+	if att, aerr := a.exams.GetAttempt(c.UserContext(), aid); aerr == nil {
+		p.Tries = int(att.TryNo)
+	}
 	if d.StartedAt != nil {
 		p.StartedAt = d.StartedAt.Local().Format("02/01/2006 15:04")
 	}

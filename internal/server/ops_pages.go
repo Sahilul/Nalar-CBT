@@ -38,11 +38,11 @@ func (a *App) registerOpsPages(admin fiber.Router) {
 		perms                        []string
 	}{
 		{"/monitor", "monitor.view", "monitor", "Monitor ujian", "", true, false, []string{"monitor.reset", "monitor.finish", "jadwal.pause", "jadwal.update"}},
-		{"/koreksi", "koreksi.view", "koreksi", "Koreksi uraian", "Beri nilai jawaban uraian dan isian yang dinilai manual.", true, false, []string{"koreksi.save"}},
+		{"/koreksi", "koreksi.view", "koreksi", "Koreksi uraian", "Beri nilai jawaban uraian dan isian yang dinilai manual.", true, false, []string{"koreksi.save", "setting.ai"}},
 		{"/hasil", "hasil.view", "hasil", "Hasil ujian", "", true, false, []string{"hasil.detail", "koreksi.save"}},
 		{"/summary", "summary.view", "summary", "Analisis soal", "Tingkat kesukaran, daya beda, dan pengecoh tiap butir dari hasil ujian.", false, false, []string{"summary.generate"}},
 		{"/ledger", "ledger.view", "ledger", "Ledger nilai", "Rekap nilai peserta untuk semua jadwal dalam satu kegiatan.", false, true, nil},
-		{"/setting", "setting.view", "setting", "Setting", "", false, false, []string{"setting.update", "setting.shortcut", "setting.device", "setting.backup"}},
+		{"/setting", "setting.view", "setting", "Setting", "", false, false, []string{"setting.update", "setting.shortcut", "setting.device", "setting.backup", "setting.ai"}},
 	}
 	for _, p := range pages {
 		p := p
@@ -52,6 +52,13 @@ func (a *App) registerOpsPages(admin fiber.Router) {
 				op.Perms[perm] = can(perm)
 			}
 			ctx := c.UserContext()
+			if p.kind == "setting" && op.Perms["setting.ai"] {
+				v, err := a.aiView(c)
+				if err != nil {
+					return err
+				}
+				op.AI = v
+			}
 			if p.schedules {
 				list, err := a.events.ListSchedules(ctx, "")
 				if err != nil {

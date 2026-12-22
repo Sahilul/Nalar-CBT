@@ -182,7 +182,7 @@ JOIN questions q ON q.id = er.question_id
 JOIN exam_attempts ea ON ea.id = er.attempt_id
 WHERE q.bank_id = $1
   AND ea.status = 'graded'
-ORDER BY er.attempt_id, er.question_id, er.updated_at DESC
+ORDER BY er.attempt_id, er.question_id, (er.source = 'guru') DESC, er.updated_at DESC
 `
 
 type ListBankReviewsForStatsRow struct {
@@ -191,7 +191,8 @@ type ListBankReviewsForStatsRow struct {
 	Score      pgtype.Numeric `json:"score"`
 }
 
-// Nilai koreksi terbaru (0-100) tiap jawaban uraian bank ini.
+// Nilai koreksi (0-100) tiap jawaban uraian bank ini: nilai guru bila ada,
+// selain itu nilai AI; yang terbaru bila ada beberapa.
 func (q *Queries) ListBankReviewsForStats(ctx context.Context, bankID uuid.UUID) ([]ListBankReviewsForStatsRow, error) {
 	rows, err := q.db.Query(ctx, listBankReviewsForStats, bankID)
 	if err != nil {

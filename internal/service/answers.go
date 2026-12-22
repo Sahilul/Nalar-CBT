@@ -27,6 +27,9 @@ var (
 	ErrQuestionNotInPart = errors.New("soal bukan bagian dari sesi yang sedang dikerjakan")
 	// ErrStaleAnswer dikembalikan bila kiriman lebih lama dari yang tersimpan.
 	ErrStaleAnswer = exam.ErrStaleAnswer
+	// ErrStaleTry dikembalikan bila jawaban dibuat pada percobaan lain
+	// (antrean perangkat dari sebelum mengulang).
+	ErrStaleTry = errors.New("jawaban dari percobaan lain")
 )
 
 // DefaultPaketTTL adalah masa simpan paket soal di Redis.
@@ -110,6 +113,8 @@ type AnswerInput struct {
 	// ClientSeq adalah nomor urut kiriman dari klien (hanya untuk menolak
 	// kiriman yang tertukar urutan; bukan versi yang disimpan).
 	ClientSeq int64
+	// TryNo adalah percobaan tempat jawaban dibuat (0 dianggap 1).
+	TryNo int32
 }
 
 // SaveAnswerChecked memvalidasi lalu menyimpan jawaban peserta:
@@ -123,6 +128,9 @@ func (s *ExamService) SaveAnswerChecked(ctx context.Context, in AnswerInput) (in
 	att, err := s.GetAttempt(ctx, in.AttemptID)
 	if err != nil {
 		return 0, WrapNotFound(err)
+	}
+	if want := max(in.TryNo, 1); att.TryNo > 0 && want != att.TryNo {
+		return 0, ErrStaleTry
 	}
 	if att.Status != attempt.StatusInProgress {
 		return 0, ErrAnswerClosed

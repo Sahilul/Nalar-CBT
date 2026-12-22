@@ -7,6 +7,7 @@ WHERE sc.user_id = $1
 ORDER BY qb.name;
 
 -- name: UpsertEssayReview :one
+-- Koreksi dari guru (source bawaan 'guru').
 INSERT INTO essay_reviews (attempt_id, question_id, reviewer_id, score, note, agreed)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (attempt_id, question_id, reviewer_id) DO UPDATE
@@ -17,12 +18,15 @@ SET score = EXCLUDED.score,
 RETURNING *;
 
 -- name: ListEssayReviews :many
+-- Koreksi guru lebih dulu, lalu yang terbaru: pemakai yang mengambil satu
+-- koreksi per soal (baris pertama) mendapat nilai guru bila ada.
 SELECT er.id, er.attempt_id, er.question_id, er.reviewer_id,
-       u.name AS reviewer_name, er.score, er.note, er.agreed, er.updated_at
+       u.name AS reviewer_name, er.score, er.note, er.agreed, er.updated_at,
+       er.source, er.ai_flag, er.ai_model
 FROM essay_reviews er
 LEFT JOIN users u ON u.id = er.reviewer_id
 WHERE er.attempt_id = $1
-ORDER BY er.updated_at DESC;
+ORDER BY (er.source = 'guru') DESC, er.updated_at DESC;
 
 -- name: ListCorrectionSchedules :many
 -- Jadwal yang punya jawaban koreksi manual dari peserta yang sudah
@@ -87,20 +91,34 @@ SELECT ans.attempt_id, ans.question_id, ans.answer, ans.updated_at,
        rv.score AS review_score, COALESCE(rv.note, '')::text AS review_note,
        COALESCE(rv.reviewer_name, '')::text AS reviewer_name,
        (rv.updated_at IS NOT NULL)::boolean AS reviewed,
-       COALESCE(rv.updated_at, ans.updated_at)::timestamptz AS reviewed_at
+       COALESCE(rv.updated_at, ans.updated_at)::timestamptz AS reviewed_at,
+       COALESCE(rv.source, '')::text AS review_source,
+       ai.score AS ai_score,
+       COALESCE(ai.ai_flag, '')::text AS ai_flag,
+       COALESCE(ai.note, '')::text AS ai_note,
+       COALESCE(aj.status, '')::text AS ai_status,
+       COALESCE(aj.last_error, '')::text AS ai_error
 FROM ans
 JOIN questions q ON q.id = ans.question_id
 JOIN question_banks qb ON qb.id = q.bank_id
 JOIN exam_attempts ea ON ea.id = ans.attempt_id
 JOIN students st ON st.id = ea.student_id
 LEFT JOIN LATERAL (
-    SELECT er.score, er.note, u.name AS reviewer_name, er.updated_at
+    SELECT er.score, er.note, u.name AS reviewer_name, er.updated_at, er.source
     FROM essay_reviews er
     LEFT JOIN users u ON u.id = er.reviewer_id
     WHERE er.attempt_id = ans.attempt_id AND er.question_id = ans.question_id
-    ORDER BY er.updated_at DESC
+    ORDER BY (er.source = 'guru') DESC, er.updated_at DESC
     LIMIT 1
 ) rv ON true
+-- Nilai, alasan, dan tanda AI tetap tampil sebagai rujukan walau guru sudah
+-- menilai; saringan "Perlu dicek" hanya menghitung nilai yang masih dari AI.
+LEFT JOIN essay_reviews ai ON ai.attempt_id = ans.attempt_id AND ai.question_id = ans.question_id AND ai.source = 'ai'
+LEFT JOIN LATERAL (
+    SELECT j.status, j.last_error FROM ai_grading_jobs j
+    WHERE j.attempt_id = ans.attempt_id AND j.question_id = ans.question_id AND j.try_no = ea.try_no
+    LIMIT 1
+) aj ON true
 WHERE q.question_type = ANY(sqlc.arg(types)::smallint[])
   -- Jawaban kosong tidak perlu dikoreksi (lihat ListCorrectionSchedules).
   AND (COALESCE(ans.answer->>'text', '') ~ '[^ \t\n\v\f\r\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]'

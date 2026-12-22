@@ -115,7 +115,7 @@ func optUUID(c *fiber.Ctx, key string) *uuid.UUID {
 
 // handleCorrectionAnswers mengembalikan isi halaman koreksi satu jadwal:
 // soal dan peserta beserta progres, lalu jawaban yang tersaring per soal,
-// per peserta, dan keadaan (state=pending|done).
+// per peserta, dan keadaan (state=pending|done|ai|check|ai_failed).
 func (a *App) handleCorrectionAnswers(c *fiber.Ctx) error {
 	sid, err := uuid.Parse(c.Query("schedule_id"))
 	if err != nil {
@@ -130,7 +130,9 @@ func (a *App) handleCorrectionAnswers(c *fiber.Ctx) error {
 	}
 	perPage := web.ParsePerPage(c.Query("per"), 25)
 	state := c.Query("state")
-	if state != "pending" && state != "done" {
+	switch state {
+	case "pending", "done", "ai", "check", "ai_failed":
+	default:
 		state = ""
 	}
 	v, err := a.corrections.View(c.UserContext(), sid, service.CorrectionFilter{

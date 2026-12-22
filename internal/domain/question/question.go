@@ -262,6 +262,8 @@ type AnswerKey struct {
 	Choices []string `json:"choices,omitempty"`
 	// Tipe 2, 9: jawaban rujukan untuk korektor.
 	Reference string `json:"reference,omitempty"`
+	// Tipe 2, 9: pedoman penilaian (opsional), dipakai korektor dan Koreksi AI.
+	Rubric string `json:"rubric,omitempty"`
 	// Tipe 5, 10: pasangan benar.
 	Pairs []Pair `json:"pairs,omitempty"`
 	// Tipe 6: daftar kunci teks yang diterima.

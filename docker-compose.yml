@@ -20,6 +20,10 @@
 #   METRICS_TOKEN         token Bearer untuk /metrics. Bila kosong, service
 #                         "secrets" membuat token acak di volume "secrets"
 #                         (lihat: docker compose exec app cat /run/nalar/metrics_token).
+#   APP_KEY               kunci server (base64 dari 32 byte) untuk mengenkripsi
+#                         kunci API Koreksi AI. Bila kosong, service "secrets"
+#                         membuat kunci acak di volume "secrets". Jangan diganti
+#                         setelah kunci API disimpan.
 #   TRUSTED_PROXIES       IP/CIDR proxy yang X-Forwarded-For-nya dipercaya.
 #                         Bawaan: jaringan privat Docker (Traefik Dokploy).
 #   TZ, LOG_LEVEL
@@ -44,6 +48,8 @@ x-nalar-env: &nalar-env
   STORAGE_DIR: /data/media
   METRICS_TOKEN: ${METRICS_TOKEN:-}
   METRICS_TOKEN_FILE: /run/nalar/metrics_token
+  APP_KEY: ${APP_KEY:-}
+  APP_KEY_FILE: /run/nalar/app_key
   # App hanya dijangkau Traefik lewat jaringan Docker, jadi IP klien diambil
   # dari X-Forwarded-For yang dikirim Traefik.
   TRUSTED_PROXIES: ${TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12}
@@ -73,7 +79,10 @@ services:
         if [ ! -s metrics_token ]; then
           tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 40 > metrics_token
         fi
-        chmod 644 db_password database_url metrics_token
+        if [ ! -s app_key ]; then
+          head -c 32 /dev/urandom | base64 > app_key
+        fi
+        chmod 644 db_password database_url metrics_token app_key
         echo "rahasia siap"
     volumes:
       - secrets:/run/nalar
@@ -115,6 +124,8 @@ services:
     environment: *nalar-env
     volumes:
       - secrets:/run/nalar:ro
+      # Koreksi AI membaca gambar jawaban bila model bisa membaca gambar.
+      - media:/data/media:ro
     depends_on:
       app:
         condition: service_healthy

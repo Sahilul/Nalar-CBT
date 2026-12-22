@@ -53,7 +53,10 @@ SELECT st.id AS student_id, st.exam_no, st.name AS student_name,
        COALESCE(a.status, 'not_started')::text AS status,
        a.score, a.started_at, a.submitted_at, a.deadline_at,
        COALESCE(a.blur_count, 0)::int AS blur_count,
-       COALESCE(r.name, '')::text AS room_name
+       COALESCE(r.name, '')::text AS room_name,
+       COALESCE(a.try_no, 1)::int AS try_no,
+       EXISTS (SELECT 1 FROM ai_grading_jobs j WHERE j.attempt_id = a.id
+               AND j.status IN ('queued', 'running'))::boolean AS ai_pending
 FROM members mb
 JOIN students st ON st.id = mb.student_id
 CROSS JOIN sch

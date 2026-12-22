@@ -1,33 +1,47 @@
-run:
-  timeout: 5m
-
+version: "2"
 linters:
   enable:
-    - errcheck
-    - govet
-    - ineffassign
-    - staticcheck
-    - unused
-    - misspell
-    - revive
-    - gosec
     - bodyclose
     - errorlint
+    - gosec
+    - misspell
+    - revive
     - unconvert
     - unparam
-
-linters-settings:
-  revive:
+  settings:
+    # Sama dengan v1: staticcheck dan gosimple (SA, S), tanpa stylecheck (ST)
+    # dan saran perbaikan cepat (QF).
+    staticcheck:
+      checks:
+        - all
+        - -ST*
+        - -QF*
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
     rules:
-      - name: exported
-        disabled: true
-
-issues:
-  exclude-dirs:
-    - internal/db/gen
-    - web/exam/dist
-  exclude-rules:
-    - path: _test\.go
-      linters:
-        - gosec
-        - unparam
+      - linters:
+          - gosec
+          - unparam
+        path: _test\.go
+    paths:
+      - internal/db/gen
+      - web/exam/dist
+      - third_party$
+      - builtin$
+      - examples$
+formatters:
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$

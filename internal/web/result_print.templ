@@ -38,8 +38,11 @@ type ResultPrint struct {
 	StartedAt   string
 	SubmittedAt string
 	BlurCount   int
-	WithKey     bool
-	Answers     []ResultPrintAnswer
+	// Tries adalah jumlah percobaan (ulang otomatis); baris Percobaan hanya
+	// dicetak bila lebih dari 1. Nilai berisi nilai akhir (tertinggi).
+	Tries   int
+	WithKey bool
+	Answers []ResultPrintAnswer
 }
 
 // LedgerPrintRow adalah satu baris ledger cetak.
@@ -145,6 +148,9 @@ templ ResultPrintPage(p ResultPrint) {
 					<tr><td>Mulai / Selesai</td><td>:</td><td>{ p.StartedAt } / { p.SubmittedAt }</td></tr>
 					<tr><td>Status</td><td>:</td><td>{ p.Status }</td></tr>
 					<tr><td>Keluar layar</td><td>:</td><td>{ strconv.Itoa(p.BlurCount) } kali</td></tr>
+					if p.Tries > 1 {
+						<tr><td>Percobaan</td><td>:</td><td>{ strconv.Itoa(p.Tries) } (nilai tertinggi)</td></tr>
+					}
 					<tr><td>Nilai</td><td>:</td><td class="score">{ p.Score }</td></tr>
 				</table>
 				<table class="grid">

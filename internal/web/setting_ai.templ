@@ -1,0 +1,175 @@
+package web
+
+import "strconv"
+
+// AIView adalah isi tab Koreksi AI di Setting. Kunci API tidak pernah ikut:
+// yang ada hanya HasKey.
+type AIView struct {
+	Enabled     bool
+	Format      string
+	BaseURL     string
+	Model       string
+	Vision      bool
+	Concurrency int
+	TimeoutSec  int
+	HasKey      bool
+	KeyError    string
+	ServerKey   bool
+	// HaltReason kosong bila antrean berjalan.
+	HaltReason string
+	HaltAt     string
+
+	DefaultURL     string
+	DefaultModel   string
+	MaxConcurrency int
+	MinTimeout     int
+	MaxTimeout     int
+
+	Sample AISampleView
+	Usage  AIUsageView
+}
+
+// AISampleView adalah contoh isian modal Uji koreksi.
+type AISampleView struct {
+	Question, Reference, Rubric, Answer string
+}
+
+// AIUsageView adalah ringkasan pemakaian 30 hari terakhir.
+type AIUsageView struct {
+	Days                      int
+	Graded, Failed, Open      int64
+	InputTokens, OutputTokens int64
+}
+
+func fmtInt64(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	// Pemisah ribuan titik (format Indonesia).
+	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
+		s = s[:i] + "." + s[i:]
+	}
+	return s
+}
+
+templ settingAIPane(p OpsPage) {
+	<section data-pane="ai" class="hidden space-y-4">
+		<div data-role="ai-halt-wrap" hidden?={ p.AI.HaltReason == "" }>
+			@AIHaltBanner(p.AI.HaltReason, p.AI.HaltAt, true)
+		</div>
+		<form class="card space-y-5 p-5" data-role="ai-form" novalidate>
+			<div>
+				<h2 class="text-lg font-extrabold text-slate-900">Koreksi AI</h2>
+				<p class="mt-1 max-w-3xl text-sm text-slate-600">Bila aktif, jawaban Uraian dan Setuju/Tidak pada jadwal yang memakai Koreksi AI dinilai AI setelah siswa selesai. Guru tetap bisa mengubah nilainya di Koreksi. Jawaban siswa dikirim ke penyedia yang dipilih di sini, tanpa nama dan nomor ujian siswa. Agar jawaban tidak keluar dari jaringan sekolah, pakai model lokal lewat format Kompatibel OpenAI.</p>
+			</div>
+			if !p.AI.ServerKey {
+				<div class="alert alert-warn">Kunci server belum ada; isi APP_KEY. Tanpa kunci server, kunci API tidak bisa disimpan.</div>
+			}
+			if p.AI.KeyError != "" {
+				<div class="alert alert-warn">{ p.AI.KeyError }</div>
+			}
+			<div class="alert alert-err" data-role="ai-err" role="alert" hidden></div>
+			<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+				<input type="checkbox" name="enabled" value="true" checked?={ p.AI.Enabled } class="chk"/>
+				<span>Aktifkan Koreksi AI</span>
+			</label>
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<div>
+					<label class="label" for="ai-format">Format API</label>
+					<select id="ai-format" name="format" class="field w-full" data-role="ai-format" data-default-url={ p.AI.DefaultURL } data-default-model={ p.AI.DefaultModel }>
+						<option value="anthropic" selected?={ p.AI.Format != "openai" }>Anthropic (Claude)</option>
+						<option value="openai" selected?={ p.AI.Format == "openai" }>Kompatibel OpenAI</option>
+					</select>
+				</div>
+				<div>
+					<label class="label" for="ai-model">Model</label>
+					<input id="ai-model" name="model" value={ p.AI.Model } maxlength="200" autocomplete="off" spellcheck="false" class="field w-full" aria-describedby="ai-model-hint"/>
+					<p id="ai-model-hint" class="mt-1.5 text-xs text-slate-500" data-role="ai-model-hint"></p>
+				</div>
+				<div class="sm:col-span-2">
+					<label class="label" for="ai-url">Alamat API</label>
+					<input id="ai-url" name="base_url" type="url" value={ p.AI.BaseURL } maxlength="500" autocomplete="off" spellcheck="false" class="field w-full" aria-describedby="ai-url-hint"/>
+					<p id="ai-url-hint" class="mt-1.5 text-xs text-slate-500" data-role="ai-url-hint"></p>
+					<p class="mt-1.5 text-xs font-semibold text-amber-700" data-role="ai-url-warn" hidden>Alamat http:// mengirim jawaban siswa tanpa enkripsi. Pakai hanya untuk model lokal di jaringan sekolah.</p>
+				</div>
+				<div class="sm:col-span-2">
+					@SecretField("ai-key", "api_key", "Kunci API", p.AI.HasKey, "Boleh kosong untuk model lokal. Kunci disimpan terenkripsi dan tidak pernah ditampilkan lagi.")
+				</div>
+				<div>
+					<label class="label" for="ai-conc">Permintaan bersamaan</label>
+					<input id="ai-conc" name="concurrency" type="number" min="1" max={ strconv.Itoa(p.AI.MaxConcurrency) } value={ strconv.Itoa(p.AI.Concurrency) } class="field w-full" aria-describedby="ai-conc-hint"/>
+					<p id="ai-conc-hint" class="mt-1.5 text-xs text-slate-500">1 sampai { strconv.Itoa(p.AI.MaxConcurrency) }. Naikkan bila batas laju penyedia mengizinkan.</p>
+				</div>
+				<div>
+					<label class="label" for="ai-timeout">Batas waktu per jawaban (detik)</label>
+					<input id="ai-timeout" name="timeout_sec" type="number" min={ strconv.Itoa(p.AI.MinTimeout) } max={ strconv.Itoa(p.AI.MaxTimeout) } value={ strconv.Itoa(p.AI.TimeoutSec) } class="field w-full" aria-describedby="ai-timeout-hint"/>
+					<p id="ai-timeout-hint" class="mt-1.5 text-xs text-slate-500">{ strconv.Itoa(p.AI.MinTimeout) } sampai { strconv.Itoa(p.AI.MaxTimeout) } detik.</p>
+				</div>
+				<div class="sm:col-span-2">
+					<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+						<input type="checkbox" name="vision" value="true" checked?={ p.AI.Vision } class="chk" aria-describedby="ai-vision-hint"/>
+						<span>Model bisa membaca gambar</span>
+					</label>
+					<p id="ai-vision-hint" class="mt-1.5 text-xs text-slate-500">Bila mati, soal bergambar dan jawaban berisi foto tetap dikoreksi guru.</p>
+				</div>
+			</div>
+			<p class="text-xs text-slate-500">Menyimpan dengan Koreksi AI aktif menjalankan uji singkat lebih dulu. Bila uji gagal, pengaturan tidak disimpan.</p>
+			<div class="flex flex-wrap justify-between gap-2">
+				<button type="button" class="btn btn-secondary" data-modal-open="ai-test">Uji koreksi</button>
+				<button type="submit" class="btn btn-primary" data-role="ai-save">Simpan</button>
+			</div>
+		</form>
+		<div>
+			<h2 class="mb-2 font-bold">Pemakaian { strconv.Itoa(p.AI.Usage.Days) } hari terakhir</h2>
+			<div class="card stat-strip" data-role="ai-usage">
+				<div class="stat"><span class="stat-label">Dinilai AI</span><span class="stat-value">{ fmtInt64(p.AI.Usage.Graded) }</span></div>
+				<div class="stat"><span class="stat-label">Gagal</span><span class="stat-value">{ fmtInt64(p.AI.Usage.Failed) }</span></div>
+				<div class="stat"><span class="stat-label">Token masuk</span><span class="stat-value">{ fmtInt64(p.AI.Usage.InputTokens) }</span></div>
+				<div class="stat"><span class="stat-label">Token keluar</span><span class="stat-value">{ fmtInt64(p.AI.Usage.OutputTokens) }</span></div>
+				<div class="stat"><span class="stat-label">Di antrean</span><span class="stat-value">{ fmtInt64(p.AI.Usage.Open) }</span></div>
+			</div>
+		</div>
+		@aiTestModal(p.AI.Sample)
+	</section>
+}
+
+// aiTestModal: Uji koreksi dengan isian form Koreksi AI yang belum disimpan.
+templ aiTestModal(s AISampleView) {
+	<div class="modal imp-wrap hidden" id="ai-test" data-modal>
+		<div class="imp card" role="dialog" aria-modal="true" aria-labelledby="ai-test-title">
+			<div class="imp-head">
+				<div>
+					<h2 id="ai-test-title" class="imp-title">Uji koreksi</h2>
+					<p class="text-sm text-slate-500">Memakai isian di form, walau belum disimpan. Tidak ada yang disimpan.</p>
+				</div>
+				<button type="button" class="imp-x" data-modal-close aria-label="Tutup">
+					@templ.Raw(iconSVG("x", "size-5"))
+				</button>
+			</div>
+			<form class="imp-body space-y-3" data-role="ai-test-form">
+				<div>
+					<label class="label" for="ai-t-q">Soal</label>
+					<textarea id="ai-t-q" name="question" rows="2" class="field w-full" required>{ s.Question }</textarea>
+				</div>
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					<div>
+						<label class="label" for="ai-t-ref">Jawaban rujukan</label>
+						<textarea id="ai-t-ref" name="reference" rows="4" class="field w-full">{ s.Reference }</textarea>
+					</div>
+					<div>
+						<label class="label" for="ai-t-rub">Pedoman penilaian</label>
+						<textarea id="ai-t-rub" name="rubric" rows="4" class="field w-full">{ s.Rubric }</textarea>
+					</div>
+				</div>
+				<div>
+					<label class="label" for="ai-t-ans">Jawaban siswa</label>
+					<textarea id="ai-t-ans" name="answer" rows="3" class="field w-full" required>{ s.Answer }</textarea>
+				</div>
+				<div class="alert alert-err" data-role="ai-test-err" role="alert" hidden></div>
+				<div class="rounded-xl border border-slate-200 p-4" data-role="ai-test-out" aria-live="polite" hidden></div>
+				<div class="flex justify-between gap-2">
+					<button type="button" class="btn btn-secondary" data-modal-close>Tutup</button>
+					<button type="submit" class="btn btn-primary">Uji</button>
+				</div>
+			</form>
+		</div>
+	</div>
+}

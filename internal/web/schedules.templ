@@ -30,6 +30,13 @@ type ScheduleFormView struct {
 	PartBanks     []string
 	TransitionSec int32
 	GroupIDs         []string // group target
+	// Ulang otomatis bila nilai di bawah KKM. KKM berupa teks isian form.
+	RetakeEnabled bool
+	KKM           string
+	MaxRetakes    int32
+	// Koreksi AI: centang hanya tampil bila Koreksi AI aktif di Pengaturan.
+	AIEnabled bool
+	AIGrading bool
 	// Rentang tanggal event terpilih, untuk min/max input tanggal ujian.
 	EventStartsOn, EventEndsOn string
 }
@@ -275,6 +282,34 @@ templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, rooms []Selec
 					<span>Boleh ada soal kosong</span>
 				</label>
 			</div>
+			if s.AIEnabled {
+				<div>
+					<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+						<input type="checkbox" name="ai_grading" value="1" checked?={ s.AIGrading } class="chk" aria-describedby="sch-ai-hint"/>
+						<span>Koreksi uraian dengan AI</span>
+					</label>
+					<p id="sch-ai-hint" class="mt-1.5 text-xs text-slate-500" data-ai-summary={ paths.Admin + "/jadwal/ai-ringkasan" }>Jawaban Uraian dan Setuju/Tidak dinilai AI setelah siswa selesai. Guru tetap bisa mengubah nilainya di Koreksi.</p>
+				</div>
+			} else if s.AIGrading {
+				<input type="hidden" name="ai_grading" value="1"/>
+			}
+			<div>
+				<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+					<input type="checkbox" name="retake_enabled" value="1" checked?={ s.RetakeEnabled } class="chk" data-reveal="sch-retake" aria-controls="sch-retake" aria-expanded={ boolText(s.RetakeEnabled) }/>
+					<span>Ulang otomatis bila di bawah KKM</span>
+				</label>
+				<div id="sch-retake" hidden?={ !s.RetakeEnabled } class="mt-3 grid grid-cols-1 gap-4 border-l-2 border-slate-200 pl-4 sm:grid-cols-2">
+					<label class="block">
+						<span class="label">KKM</span>
+						<input name="kkm" type="number" min="0" max="100" step="0.01" value={ s.KKM } required disabled?={ !s.RetakeEnabled } class="field w-full"/>
+					</label>
+					<label class="block">
+						<span class="label">Maksimal mengulang</span>
+						<input name="max_retakes" type="number" min="0" value={ fmtInt(int(s.MaxRetakes)) } disabled?={ !s.RetakeEnabled } aria-describedby="sch-retake-hint" class="field w-full"/>
+					</label>
+					<p id="sch-retake-hint" class="text-xs text-slate-500 sm:col-span-2">0 = tanpa batas. Siswa tidak bisa memulai mapel lain sebelum nilainya mencapai KKM atau kesempatannya habis. Jadwal dengan soal Uraian atau Setuju/Tidak harus memakai Koreksi AI, dan semua soal itu perlu jawaban rujukan atau pedoman penilaian.</p>
+				</div>
+			</div>
 			<p class="text-sm text-slate-600">Jadwal dibuka per sesi dari kolom Sesi di daftar jadwal atau dari Monitor pada hari ujian. Sesi peserta diatur di menu Peserta.</p>
 			<div class="flex justify-between">
 				<a href={ templ.SafeURL(paths.Admin + "/jadwal") } class="btn btn-secondary">Batal</a>
@@ -282,4 +317,21 @@ templ scheduleFormBody(s *ScheduleFormView, events []SelectOption, rooms []Selec
 			</div>
 		</form>
 	</div>
+}
+
+// ScheduleNameCell adalah kolom Nama di daftar jadwal, dengan badge ulang
+// otomatis bila aktif (mis. "Ulang · KKM 75").
+templ ScheduleNameCell(name, retake string) {
+	{ name }
+	if retake != "" {
+		<span class="badge badge-info ml-1.5 whitespace-nowrap">{ retake }</span>
+	}
+}
+
+// boolText menulis true/false untuk atribut aria.
+func boolText(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
 }

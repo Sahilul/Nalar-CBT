@@ -639,7 +639,7 @@ func (b *tableBuilder) matrixCheck() {
 	for _, r := range b.filled() {
 		idx, err := letterIndexes(r.label, len(cols))
 		if err != nil || len(idx) == 0 {
-			b.fail(b.rowWhere(r), fmt.Sprintf("kolom kiri berisi huruf kolom yang benar, mis. a atau a,c (kolom a sampai %c)", rune('a'+len(cols)-1)))
+			b.fail(b.rowWhere(r), fmt.Sprintf("kolom kiri berisi huruf kolom yang benar, mis. a atau a,c (kolom a sampai %c)", rune('a'+len(cols)-1))) //nolint:gosec // jumlah kolom kecil (huruf a-z)
 			continue
 		}
 		q.Payload.Rows = append(q.Payload.Rows, question.MatrixRow{Label: r.cell.HTML, Cells: make([]string, len(cols))})
@@ -689,7 +689,7 @@ func (b *tableBuilder) categorize() {
 	for _, r := range b.filled() {
 		idx, err := letterIndexes(r.label, len(names))
 		if err != nil || len(idx) != 1 {
-			b.fail(b.rowWhere(r), fmt.Sprintf("kolom kiri berisi satu huruf kelompok (a sampai %c)", rune('a'+len(names)-1)))
+			b.fail(b.rowWhere(r), fmt.Sprintf("kolom kiri berisi satu huruf kelompok (a sampai %c)", rune('a'+len(names)-1))) //nolint:gosec // jumlah kelompok kecil (huruf a-z)
 			continue
 		}
 		items[idx[0]] = append(items[idx[0]], r.cell.HTML)

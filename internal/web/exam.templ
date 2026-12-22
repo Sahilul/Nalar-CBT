@@ -4,9 +4,10 @@ package web
 // jadwal, token, soal, selesai) dirender oleh static/exam.js.
 templ ExamApp() {
 	<!DOCTYPE html>
-	<html lang="id">
+	<html lang="id" translate="no">
 		<head>
 			<meta charset="utf-8"/>
+			<meta name="google" content="notranslate"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>Ujian · Nalar CBT</title>
 			<link rel="stylesheet" href={ Asset("app.css") }/>
@@ -17,7 +18,7 @@ templ ExamApp() {
 			<script src={ Asset("exam.js") } defer></script>
 		</head>
 		<body class="ex-body min-h-screen bg-slate-100 font-sans text-slate-900 antialiased">
-			<div id="exam-app" data-version={ AppVersion }>
+			<div id="exam-app" class="notranslate" translate="no" data-version={ AppVersion }>
 				<div class="flex min-h-screen items-center justify-center text-sm text-slate-500">Memuat aplikasi ujian...</div>
 			</div>
 			<noscript>

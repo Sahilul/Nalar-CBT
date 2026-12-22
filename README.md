@@ -11,7 +11,7 @@ Target: **100.000 peserta serentak**, Linux container.
 
 | Lapisan | Pilihan |
 |---|---|
-| Bahasa | Go 1.23 |
+| Bahasa | Go 1.26 |
 | HTTP | Fiber v2 |
 | DB | PostgreSQL 16 + pgx/v5 + sqlc + goose |
 | Cache/antrian | Redis 7 (cache, sesi, Streams) |

@@ -1,5 +1,5 @@
 // Command worker menjalankan job latar Nalar CBT (flush jawaban, auto-submit,
-// partisi bulanan).
+// partisi bulanan, Koreksi AI).
 package main
 
 import (
@@ -20,6 +20,7 @@ import (
 	"nalar/internal/logx"
 	"nalar/internal/monitor"
 	"nalar/internal/service"
+	"nalar/internal/storage"
 	"nalar/internal/worker"
 )
 
@@ -80,15 +81,41 @@ func run() error {
 
 	log.Info("nalar worker mulai", "consumer", consumer)
 
+	// Koreksi AI membaca gambar soal dan jawaban dari penyimpanan media.
+	files, err := storage.Open(ctx, cfg.Storage.Driver, cfg.Storage.Dir, storage.S3Config{
+		Endpoint:  cfg.S3.Endpoint,
+		AccessKey: cfg.S3.AccessKey,
+		SecretKey: cfg.S3.SecretKey,
+		Bucket:    cfg.S3.Bucket,
+		UseSSL:    cfg.S3.UseSSL,
+		Region:    cfg.S3.Region,
+	})
+	var media *service.MediaService
+	if err != nil {
+		log.Warn("penyimpanan media tidak tersedia; Koreksi AI tidak mengirim gambar", "err", err)
+	} else {
+		media = service.NewMediaService(pool, files)
+	}
+	aiSvc := service.NewAIService(pool, exams, media, cfg.AppKey)
+
 	autosave := worker.NewAutosave(log, store, exams, consumer)
 	autoSubmit := worker.NewAutoSubmit(log, exams)
+	autoSubmit.SetAI(aiSvc)
 	partitions := worker.NewPartitions(log, pool)
+	aiGrader := worker.NewAIGrader(log, aiSvc)
 
 	go autosave.Run(ctx)
 	go autoSubmit.Run(ctx)
 	go partitions.Run(ctx)
+	aiDone := make(chan struct{})
+	go func() {
+		defer close(aiDone)
+		aiGrader.Run(ctx)
+	}()
 
 	<-ctx.Done()
+	// Tunggu pekerjaan AI yang berjalan mengembalikan dirinya ke antrean.
+	<-aiDone
 	log.Info("nalar worker berhenti")
 	return nil
 }

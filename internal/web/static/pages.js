@@ -246,6 +246,15 @@
     $$("[data-sf]").forEach(function (el) { el.addEventListener("change", cb); });
   }
 
+  // Sebab "perlu dicek" dari Koreksi AI (internal/ai: Flag*).
+  var AI_FLAG = {
+    perintah_ke_penilai: "jawaban berisi perintah ke penilai",
+    tidak_terbaca: "jawaban tidak terbaca",
+    di_luar_topik: "jawaban di luar topik",
+    ragu: "AI ragu dengan nilainya"
+  };
+  function aiFlagText(code) { return AI_FLAG[code] || code; }
+
   function rememberSchedule(cb) {
     if (!schedSel) return;
     var saved = localStorage.getItem("nalar.schedule");
@@ -295,6 +304,7 @@
     }
     function needsAttention(r) {
       if (isBlocked(r)) return true;
+      if (r.retake_state === "can_retake") return true; // ulang otomatis: harus mengulang
       if (!isRunning(r)) return false;
       if (blurLimit > 0 && r.blur_count >= blurLimit) return true;
       var s = secsLeft(r);
@@ -530,9 +540,17 @@
         if (canReset) items.push(["extend", "Tambah waktu", "clock"]);
         if (canFinish) items.push(["finish", "Selesaikan", "filecheck"]);
       }
+      if (canReset && r.attempt_id && r.retake_state === "can_retake") items.push(["stop-retake", "Hentikan ulang", "x"]);
       if (canReset && r.attempt_id && r.status !== "not_started") items.push(["reset", isDone(r) ? "Reset ujian (izinkan ulang)" : "Reset ujian", "rotate", true]);
       if (canReset) items.push(["reset-login", "Reset login", "logout"]);
       return items;
+    }
+    // retakeBadge: label ulang otomatis di kolom status.
+    function retakeBadge(r) {
+      if (r.ai_pending) return ' <span class="badge badge-info">Menunggu AI</span>';
+      if (r.retake_state === "can_retake") return ' <span class="badge badge-warn">Harus diulang</span>';
+      if (r.try_no > 1) return ' <span class="badge badge-info">Percobaan ' + r.try_no + "</span>";
+      return "";
     }
     function rowHTML(r) {
       var id = rowKey(r), attn = needsAttention(r), sn = allMode() ? schedName(r.schedule_id) : "";
@@ -557,7 +575,7 @@
         '<td class="mon-c-meta">' + meta.join(" · ") + "</td>" +
         '<td class="mon-c-sched">' + esc(sn) + "</td>" +
         '<td class="mon-c-room">' + (place || '<span class="text-slate-400">-</span>') + "</td>" +
-        '<td class="mon-c-stat">' + statusBadge(r.status, r.blocked) + "</td>" +
+        '<td class="mon-c-stat">' + statusBadge(r.status, r.blocked) + retakeBadge(r) + "</td>" +
         '<td class="mon-c-part font-mono">' + partText(r) + "</td>" +
         '<td class="mon-c-blur">' + blurHTML(r) + "</td>" +
         '<td class="mon-c-left">' + left + "</td>" +
@@ -742,6 +760,10 @@
       } else if (act === "reset") {
         ask("Reset ujian " + name + "? Semua jawabannya dihapus dan status kembali ke belum mulai.", true).then(function (y) {
           if (y) post(ADM + "/monitor/reset", { attempt_id: aid }).then(function () { note("Ujian " + name + " direset."); loadSnapshot(); }).catch(fail);
+        });
+      } else if (act === "stop-retake") {
+        ask("Hentikan ulang otomatis " + name + "? Nilainya tetap " + (r.score != null ? String(Math.round(r.score * 100) / 100).replace(".", ",") : "-") + " dan peserta bisa mengerjakan ujian lain.", true).then(function (y) {
+          if (y) post(ADM + "/monitor/stop-retake", { attempt_id: aid }).then(function () { note("Ulang otomatis " + name + " dihentikan."); loadSnapshot(); }).catch(fail);
         });
       } else if (act === "reset-login") {
         ask("Reset login " + name + "? Peserta harus masuk ulang. Jawaban tidak hilang.").then(function (y) {
@@ -1141,6 +1163,7 @@
     };
 
     function stateBadge(r) {
+      if (r.state === "pending" && r.ai_pending) return '<span class="badge badge-info">Menunggu AI</span>';
       var m = STATE[r.state];
       return m ? '<span class="badge ' + m[1] + '">' + m[0] + "</span>" : statusBadge(r.status);
     }
@@ -1192,6 +1215,7 @@
       if (r.room_name) sub.push(esc(r.room_name));
       if (r.submitted_at) sub.push(fmtTime(r.submitted_at));
       if (r.blur_count) sub.push("keluar layar " + r.blur_count + "×");
+      if (r.try_no > 1) sub.push("percobaan " + r.try_no);
       return "<tr>" +
         '<td class="res-c-who"><span class="font-semibold text-slate-900">' + esc(r.student_name) + '</span><span class="mon-sub"><span class="nw">' + esc(r.exam_no) + "</span>" +
           (sub.length ? '<span class="res-sub-md"> · ' + sub.map(function (x) { return '<span class="nw">' + x + "</span>"; }).join(" · ") + "</span>" : "") + "</span></td>" +
@@ -1200,6 +1224,7 @@
         "<td>" + stateBadge(r) + "</td>" +
         '<td class="res-c-blur">' + (r.state === "absent" ? '<span class="text-slate-400">-</span>' : r.blur_count) + "</td>" +
         '<td class="res-c-time">' + fmtTime(r.submitted_at) + "</td>" +
+        '<td class="res-c-try text-right font-mono">' + (r.try_no > 1 ? r.try_no : '<span class="text-slate-400">-</span>') + "</td>" +
         '<td class="text-right font-mono text-base font-extrabold">' + (r.score == null ? '<span class="text-slate-400">-</span>' : fmtScore(r.score)) + "</td>" +
         '<td class="text-right">' + rowActs(acts) + "</td></tr>";
     }
@@ -1207,7 +1232,7 @@
     function load() {
       if (!sid) return;
       setExport();
-      rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Memuat...</td></tr>';
+      rowsEl.innerHTML = '<tr><td colspan="9" class="py-8 text-center text-slate-500">Memuat...</td></tr>';
       var qv = qEl.value.trim();
       var url = ADM + "/hasil/list?schedule_id=" + encodeURIComponent(sid) + "&page=" + page + "&per=" + per + sfQS() +
         (state ? "&state=" + state : "") + (qv ? "&q=" + encodeURIComponent(qv) : "") + (roomEl.value ? "&room=" + encodeURIComponent(roomEl.value) : "");
@@ -1221,7 +1246,7 @@
         $("[data-tab=running]", tabsEl).hidden = !c.running && state !== "running";
         setInfo(rangeInfo(j.page || page, j.per_page || 50, list.length, j.total || 0, "peserta"));
         rowsEl.innerHTML = list.length ? list.map(rowHTML).join("") :
-          '<tr><td colspan="8" class="py-8 text-center text-slate-500">' + (qv ? "Tidak ada peserta yang cocok dengan pencarian." :
+          '<tr><td colspan="9" class="py-8 text-center text-slate-500">' + (qv ? "Tidak ada peserta yang cocok dengan pencarian." :
             state === "pending" ? "Tidak ada yang menunggu koreksi." : state === "absent" ? "Semua peserta sudah ikut." : "Belum ada peserta di sini.") + "</td></tr>";
         renderPager(pagerEl, j.page || page, j.total || 0, j.per_page || 50, function (p) { page = p; load(); },
           function (v) { per = v; page = 1; load(); });
@@ -1256,6 +1281,18 @@
       }).join("") : '<p class="text-slate-500">' + (dFilter === "all" ? "Belum ada jawaban." : "Tidak ada jawaban di saringan ini.") + "</p>";
       $$("[data-dfilter]", modal).forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-dfilter") === dFilter ? "true" : "false"); });
     }
+    // triesHTML: riwayat percobaan ulang otomatis di detail jawaban.
+    function triesHTML(tries) {
+      if (!tries.length) return "";
+      return '<div class="mb-4 overflow-x-auto rounded-lg border border-slate-200"><table class="min-w-full text-left text-sm">' +
+        '<caption class="px-3 pt-2 text-left text-xs font-bold text-slate-500">Riwayat percobaan. Jawaban di bawah adalah percobaan terakhir.</caption>' +
+        '<thead><tr class="text-xs text-slate-500"><th class="px-3 py-2">Percobaan</th><th class="px-3 py-2">Mulai</th><th class="px-3 py-2">Selesai</th>' +
+        '<th class="px-3 py-2 text-right">Keluar layar</th><th class="px-3 py-2 text-right">Nilai</th></tr></thead><tbody class="divide-y divide-slate-100">' +
+        tries.map(function (t) {
+          return '<tr><td class="px-3 py-2 font-mono">' + t.try_no + '</td><td class="px-3 py-2">' + fmtTime(t.started_at) + '</td><td class="px-3 py-2">' + fmtTime(t.submitted_at) +
+            '</td><td class="px-3 py-2 text-right">' + (t.blur_count || 0) + '</td><td class="px-3 py-2 text-right font-mono font-bold">' + (t.score == null ? '<span class="text-slate-400">-</span>' : fmtScore(t.score)) + "</td></tr>";
+        }).join("") + "</tbody></table></div>";
+    }
     rowsEl.addEventListener("click", function (e) {
       var b = e.target.closest("[data-act=detail]");
       if (!b) return;
@@ -1267,12 +1304,14 @@
         dFilter = "all";
         var pu = ADM + "/hasil/cetak?attempt_id=" + encodeURIComponent(aid);
         var parts = j.parts || [];
+        var tries = j.tries || [];
         var svg = function (n) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + n + "</svg>"; };
         var head = '<div class="mb-4 flex flex-wrap items-start gap-4">' +
           '<div class="min-w-0 flex-1"><div class="font-semibold text-slate-900">' + esc(detail.student_name) + '</div><div class="font-mono text-xs text-slate-500">' + esc(detail.exam_no) + "</div>" +
           '<div class="mt-1">' + statusBadge(detail.status, detail.blocked) + "</div></div>" +
-          '<div class="text-right"><div class="text-xs font-bold text-slate-500">Nilai</div><div class="text-2xl font-extrabold">' + fmtScore(detail.score) + "</div>" +
+          '<div class="text-right"><div class="text-xs font-bold text-slate-500">' + (tries.length ? "Nilai akhir (tertinggi)" : "Nilai") + '</div><div class="text-2xl font-extrabold">' + fmtScore(detail.score) + "</div>" +
           (parts.length > 1 ? '<div class="text-xs text-slate-500">' + parts.map(function (v, i) { return "Bagian " + (i + 1) + ": " + fmtAvg(v); }).join(" · ") + "</div>" : "") + "</div></div>" +
+          triesHTML(tries) +
           '<div class="mb-3 flex flex-wrap items-center justify-between gap-2">' +
           '<div class="btn-group" role="group" aria-label="Saring jawaban">' +
             '<button type="button" class="btn btn-secondary btn-sm" data-dfilter="all">Semua</button>' +
@@ -1363,10 +1402,17 @@
     var sid = "", mode = params.get("peserta") ? "student" : "question", qid = params.get("soal") || "", stid = params.get("peserta") || "";
     var state = "pending", page = 1, per = "25", view = null, scheds = [];
     var loadSeq = 0; // respons lama yang datang terlambat diabaikan
+    var aiMenu = $("[data-role=ai-menu]"), aiJobsEl = $("[data-role=ai-jobs]"), haltWrap = $("[data-role=ai-halt-wrap]");
+    var aiTimer = 0, aiOpen = 0, aiSeq = 0;
 
-    function keyText(raw) {
-      var k = parse(raw) || {};
-      return k.reference || k.text || k.rubric || "";
+    // keyBlocks menampilkan jawaban rujukan dan pedoman penilaian; keduanya
+    // dipakai guru dan Koreksi AI.
+    function keyBlocks(raw) {
+      var k = parse(raw) || {}, ref = k.reference || k.text || "", out = "";
+      var label = function (t) { return '<p class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">' + t + "</p>"; };
+      if (ref) out += label("Jawaban rujukan") + '<p class="kq-key">' + esc(ref) + "</p>";
+      if (k.rubric) out += '<div class="' + (ref ? "mt-3" : "") + '">' + label("Pedoman penilaian") + '<p class="kq-key">' + esc(k.rubric) + "</p></div>";
+      return out || label("Kunci / rubrik") + '<p class="kq-key">Belum ada kunci atau rubrik.</p>';
     }
     function qLabel(q) { return "No " + q.sequence + (scheds.multiBank ? " · " + q.bank_code : ""); }
     function fmtVal(v) { return v == null ? "" : String(Math.round(v * 100) / 100).replace(".", ","); }
@@ -1398,8 +1444,67 @@
       sid = id;
       try { localStorage.setItem("nalar.koreksi", id); } catch (e) { /* abaikan */ }
       page = 1;
+      aiOpen = 0;
       load();
+      loadAI();
     }
+
+    // Koreksi AI: banner antrean berhenti, menu, dan jumlah yang masih dinilai.
+    // Selama masih ada yang dinilai, keadaan diperiksa tiap 5 detik dan daftar
+    // dimuat ulang begitu jumlahnya berkurang (kecuali guru sedang mengetik).
+    function loadAI() {
+      clearTimeout(aiTimer);
+      if (!sid) return;
+      var my = ++aiSeq;
+      get(ADM + "/koreksi/ai?schedule_id=" + encodeURIComponent(sid)).then(function (j) {
+        if (my !== aiSeq) return;
+        var h = j.halt, jb = j.jobs || {}, open = jb.open || 0, parts = [];
+        haltWrap.hidden = !h;
+        if (h) {
+          $("[data-role=ai-halt-reason]", haltWrap).textContent = h.reason;
+          $("[data-role=ai-halt-at]", haltWrap).textContent = j.halt_at || "";
+        }
+        if (aiMenu) aiMenu.hidden = !j.enabled;
+        if (open) parts.push(h ? open + " jawaban menunggu antrean AI berjalan lagi." : "AI sedang menilai " + open + " jawaban.");
+        if (jb.failed) parts.push(jb.failed + " jawaban gagal dinilai AI.");
+        aiJobsEl.textContent = parts.join(" ");
+        aiJobsEl.hidden = !parts.length;
+        if (aiOpen && open < aiOpen) refreshQuiet();
+        aiOpen = open;
+        if (open && !h) aiTimer = setTimeout(loadAI, 5000);
+      }).catch(function () { /* keadaan AI tidak wajib; koreksi tetap bisa dipakai */ });
+    }
+    function refreshQuiet() {
+      var a = document.activeElement;
+      if (a && itemsEl.contains(a) && a.matches("input,textarea")) return;
+      load();
+      loadSchedules(sid);
+    }
+    if (aiMenu) {
+      aiMenu.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-act=ai-queue]");
+        if (!b || !sid) return;
+        aiMenu.removeAttribute("open");
+        var m = b.getAttribute("data-ai-mode");
+        post(ADM + "/koreksi/ai", { schedule_id: sid, mode: m }).then(function (j) {
+          var msg = j.queued ? j.queued + " jawaban masuk antrean AI." : m === "ulangi" ? "Tidak ada jawaban yang gagal dinilai AI." : "Tidak ada jawaban baru untuk dinilai AI.";
+          if (j.teacher) msg += " " + j.teacher + " jawaban tetap dikoreksi guru karena soalnya tanpa jawaban rujukan dan pedoman, atau berisi gambar.";
+          note(msg);
+          aiOpen = 0;
+          load();
+          loadAI();
+        }).catch(fail);
+      });
+    }
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-act=ai-resume]");
+      if (!b) return;
+      b.disabled = true;
+      post(ADM + "/ai/resume", {}).then(function () {
+        note("Antrean Koreksi AI berjalan lagi.");
+        loadAI();
+      }).catch(fail).then(function () { b.disabled = false; });
+    });
     schedEl.addEventListener("change", function () { qid = ""; stid = ""; pickSchedule(schedEl.value); });
 
     function showEmpty(msg) {
@@ -1472,10 +1577,13 @@
       $("[data-kcount=pending]", tabsEl).textContent = view.pending_count;
       $("[data-kcount=done]", tabsEl).textContent = view.done_count;
       $("[data-kcount=all]", tabsEl).textContent = view.pending_count + view.done_count;
+      renderAITabs();
       $$("[data-state]", tabsEl).forEach(function (t) { t.setAttribute("aria-selected", t.getAttribute("data-state") === state ? "true" : "false"); });
       if (!view.items.length) {
-        itemsEl.innerHTML = '<p class="p-8 text-center text-slate-500">' +
-          (state === "pending" ? "Semua jawaban di sini sudah dikoreksi." : state === "done" ? "Belum ada yang dikoreksi." : "Tidak ada jawaban.") + "</p>";
+        itemsEl.innerHTML = '<p class="p-8 text-center text-slate-500">' + esc(({
+          pending: "Semua jawaban di sini sudah dikoreksi.", done: "Belum ada yang dikoreksi.",
+          ai: "Belum ada nilai dari AI.", check: "Tidak ada nilai AI yang perlu dicek.", ai_failed: "Tidak ada jawaban yang gagal dinilai AI."
+        })[state] || "Tidak ada jawaban.") + "</p>";
       } else {
         itemsEl.innerHTML = view.items.map(itemHTML).join("");
       }
@@ -1483,12 +1591,19 @@
       renderPager(pagerEl, j.page || page, view.item_total, j.per_page || 25, function (p) { page = p; load(); },
         function (v) { per = v; page = 1; load(); });
     }
+    // Tab saringan AI hanya tampil bila ada isinya (atau sedang dipilih).
+    function renderAITabs() {
+      [["ai", view.ai_count], ["check", view.check_count], ["ai_failed", view.ai_failed_count]].forEach(function (x) {
+        $("[data-kcount=" + x[0] + "]", tabsEl).textContent = x[1] || 0;
+        $('[data-state="' + x[0] + '"]', tabsEl).hidden = !x[1] && state !== x[0];
+      });
+    }
     function qById(id) { return view.questions.filter(function (q) { return q.id === id; })[0]; }
     function questionHead(q) {
-      var p = parse(q.payload) || {}, k = keyText(q.answer_key);
+      var p = parse(q.payload) || {};
       return '<div><p class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">' + esc(qLabel(q)) + " · " + esc(TYPES[q.question_type] || "") + "</p>" +
         '<p class="kq-text">' + esc(stripHTML(p.text)) + "</p></div>" +
-        '<div><p class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Kunci / rubrik</p><p class="kq-key">' + esc(k || "Belum ada kunci atau rubrik.") + "</p></div>";
+        "<div>" + keyBlocks(q.answer_key) + "</div>";
     }
     function renderProgress() {
       var pct = view.total ? Math.round(view.done / view.total * 100) : 0;
@@ -1506,21 +1621,36 @@
         ? '<span class="font-semibold text-slate-900">' + esc(it.student_name) + '</span><span class="font-mono text-xs text-slate-500">' + esc(it.exam_no) + "</span>"
         : '<span class="font-semibold text-slate-900">' + esc(qLabel(q)) + '</span><span class="text-xs text-slate-500">' + esc(TYPES[q.question_type] || "") + "</span>";
       var qblock = mode === "student" ? '<div class="kq mt-2 border-0 pt-0">' + questionHead(q) + "</div>" : "";
-      var stamp = done ? '<span class="badge badge-ok" data-role="stamp">Dinilai ' + fmtVal(it.score) + (it.reviewer_name ? " · " + esc(it.reviewer_name) : "") + "</span>"
-        : '<span class="badge badge-warn" data-role="stamp">Belum dikoreksi</span>';
+      var byAI = done && it.source === "ai", failed = !done && it.ai_status === "failed", stamp;
+      if (byAI) stamp = '<span class="badge badge-info">AI ' + fmtVal(it.score) + "</span>" + (it.ai_flag ? '<span class="badge badge-warn">Perlu dicek</span>' : "");
+      else if (done) stamp = '<span class="badge badge-ok">Dinilai ' + fmtVal(it.score) + (it.reviewer_name ? " · " + esc(it.reviewer_name) : "") + "</span>";
+      else if (it.ai_status === "queued" || it.ai_status === "running") stamp = '<span class="badge badge-info">Menunggu AI</span>';
+      else if (failed) stamp = '<span class="badge badge-err">Gagal AI</span>';
+      else stamp = '<span class="badge badge-warn">Belum dikoreksi</span>';
+      // Alasan AI hanya untuk guru dan admin; tetap tampil sebagai rujukan
+      // setelah guru mengubah nilainya.
+      var aiBlock = "";
+      if (it.ai_score != null) {
+        aiBlock = '<div class="kitem-ai"><p><strong>' + (byAI ? "Alasan AI" : "Nilai AI " + fmtVal(it.ai_score)) + ":</strong> " + esc(it.ai_note || "-") + "</p>" +
+          (it.ai_flag ? '<p class="mt-1 text-amber-800"><strong>' + (byAI ? "Perlu dicek" : "Ditandai AI") + ":</strong> " + esc(aiFlagText(it.ai_flag)) + "</p>" : "") + "</div>";
+      } else if (failed && it.ai_error) {
+        aiBlock = '<div class="kitem-ai kitem-ai-err"><strong>Gagal dinilai AI:</strong> ' + esc(it.ai_error) + "</div>";
+      }
+      var note = byAI ? "" : it.note || ""; // alasan AI sudah tampil di kitem-ai
       var form = editable ? '<form class="kform" data-attempt="' + esc(it.attempt_id) + '" data-question="' + esc(it.question_id) + '">' +
           '<label class="sr-only" for="ks-' + esc(it.attempt_id + it.question_id) + '">Nilai untuk ' + esc(it.student_name) + "</label>" +
           '<input id="ks-' + esc(it.attempt_id + it.question_id) + '" name="score" type="number" step="any" min="0" max="100" inputmode="decimal" class="field field-sm kscore" value="' + (done ? esc(it.score) : "") + '" required>' +
           '<span class="text-sm text-slate-500">/ 100</span>' +
           '<span class="inline-flex gap-1">' + [0, 50, 100].map(function (n) { return '<button type="button" class="chip" data-quick="' + n + '">' + n + "</button>"; }).join("") + "</span>" +
-          '<button type="button" class="link" data-act="note" aria-expanded="' + (it.note ? "true" : "false") + '">Catatan</button>' +
+          '<button type="button" class="link" data-act="note" aria-expanded="' + (note ? "true" : "false") + '">Catatan</button>' +
           '<button type="submit" class="btn btn-primary btn-sm">Simpan</button>' +
           '<span class="text-xs text-slate-500" data-role="saved" aria-live="polite"></span>' +
-          '<input name="note" class="field field-sm w-full" maxlength="500" placeholder="Catatan untuk nilai ini (opsional)" aria-label="Catatan" value="' + esc(it.note || "") + '"' + (it.note ? "" : " hidden") + ">" +
+          '<input name="note" class="field field-sm w-full" maxlength="500" placeholder="Catatan untuk nilai ini (opsional)" aria-label="Catatan" value="' + esc(note) + '"' + (note ? "" : " hidden") + ">" +
         "</form>" : "";
-      return '<div class="kitem' + (done ? " is-done" : "") + '" data-key="' + esc(it.attempt_id + "|" + it.question_id) + '">' +
-        '<div class="flex flex-wrap items-center gap-x-2 gap-y-1">' + head + '<span class="ml-auto">' + stamp + "</span></div>" + qblock +
-        '<div class="kitem-ans">' + (answerText(it.question_type, q.payload, it.answer) || '<span class="text-slate-400">Tidak dijawab</span>') + "</div>" + form + "</div>";
+      return '<div class="kitem' + (done ? " is-done" : "") + '" data-key="' + esc(it.attempt_id + "|" + it.question_id) + '"' +
+        (byAI ? ' data-src="ai"' : "") + (byAI && it.ai_flag ? " data-flag" : "") + (failed ? " data-failed" : "") + ">" +
+        '<div class="flex flex-wrap items-center gap-x-2 gap-y-1">' + head + '<span class="ml-auto flex flex-wrap gap-1.5" data-role="stamps">' + stamp + "</span></div>" + qblock +
+        '<div class="kitem-ans">' + (answerText(it.question_type, q.payload, it.answer) || '<span class="text-slate-400">Tidak dijawab</span>') + "</div>" + aiBlock + form + "</div>";
     }
 
     // Simpan
@@ -1541,9 +1671,20 @@
       }).then(function (j) {
         var r = j.review || {};
         item.classList.add("is-done");
-        $("[data-role=stamp]", item).className = "badge badge-ok";
-        $("[data-role=stamp]", item).textContent = "Dinilai " + fmtVal(v) + (r.reviewer_name ? " · " + r.reviewer_name : "");
+        $("[data-role=stamps]", item).innerHTML = '<span class="badge badge-ok">' + esc("Dinilai " + fmtVal(v) + (r.reviewer_name ? " · " + r.reviewer_name : "")) + "</span>";
         $("[data-role=saved]", f).textContent = "Tersimpan";
+        if (item.hasAttribute("data-src")) {
+          view.ai_count--;
+          if (item.hasAttribute("data-flag")) view.check_count--;
+          item.removeAttribute("data-src");
+          item.removeAttribute("data-flag");
+          renderAITabs();
+        }
+        if (item.hasAttribute("data-failed")) {
+          view.ai_failed_count--;
+          item.removeAttribute("data-failed");
+          renderAITabs();
+        }
         if (!wasDone) {
           view.done++;
           view.pending_count--;
@@ -1877,7 +2018,7 @@
       $$("[data-pane]").forEach(function (p) { p.classList.toggle("hidden", p.getAttribute("data-pane") !== name); });
       if (!loaded[name]) {
         loaded[name] = true;
-        ({ umum: loadSettings, shortcut: loadShortcuts, device: loadDevices, backup: loadPurge })[name]();
+        ({ umum: loadSettings, shortcut: loadShortcuts, device: loadDevices, backup: loadPurge, ai: loadAIUsage })[name]();
       }
       history.replaceState(null, "", "#" + name);
     }
@@ -2051,6 +2192,107 @@
         }).catch(fail);
       });
     });
+
+    // Koreksi AI (pane dirender server; kunci API tidak pernah dikirim ke sini)
+    var aiForm = $("form[data-role=ai-form]");
+    function loadAIUsage() {
+      if (!aiForm) return;
+      get(ADM + "/ai/usage").then(function (j) { drawAIUsage(j.usage); }).catch(fail);
+    }
+    function fmtNum(n) { return Number(n || 0).toLocaleString("id-ID"); }
+    function fmtVal(v) { return v == null ? "" : String(Math.round(v * 100) / 100).replace(".", ","); }
+    function drawAIUsage(u) {
+      var vals = [u.graded, u.failed, u.input_tokens, u.output_tokens, u.open];
+      $$(".stat-value", $("[data-role=ai-usage]")).forEach(function (el, i) { el.textContent = fmtNum(vals[i]); });
+    }
+    function aiTestText(t) {
+      var secs = (t.duration_ms / 1000).toFixed(1).replace(".", ",");
+      return "nilai " + fmtVal(t.score) + ", " + secs + " detik, " + fmtNum(t.input_tokens) + " token masuk, " + fmtNum(t.output_tokens) + " token keluar";
+    }
+    if (aiForm) {
+      var fmtEl = $("[data-role=ai-format]", aiForm), urlEl = aiForm.base_url, modelEl = aiForm.model;
+      var aiErrEl = $("[data-role=ai-err]", aiForm);
+      var defURL = fmtEl.getAttribute("data-default-url"), defModel = fmtEl.getAttribute("data-default-model");
+      var syncAIHints = function () {
+        var anth = fmtEl.value === "anthropic";
+        urlEl.placeholder = anth ? defURL : "http://192.168.1.10:11434/v1";
+        modelEl.placeholder = anth ? defModel : "Nama model di penyedia";
+        $("[data-role=ai-url-hint]", aiForm).textContent = anth
+          ? "Kosongkan untuk alamat resmi Anthropic."
+          : "Alamat yang berakhiran /v1. Untuk model lokal (Ollama, vLLM, LM Studio) pakai alamat server di jaringan sekolah.";
+        $("[data-role=ai-model-hint]", aiForm).textContent = anth ? "Kosongkan untuk " + defModel + "." : "Tulis persis seperti di penyedia.";
+        $("[data-role=ai-url-warn]", aiForm).hidden = urlEl.value.trim().toLowerCase().indexOf("http://") !== 0;
+      };
+      fmtEl.addEventListener("change", function () {
+        // Alamat resmi Anthropic tidak cocok untuk format OpenAI.
+        if (fmtEl.value === "openai" && urlEl.value.trim() === defURL) { urlEl.value = ""; modelEl.value = ""; }
+        syncAIHints();
+      });
+      urlEl.addEventListener("input", syncAIHints);
+      syncAIHints();
+
+      var aiBody = function (extra) {
+        var fd = new FormData(aiForm);
+        if (extra) new FormData(extra).forEach(function (v, k) { fd.append(k, v); });
+        return fd;
+      };
+      var busy = function (btn, on, text) {
+        btn.disabled = on;
+        if (on) { btn._text = btn.textContent; btn.textContent = text; } else if (btn._text) btn.textContent = btn._text;
+      };
+      aiForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var btn = $("[data-role=ai-save]", aiForm);
+        aiErrEl.hidden = true;
+        busy(btn, true, aiForm.enabled.checked ? "Menguji..." : "Menyimpan...");
+        post(ADM + "/ai/save", aiBody()).then(function (j) {
+          var st = j.settings || {};
+          urlEl.value = st.base_url || "";
+          modelEl.value = st.model || "";
+          NalarUI.secretReset($("[data-secret]", aiForm), st.has_key);
+          $("[data-role=ai-halt-wrap]").hidden = !st.halt;
+          syncAIHints();
+          note(j.test ? "Koreksi AI tersimpan. Hasil uji: " + aiTestText(j.test) + "." : "Koreksi AI tersimpan.");
+        }).catch(function (err) {
+          aiErrEl.textContent = err.message;
+          aiErrEl.hidden = false;
+          aiErrEl.scrollIntoView({ block: "nearest" });
+        }).then(function () { busy(btn, false); });
+      });
+
+      var tForm = $("form[data-role=ai-test-form]"), tOut = $("[data-role=ai-test-out]"), tErr = $("[data-role=ai-test-err]");
+      tForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var btn = tForm.querySelector("button[type=submit]");
+        tErr.hidden = true;
+        tOut.hidden = true;
+        busy(btn, true, "Menguji...");
+        post(ADM + "/ai/test", aiBody(tForm)).then(function (j) {
+          var t = j.test || {};
+          tOut.innerHTML = '<div class="flex flex-wrap items-center gap-2"><span class="badge badge-info">AI ' + esc(fmtVal(t.score)) + "</span>" +
+            (t.flag ? '<span class="badge badge-warn">Perlu dicek</span>' : "") +
+            '<span class="text-xs text-slate-500">' + esc(t.model || "") + "</span></div>" +
+            '<p class="mt-2 text-sm text-slate-700">' + esc(t.reason || "") + "</p>" +
+            (t.flag ? '<p class="mt-1 text-sm text-amber-700">Perlu dicek: ' + esc(aiFlagText(t.flag)) + "</p>" : "") +
+            '<p class="mt-2 text-xs text-slate-500">' + esc(aiTestText(t)) + "</p>";
+          tOut.hidden = false;
+        }).catch(function (err) {
+          tErr.textContent = err.message;
+          tErr.hidden = false;
+        }).then(function () { busy(btn, false); });
+      });
+
+      document.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-act=ai-resume]");
+        if (!b) return;
+        b.disabled = true;
+        post(ADM + "/ai/resume", {}).then(function () {
+          $("[data-role=ai-halt-wrap]").hidden = true;
+          note("Antrean Koreksi AI berjalan lagi.");
+          loadAIUsage();
+        }).catch(fail).then(function () { b.disabled = false; });
+      });
+    }
 
     var initial = location.hash.replace("#", "");
     showTab(initial && $("[data-tab=\"" + initial + "\"]") ? initial : "umum");

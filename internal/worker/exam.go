@@ -154,8 +154,13 @@ func (w *Autosave) reclaim(ctx context.Context) {
 type AutoSubmit struct {
 	log   *slog.Logger
 	exams *service.ExamService
+	ai    *service.AIService
 	every time.Duration
 }
+
+// SetAI memasang Koreksi AI: attempt yang menunggu koreksi uraian dimasukkan
+// ke antrean AI bila jadwalnya memakai Koreksi AI.
+func (w *AutoSubmit) SetAI(svc *service.AIService) { w.ai = svc }
 
 // NewAutoSubmit membuat worker auto-submit.
 func NewAutoSubmit(log *slog.Logger, exams *service.ExamService) *AutoSubmit {
@@ -216,6 +221,11 @@ func (w *AutoSubmit) gradePending(ctx context.Context) {
 		if needsManual {
 			if err := w.exams.MarkManualGrading(ctx, id); err != nil {
 				w.log.Warn("tandai menunggu koreksi gagal", "attempt", id, "err", err)
+			}
+			if w.ai != nil {
+				if _, err := w.ai.Enqueue(ctx, id, false); err != nil {
+					w.log.Warn("masukkan ke antrean Koreksi AI gagal", "attempt", id, "err", err)
+				}
 			}
 		}
 	}

@@ -212,8 +212,97 @@
 
   function scan(root) {
     if (root.tagName === "SELECT") { enhance(root); return; }
-    if (root.querySelectorAll) root.querySelectorAll("select").forEach(enhance);
+    if (root.querySelectorAll) {
+      root.querySelectorAll("select").forEach(enhance);
+      root.querySelectorAll("input[data-reveal]").forEach(reveal);
+      root.querySelectorAll("[data-ai-summary]").forEach(aiSummary);
+    }
   }
+
+  // Ringkasan Koreksi AI di form jadwal: jumlah soal Uraian dan Setuju/Tidak
+  // di bank terpilih dan berapa yang tetap dikoreksi guru.
+  function aiSummary(el) {
+    if (el._aiSum) return;
+    el._aiSum = true;
+    var sel = el.closest("form") && el.closest("form").querySelector("select[name=bank_id]");
+    if (!sel) return;
+    var idle = el.textContent;
+    var seq = 0;
+    function load() {
+      var my = ++seq;
+      if (!sel.value) { el.textContent = idle; return; }
+      fetch(el.getAttribute("data-ai-summary") + "?bank_id=" + encodeURIComponent(sel.value), { credentials: "same-origin" })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (my !== seq || !j || !j.ok) return;
+          var s = j.summary || {};
+          if (!s.manual) { el.textContent = "Bank ini tidak punya soal Uraian atau Setuju/Tidak."; return; }
+          var t = s.manual + " soal Uraian atau Setuju/Tidak.";
+          t += s.without_guide > 0
+            ? " " + s.without_guide + " di antaranya belum punya jawaban rujukan atau pedoman penilaian, jadi tetap dikoreksi guru."
+            : " Semuanya punya jawaban rujukan atau pedoman penilaian.";
+          if (s.with_image > 0 && !j.vision) t += " " + s.with_image + " soal bergambar tetap dikoreksi guru karena model diatur tidak membaca gambar.";
+          el.textContent = t;
+        })
+        .catch(function () {});
+    }
+    sel.addEventListener("change", load);
+    load();
+  }
+
+  // Isian bersyarat: centang data-reveal="id" menampilkan wadah id. Isian di
+  // wadah yang tersembunyi dinonaktifkan supaya required tidak menahan submit
+  // dan nilainya tidak ikut terkirim.
+  function reveal(chk) {
+    var box = document.getElementById(chk.getAttribute("data-reveal"));
+    if (!box) return;
+    box.hidden = !chk.checked;
+    chk.setAttribute("aria-expanded", chk.checked ? "true" : "false");
+    box.querySelectorAll("input, select, textarea").forEach(function (el) { el.disabled = !chk.checked; });
+  }
+  document.addEventListener("change", function (e) {
+    if (e.target.matches && e.target.matches("input[data-reveal]")) reveal(e.target);
+  });
+
+  // Isian rahasia (SecretField): Ganti membuka isian kosong (action=set),
+  // Hapus menandai nilai untuk dihapus (action=clear), Batal kembali ke nilai
+  // tersimpan (action=keep). Nilai tersimpan tidak pernah ada di halaman;
+  // data-secret-has menandai ada nilai tersimpan.
+  function secretMode(box, mode) {
+    var has = box.hasAttribute("data-secret-has");
+    var act = box.querySelector("[data-secret-action]"), input = box.querySelector("[data-secret-input]");
+    var saved = box.querySelector("[data-secret-saved]"), edit = box.querySelector("[data-secret-edit]");
+    var cleared = box.querySelector("[data-secret-cleared]"), undo = edit.querySelector("[data-secret-undo]");
+    act.value = mode;
+    saved.hidden = !(has && mode === "keep");
+    edit.hidden = has ? mode !== "set" : mode === "clear";
+    cleared.hidden = mode !== "clear";
+    input.disabled = edit.hidden;
+    if (undo) undo.hidden = !has;
+    if (mode !== "set") input.value = "";
+    if (mode === "set") input.focus();
+  }
+  // secretReset menyetel ulang isian rahasia setelah disimpan.
+  function secretReset(box, has) {
+    if (has) box.setAttribute("data-secret-has", "");
+    else box.removeAttribute("data-secret-has");
+    secretMode(box, "keep");
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-secret-change],[data-secret-clear],[data-secret-undo]");
+    if (!b) return;
+    var box = b.closest("[data-secret]");
+    if (!box) return;
+    secretMode(box, b.hasAttribute("data-secret-change") ? "set" : b.hasAttribute("data-secret-clear") ? "clear" : "keep");
+  });
+  // Isian rahasia tanpa nilai tersimpan langsung terbuka: yang diketik dikirim.
+  document.addEventListener("input", function (e) {
+    var input = e.target.closest && e.target.closest("[data-secret-input]");
+    var box = input && input.closest("[data-secret]");
+    if (box && !box.hasAttribute("data-secret-has")) {
+      box.querySelector("[data-secret-action]").value = input.value ? "set" : "keep";
+    }
+  });
 
   document.addEventListener("click", function (e) {
     if (openDD && !openDD.wrap.contains(e.target)) closeOpen();
@@ -307,7 +396,8 @@
     renderPager: renderPager,
     confirm: function (message, o) { o = o || {}; o.message = message; return dialog(o); },
     alert: function (message, o) { o = o || {}; o.message = message; o.alert = true; o.okText = o.okText || "Tutup"; return dialog(o); },
-    prompt: function (message, value, o) { o = o || {}; o.message = message; o.prompt = true; o.value = value; o.okText = o.okText || "Simpan"; return dialog(o); }
+    prompt: function (message, value, o) { o = o || {}; o.message = message; o.prompt = true; o.value = value; o.okText = o.okText || "Simpan"; return dialog(o); },
+    secretReset: secretReset
   };
 
   // Form dengan data-confirm meminta konfirmasi lewat dialog kustom.

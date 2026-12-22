@@ -13,6 +13,35 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const archiveAttemptTry = `-- name: ArchiveAttemptTry :exec
+INSERT INTO attempt_tries (attempt_id, try_no, started_at, submitted_at, score, blur_count, answers)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type ArchiveAttemptTryParams struct {
+	AttemptID   uuid.UUID          `json:"attempt_id"`
+	TryNo       int32              `json:"try_no"`
+	StartedAt   pgtype.Timestamptz `json:"started_at"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
+	Score       pgtype.Numeric     `json:"score"`
+	BlurCount   int32              `json:"blur_count"`
+	Answers     []byte             `json:"answers"`
+}
+
+// Salin percobaan yang selesai ke riwayat sebelum attempt dipakai ulang.
+func (q *Queries) ArchiveAttemptTry(ctx context.Context, arg ArchiveAttemptTryParams) error {
+	_, err := q.db.Exec(ctx, archiveAttemptTry,
+		arg.AttemptID,
+		arg.TryNo,
+		arg.StartedAt,
+		arg.SubmittedAt,
+		arg.Score,
+		arg.BlurCount,
+		arg.Answers,
+	)
+	return err
+}
+
 const countAttemptsByStatus = `-- name: CountAttemptsByStatus :many
 SELECT status, count(*)::bigint AS total
 FROM exam_attempts
@@ -62,7 +91,7 @@ VALUES ($1, $2, $3, $4, 'not_started', $5)
 ON CONFLICT (schedule_id, student_id) DO UPDATE SET updated_at = now()
 RETURNING id, schedule_id, student_id, room_id, session_id, status, seed, current_part,
           started_at, deadline_at, paused_total_ms, paused_at, submitted_at, graded_at,
-          blur_count, blocked, score, version, created_at, updated_at
+          blur_count, blocked, score, version, created_at, updated_at, try_no, retake_stopped
 `
 
 type CreateAttemptParams struct {
@@ -103,6 +132,8 @@ func (q *Queries) CreateAttempt(ctx context.Context, arg CreateAttemptParams) (E
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TryNo,
+		&i.RetakeStopped,
 	)
 	return i, err
 }
@@ -126,7 +157,7 @@ func (q *Queries) ExtendAttemptDeadline(ctx context.Context, arg ExtendAttemptDe
 const getAttempt = `-- name: GetAttempt :one
 SELECT id, schedule_id, student_id, room_id, session_id, status, seed, current_part,
        started_at, deadline_at, paused_total_ms, paused_at, submitted_at, graded_at,
-       blur_count, blocked, score, version, created_at, updated_at
+       blur_count, blocked, score, version, created_at, updated_at, try_no, retake_stopped
 FROM exam_attempts
 WHERE id = $1
 `
@@ -155,6 +186,8 @@ func (q *Queries) GetAttempt(ctx context.Context, id uuid.UUID) (ExamAttempt, er
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TryNo,
+		&i.RetakeStopped,
 	)
 	return i, err
 }
@@ -162,7 +195,7 @@ func (q *Queries) GetAttempt(ctx context.Context, id uuid.UUID) (ExamAttempt, er
 const getAttemptByScheduleStudent = `-- name: GetAttemptByScheduleStudent :one
 SELECT id, schedule_id, student_id, room_id, session_id, status, seed, current_part,
        started_at, deadline_at, paused_total_ms, paused_at, submitted_at, graded_at,
-       blur_count, blocked, score, version, created_at, updated_at
+       blur_count, blocked, score, version, created_at, updated_at, try_no, retake_stopped
 FROM exam_attempts
 WHERE schedule_id = $1 AND student_id = $2
 `
@@ -196,6 +229,8 @@ func (q *Queries) GetAttemptByScheduleStudent(ctx context.Context, arg GetAttemp
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TryNo,
+		&i.RetakeStopped,
 	)
 	return i, err
 }
@@ -207,7 +242,10 @@ SELECT a.schedule_id, s.id AS student_id, s.exam_no, s.name AS student_name,
        COALESCE(r.name, '')::text AS room_name,
        (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = a.schedule_id)::int AS part_total,
        ses.id AS session_id,
-       COALESCE(ses.name, '')::text AS session_name
+       COALESCE(ses.name, '')::text AS session_name,
+       a.try_no, a.retake_stopped, sc.retake_enabled, sc.kkm, sc.max_retakes,
+       EXISTS (SELECT 1 FROM ai_grading_jobs j WHERE j.attempt_id = a.id
+               AND j.status IN ('queued', 'running'))::boolean AS ai_pending
 FROM exam_attempts a
 JOIN students s ON s.id = a.student_id
 JOIN exam_schedules sc ON sc.id = a.schedule_id
@@ -223,24 +261,30 @@ WHERE a.id = $1
 `
 
 type GetMonitorRowByAttemptRow struct {
-	ScheduleID  uuid.UUID          `json:"schedule_id"`
-	StudentID   uuid.UUID          `json:"student_id"`
-	ExamNo      string             `json:"exam_no"`
-	StudentName string             `json:"student_name"`
-	AttemptID   uuid.UUID          `json:"attempt_id"`
-	Status      string             `json:"status"`
-	CurrentPart int32              `json:"current_part"`
-	BlurCount   int32              `json:"blur_count"`
-	Blocked     bool               `json:"blocked"`
-	Score       pgtype.Numeric     `json:"score"`
-	StartedAt   pgtype.Timestamptz `json:"started_at"`
-	DeadlineAt  pgtype.Timestamptz `json:"deadline_at"`
-	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
-	UpdatedAt   time.Time          `json:"updated_at"`
-	RoomName    string             `json:"room_name"`
-	PartTotal   int32              `json:"part_total"`
-	SessionID   pgtype.UUID        `json:"session_id"`
-	SessionName string             `json:"session_name"`
+	ScheduleID    uuid.UUID          `json:"schedule_id"`
+	StudentID     uuid.UUID          `json:"student_id"`
+	ExamNo        string             `json:"exam_no"`
+	StudentName   string             `json:"student_name"`
+	AttemptID     uuid.UUID          `json:"attempt_id"`
+	Status        string             `json:"status"`
+	CurrentPart   int32              `json:"current_part"`
+	BlurCount     int32              `json:"blur_count"`
+	Blocked       bool               `json:"blocked"`
+	Score         pgtype.Numeric     `json:"score"`
+	StartedAt     pgtype.Timestamptz `json:"started_at"`
+	DeadlineAt    pgtype.Timestamptz `json:"deadline_at"`
+	SubmittedAt   pgtype.Timestamptz `json:"submitted_at"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+	RoomName      string             `json:"room_name"`
+	PartTotal     int32              `json:"part_total"`
+	SessionID     pgtype.UUID        `json:"session_id"`
+	SessionName   string             `json:"session_name"`
+	TryNo         int32              `json:"try_no"`
+	RetakeStopped bool               `json:"retake_stopped"`
+	RetakeEnabled bool               `json:"retake_enabled"`
+	Kkm           pgtype.Numeric     `json:"kkm"`
+	MaxRetakes    int32              `json:"max_retakes"`
+	AiPending     bool               `json:"ai_pending"`
 }
 
 // Satu baris Monitor untuk attempt yang baru berubah (dikirim lewat WebSocket).
@@ -266,6 +310,12 @@ func (q *Queries) GetMonitorRowByAttempt(ctx context.Context, id uuid.UUID) (Get
 		&i.PartTotal,
 		&i.SessionID,
 		&i.SessionName,
+		&i.TryNo,
+		&i.RetakeStopped,
+		&i.RetakeEnabled,
+		&i.Kkm,
+		&i.MaxRetakes,
+		&i.AiPending,
 	)
 	return i, err
 }
@@ -420,6 +470,51 @@ func (q *Queries) ListAnswers(ctx context.Context, attemptID uuid.UUID) ([]ListA
 	return items, nil
 }
 
+const listAttemptTries = `-- name: ListAttemptTries :many
+SELECT attempt_id, try_no, started_at, submitted_at, score, blur_count, created_at
+FROM attempt_tries
+WHERE attempt_id = $1
+ORDER BY try_no
+`
+
+type ListAttemptTriesRow struct {
+	AttemptID   uuid.UUID          `json:"attempt_id"`
+	TryNo       int32              `json:"try_no"`
+	StartedAt   pgtype.Timestamptz `json:"started_at"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
+	Score       pgtype.Numeric     `json:"score"`
+	BlurCount   int32              `json:"blur_count"`
+	CreatedAt   time.Time          `json:"created_at"`
+}
+
+func (q *Queries) ListAttemptTries(ctx context.Context, attemptID uuid.UUID) ([]ListAttemptTriesRow, error) {
+	rows, err := q.db.Query(ctx, listAttemptTries, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAttemptTriesRow{}
+	for rows.Next() {
+		var i ListAttemptTriesRow
+		if err := rows.Scan(
+			&i.AttemptID,
+			&i.TryNo,
+			&i.StartedAt,
+			&i.SubmittedAt,
+			&i.Score,
+			&i.BlurCount,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAttemptsBySchedule = `-- name: ListAttemptsBySchedule :many
 SELECT a.id, a.student_id, s.exam_no, s.name AS student_name,
        a.status, a.current_part, a.blur_count, a.blocked, a.score,
@@ -527,7 +622,7 @@ func (q *Queries) ListExpiredAttempts(ctx context.Context, limit int32) ([]ListE
 
 const listMonitorRows = `-- name: ListMonitorRows :many
 WITH sch AS (
-    SELECT id, event_id, room_id FROM exam_schedules WHERE id = $1::uuid
+    SELECT id, event_id, room_id, retake_enabled, kkm, max_retakes FROM exam_schedules WHERE id = $1::uuid
 ), members AS (
     SELECT gm.student_id FROM exam_schedule_groups sg
     JOIN group_members gm ON gm.group_id = sg.group_id
@@ -544,7 +639,12 @@ SELECT s.id AS student_id, s.exam_no, s.name AS student_name,
        a.score, a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
        COALESCE(r.name, '')::text AS room_name,
        ses.id AS session_id,
-       COALESCE(ses.name, '')::text AS session_name
+       COALESCE(ses.name, '')::text AS session_name,
+       COALESCE(a.try_no, 1)::int AS try_no,
+       COALESCE(a.retake_stopped, false)::boolean AS retake_stopped,
+       sch.retake_enabled, sch.kkm, sch.max_retakes,
+       EXISTS (SELECT 1 FROM ai_grading_jobs j WHERE j.attempt_id = a.id
+               AND j.status IN ('queued', 'running'))::boolean AS ai_pending
 FROM members m
 JOIN students s ON s.id = m.student_id
 CROSS JOIN sch
@@ -561,22 +661,28 @@ ORDER BY s.exam_no
 `
 
 type ListMonitorRowsRow struct {
-	StudentID   uuid.UUID          `json:"student_id"`
-	ExamNo      string             `json:"exam_no"`
-	StudentName string             `json:"student_name"`
-	AttemptID   pgtype.UUID        `json:"attempt_id"`
-	Status      string             `json:"status"`
-	CurrentPart int32              `json:"current_part"`
-	BlurCount   int32              `json:"blur_count"`
-	Blocked     bool               `json:"blocked"`
-	Score       pgtype.Numeric     `json:"score"`
-	StartedAt   pgtype.Timestamptz `json:"started_at"`
-	DeadlineAt  pgtype.Timestamptz `json:"deadline_at"`
-	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	RoomName    string             `json:"room_name"`
-	SessionID   pgtype.UUID        `json:"session_id"`
-	SessionName string             `json:"session_name"`
+	StudentID     uuid.UUID          `json:"student_id"`
+	ExamNo        string             `json:"exam_no"`
+	StudentName   string             `json:"student_name"`
+	AttemptID     pgtype.UUID        `json:"attempt_id"`
+	Status        string             `json:"status"`
+	CurrentPart   int32              `json:"current_part"`
+	BlurCount     int32              `json:"blur_count"`
+	Blocked       bool               `json:"blocked"`
+	Score         pgtype.Numeric     `json:"score"`
+	StartedAt     pgtype.Timestamptz `json:"started_at"`
+	DeadlineAt    pgtype.Timestamptz `json:"deadline_at"`
+	SubmittedAt   pgtype.Timestamptz `json:"submitted_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	RoomName      string             `json:"room_name"`
+	SessionID     pgtype.UUID        `json:"session_id"`
+	SessionName   string             `json:"session_name"`
+	TryNo         int32              `json:"try_no"`
+	RetakeStopped bool               `json:"retake_stopped"`
+	RetakeEnabled bool               `json:"retake_enabled"`
+	Kkm           pgtype.Numeric     `json:"kkm"`
+	MaxRetakes    int32              `json:"max_retakes"`
+	AiPending     bool               `json:"ai_pending"`
 }
 
 // Semua peserta jadwal (anggota group target atau sudah punya attempt) beserta attempt-nya bila ada dan ruangnya: ruang attempt,
@@ -607,6 +713,12 @@ func (q *Queries) ListMonitorRows(ctx context.Context, scheduleID uuid.UUID) ([]
 			&i.RoomName,
 			&i.SessionID,
 			&i.SessionName,
+			&i.TryNo,
+			&i.RetakeStopped,
+			&i.RetakeEnabled,
+			&i.Kkm,
+			&i.MaxRetakes,
+			&i.AiPending,
 		); err != nil {
 			return nil, err
 		}
@@ -781,10 +893,72 @@ func (q *Queries) ListStudentResults(ctx context.Context, studentID uuid.UUID) (
 	return items, nil
 }
 
+const listStudentRetakeCandidates = `-- name: ListStudentRetakeCandidates :many
+SELECT a.id AS attempt_id, a.schedule_id, a.try_no, a.score, a.blocked,
+       sc.name AS schedule_name, sc.kkm, sc.max_retakes, sc.exam_date,
+       sc.open_session_id, sc.ai_grading
+FROM exam_attempts a
+JOIN exam_schedules sc ON sc.id = a.schedule_id
+WHERE a.student_id = $1
+  AND sc.retake_enabled
+  AND a.status = 'graded'
+  AND NOT a.retake_stopped
+ORDER BY a.submitted_at DESC
+`
+
+type ListStudentRetakeCandidatesRow struct {
+	AttemptID     uuid.UUID      `json:"attempt_id"`
+	ScheduleID    uuid.UUID      `json:"schedule_id"`
+	TryNo         int32          `json:"try_no"`
+	Score         pgtype.Numeric `json:"score"`
+	Blocked       bool           `json:"blocked"`
+	ScheduleName  string         `json:"schedule_name"`
+	Kkm           pgtype.Numeric `json:"kkm"`
+	MaxRetakes    int32          `json:"max_retakes"`
+	ExamDate      pgtype.Date    `json:"exam_date"`
+	OpenSessionID pgtype.UUID    `json:"open_session_id"`
+	AiGrading     bool           `json:"ai_grading"`
+}
+
+// Attempt peserta yang mungkin masih harus diulang: jadwal ulang otomatis,
+// sudah dinilai, belum dihentikan. Sisanya (KKM, kesempatan, jadwal masih
+// bisa dikerjakan) diperiksa di layanan.
+func (q *Queries) ListStudentRetakeCandidates(ctx context.Context, studentID uuid.UUID) ([]ListStudentRetakeCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listStudentRetakeCandidates, studentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStudentRetakeCandidatesRow{}
+	for rows.Next() {
+		var i ListStudentRetakeCandidatesRow
+		if err := rows.Scan(
+			&i.AttemptID,
+			&i.ScheduleID,
+			&i.TryNo,
+			&i.Score,
+			&i.Blocked,
+			&i.ScheduleName,
+			&i.Kkm,
+			&i.MaxRetakes,
+			&i.ExamDate,
+			&i.OpenSessionID,
+			&i.AiGrading,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStudentSchedulesToday = `-- name: ListStudentSchedulesToday :many
 SELECT sc.id, sc.name, sc.duration_min, sc.min_submit_min,
        sc.show_result, sc.use_token, sc.exam_date, sc.start_time,
-       sc.open_session_id,
+       sc.open_session_id, sc.retake_enabled, sc.kkm, sc.max_retakes, sc.ai_grading,
        COALESCE(os.name, '')::text AS open_session_name,
        my.id AS my_session_id,
        COALESCE(my.name, '')::text AS my_session_name,
@@ -811,21 +985,25 @@ type ListStudentSchedulesTodayParams struct {
 }
 
 type ListStudentSchedulesTodayRow struct {
-	ID              uuid.UUID   `json:"id"`
-	Name            string      `json:"name"`
-	DurationMin     int32       `json:"duration_min"`
-	MinSubmitMin    int32       `json:"min_submit_min"`
-	ShowResult      bool        `json:"show_result"`
-	UseToken        bool        `json:"use_token"`
-	ExamDate        pgtype.Date `json:"exam_date"`
-	StartTime       pgtype.Time `json:"start_time"`
-	OpenSessionID   pgtype.UUID `json:"open_session_id"`
-	OpenSessionName string      `json:"open_session_name"`
-	MySessionID     pgtype.UUID `json:"my_session_id"`
-	MySessionName   string      `json:"my_session_name"`
-	EventName       string      `json:"event_name"`
-	RoomName        string      `json:"room_name"`
-	PartCount       int64       `json:"part_count"`
+	ID              uuid.UUID      `json:"id"`
+	Name            string         `json:"name"`
+	DurationMin     int32          `json:"duration_min"`
+	MinSubmitMin    int32          `json:"min_submit_min"`
+	ShowResult      bool           `json:"show_result"`
+	UseToken        bool           `json:"use_token"`
+	ExamDate        pgtype.Date    `json:"exam_date"`
+	StartTime       pgtype.Time    `json:"start_time"`
+	OpenSessionID   pgtype.UUID    `json:"open_session_id"`
+	RetakeEnabled   bool           `json:"retake_enabled"`
+	Kkm             pgtype.Numeric `json:"kkm"`
+	MaxRetakes      int32          `json:"max_retakes"`
+	AiGrading       bool           `json:"ai_grading"`
+	OpenSessionName string         `json:"open_session_name"`
+	MySessionID     pgtype.UUID    `json:"my_session_id"`
+	MySessionName   string         `json:"my_session_name"`
+	EventName       string         `json:"event_name"`
+	RoomName        string         `json:"room_name"`
+	PartCount       int64          `json:"part_count"`
 }
 
 // Jadwal peserta dengan tanggal ujian hari ini (tanggal lokal dari aplikasi),
@@ -849,6 +1027,10 @@ func (q *Queries) ListStudentSchedulesToday(ctx context.Context, arg ListStudent
 			&i.ExamDate,
 			&i.StartTime,
 			&i.OpenSessionID,
+			&i.RetakeEnabled,
+			&i.Kkm,
+			&i.MaxRetakes,
+			&i.AiGrading,
 			&i.OpenSessionName,
 			&i.MySessionID,
 			&i.MySessionName,
@@ -901,16 +1083,55 @@ func (q *Queries) ListUngradedSubmitted(ctx context.Context, limit int32) ([]uui
 	return items, nil
 }
 
-const resetAttempt = `-- name: ResetAttempt :exec
+const prepareRetake = `-- name: PrepareRetake :execrows
 WITH del_answers AS (
     DELETE FROM attempt_answers aa WHERE aa.attempt_id = $1::uuid
 ), del_reviews AS (
     DELETE FROM essay_reviews er WHERE er.attempt_id = $1::uuid
 )
 UPDATE exam_attempts
+SET status = 'not_started', current_part = 0, try_no = try_no + 1,
+    score = NULL, started_at = NULL, deadline_at = NULL, submitted_at = NULL,
+    paused_total_ms = 0, paused_at = NULL, graded_at = NULL,
+    updated_at = now(), version = version + 1
+WHERE exam_attempts.id = $1::uuid
+  AND exam_attempts.status = 'graded'
+  AND exam_attempts.version = $2
+`
+
+type PrepareRetakeParams struct {
+	ID              uuid.UUID `json:"id"`
+	ExpectedVersion int64     `json:"expected_version"`
+}
+
+// Kosongkan percobaan berjalan untuk percobaan berikutnya: jawaban dan
+// koreksi dihapus, status kembali not_started dengan try_no naik. blur_count
+// dan blocked tidak direset (keputusan D). Hanya attempt yang sudah dinilai
+// dan versinya belum berubah sejak dibaca.
+func (q *Queries) PrepareRetake(ctx context.Context, arg PrepareRetakeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, prepareRetake, arg.ID, arg.ExpectedVersion)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const resetAttempt = `-- name: ResetAttempt :exec
+WITH del_answers AS (
+    DELETE FROM attempt_answers aa WHERE aa.attempt_id = $1::uuid
+), del_reviews AS (
+    DELETE FROM essay_reviews er WHERE er.attempt_id = $1::uuid
+), del_tries AS (
+    DELETE FROM attempt_tries t WHERE t.attempt_id = $1::uuid
+), del_ai_jobs AS (
+    -- Percobaan baru setelah reset kembali ke try_no 1 dan butuh pekerjaan AI baru.
+    DELETE FROM ai_grading_jobs j WHERE j.attempt_id = $1::uuid
+)
+UPDATE exam_attempts
 SET status = 'not_started', current_part = 0, blur_count = 0, blocked = false,
     score = NULL, started_at = NULL, deadline_at = NULL, submitted_at = NULL,
-    graded_at = NULL, updated_at = now(), version = version + 1
+    graded_at = NULL, try_no = 1, retake_stopped = false,
+    updated_at = now(), version = version + 1
 WHERE exam_attempts.id = $1::uuid
 `
 
@@ -921,19 +1142,38 @@ func (q *Queries) ResetAttempt(ctx context.Context, id uuid.UUID) error {
 
 const setAttemptScore = `-- name: SetAttemptScore :execrows
 UPDATE exam_attempts
-SET score = $2, status = 'graded', graded_at = now(), updated_at = now(), version = version + 1
-WHERE id = $1 AND status IN ('submitted', 'graded')
+SET score = GREATEST($1::numeric,
+                     (SELECT max(t.score) FROM attempt_tries t WHERE t.attempt_id = $2::uuid)),
+    status = 'graded', graded_at = now(), updated_at = now(), version = version + 1
+WHERE id = $2::uuid AND status IN ('submitted', 'graded')
 `
 
 type SetAttemptScoreParams struct {
-	ID    uuid.UUID      `json:"id"`
 	Score pgtype.Numeric `json:"score"`
+	ID    uuid.UUID      `json:"id"`
 }
 
 // Hanya attempt yang sudah dikumpulkan; attempt yang baru di-reset tidak
 // boleh menjadi 'graded'. Nilai ulang (koreksi esai) tetap boleh.
+// Nilai akhir adalah yang tertinggi dari percobaan sekarang dan riwayatnya
+// (ulang otomatis, docs/spec/ulang-otomatis.md keputusan A).
 func (q *Queries) SetAttemptScore(ctx context.Context, arg SetAttemptScoreParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setAttemptScore, arg.ID, arg.Score)
+	result, err := q.db.Exec(ctx, setAttemptScore, arg.Score, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const stopRetake = `-- name: StopRetake :execrows
+UPDATE exam_attempts
+SET retake_stopped = true, updated_at = now(), version = version + 1
+WHERE id = $1
+`
+
+// Hentikan ulang (Monitor): peserta tidak diminta mengulang lagi.
+func (q *Queries) StopRetake(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, stopRetake, id)
 	if err != nil {
 		return 0, err
 	}
@@ -1007,27 +1247,39 @@ func (q *Queries) UpdateAttemptState(ctx context.Context, arg UpdateAttemptState
 
 const upsertAnswer = `-- name: UpsertAnswer :exec
 INSERT INTO attempt_answers (attempt_id, question_id, part_index, answer, is_doubtful, version)
-VALUES ($1, $2, $3, $4, $5, $6)
+SELECT a.id, $1::uuid, $2::int, $3::jsonb,
+       $4::boolean, $5::bigint
+FROM exam_attempts a
+WHERE a.id = $6::uuid
+  AND a.started_at IS NOT NULL
+  AND a.started_at <= $7::timestamptz
+FOR SHARE OF a
 ON CONFLICT (attempt_id, question_id, created_at) DO NOTHING
 `
 
 type UpsertAnswerParams struct {
-	AttemptID  uuid.UUID `json:"attempt_id"`
 	QuestionID uuid.UUID `json:"question_id"`
 	PartIndex  int32     `json:"part_index"`
 	Answer     []byte    `json:"answer"`
 	IsDoubtful bool      `json:"is_doubtful"`
 	Version    int64     `json:"version"`
+	AttemptID  uuid.UUID `json:"attempt_id"`
+	At         time.Time `json:"at"`
 }
 
+// Hanya bila attempt sudah dimulai sebelum jawaban dibuat (at), supaya sisa
+// antrean dari sebelum reset atau percobaan ulang tidak masuk. FOR SHARE
+// menunggu transaksi yang sedang mengubah attempt (reset, ulang) selesai,
+// lalu memeriksa ulang dengan started_at terbaru.
 func (q *Queries) UpsertAnswer(ctx context.Context, arg UpsertAnswerParams) error {
 	_, err := q.db.Exec(ctx, upsertAnswer,
-		arg.AttemptID,
 		arg.QuestionID,
 		arg.PartIndex,
 		arg.Answer,
 		arg.IsDoubtful,
 		arg.Version,
+		arg.AttemptID,
+		arg.At,
 	)
 	return err
 }

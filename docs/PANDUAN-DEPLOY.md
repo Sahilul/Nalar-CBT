@@ -54,6 +54,7 @@ dan `tool`.
    | `S3_ENDPOINT` | endpoint MinIO/S3 |
    | `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` | kredensial objek storage |
    | `METRICS_TOKEN` | opsional; bila diisi, `/metrics` wajib `Authorization: Bearer <token>` |
+   | `APP_KEY` | kunci server untuk mengenkripsi kunci API Koreksi AI; buat sekali dengan `head -c 32 /dev/urandom \| base64` dan jangan diganti setelah kunci API disimpan |
 
 3. Jangan commit berkas `.env` ke repositori.
 

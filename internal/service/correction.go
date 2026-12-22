@@ -37,6 +37,10 @@ type EssayReviewRow struct {
 	Note         string     `json:"note"`
 	Agreed       bool       `json:"agreed"`
 	UpdatedAt    time.Time  `json:"updated_at"`
+	// Source: "guru" atau "ai". AIFlag dan AIModel hanya untuk nilai AI.
+	Source  string `json:"source"`
+	AIFlag  string `json:"ai_flag,omitempty"`
+	AIModel string `json:"ai_model,omitempty"`
 }
 
 // CorrectionService mengelola koreksi esai manual.
@@ -87,6 +91,7 @@ func (s *CorrectionService) ListBanks(ctx context.Context, userID uuid.UUID) ([]
 
 // SaveReview menyimpan nilai manual satu jawaban esai.
 func (s *CorrectionService) SaveReview(ctx context.Context, attemptID, questionID, reviewerID uuid.UUID, score float64, note string, agreed bool) (EssayReviewRow, error) {
+	// Koreksi guru (source bawaan 'guru') selalu menang atas nilai AI.
 	row, err := s.q.UpsertEssayReview(ctx, gen.UpsertEssayReviewParams{
 		AttemptID:  attemptID,
 		QuestionID: questionID,
@@ -136,6 +141,9 @@ func (s *CorrectionService) ListReviews(ctx context.Context, attemptID uuid.UUID
 			Note:         r.Note,
 			Agreed:       r.Agreed,
 			UpdatedAt:    r.UpdatedAt,
+			Source:       r.Source,
+			AIFlag:       r.AiFlag,
+			AIModel:      r.AiModel,
 		})
 	}
 	return out, nil
@@ -208,10 +216,21 @@ type CorrectionItem struct {
 	Note         string          `json:"note"`
 	ReviewerName string          `json:"reviewer_name"`
 	ReviewedAt   *time.Time      `json:"reviewed_at"`
+	// Source adalah sumber nilai yang berlaku: "guru", "ai", atau kosong.
+	Source string `json:"source"`
+	// Nilai dan alasan dari AI (tetap ada sebagai rujukan walau guru sudah
+	// menilai). AIFlag berisi sebab perlu dicek; AIStatus keadaan pekerjaan
+	// AI (queued, running, done, failed, skipped) dan AIError pesannya.
+	AIScore  *float64 `json:"ai_score"`
+	AINote   string   `json:"ai_note"`
+	AIFlag   string   `json:"ai_flag"`
+	AIStatus string   `json:"ai_status"`
+	AIError  string   `json:"ai_error"`
 }
 
 // CorrectionFilter menyaring jawaban koreksi. State: "" semua, "pending"
-// belum dikoreksi, "done" sudah.
+// belum dikoreksi, "done" sudah, "ai" dinilai AI (belum diubah guru),
+// "check" dinilai AI dan perlu dicek, "ai_failed" gagal dinilai AI.
 type CorrectionFilter struct {
 	QuestionID *uuid.UUID
 	StudentID  *uuid.UUID
@@ -228,10 +247,14 @@ type CorrectionView struct {
 	Total     int                  `json:"total"`
 	Done      int                  `json:"done"`
 	// Pending/DoneCount menghitung jawaban dalam saringan soal/peserta (untuk tab).
-	PendingCount int              `json:"pending_count"`
-	DoneCount    int              `json:"done_count"`
-	Items        []CorrectionItem `json:"items"`
-	ItemTotal    int              `json:"item_total"`
+	PendingCount int `json:"pending_count"`
+	DoneCount    int `json:"done_count"`
+	// Hitungan saringan Koreksi AI (dalam saringan soal/peserta).
+	AICount       int              `json:"ai_count"`
+	CheckCount    int              `json:"check_count"`
+	AIFailedCount int              `json:"ai_failed_count"`
+	Items         []CorrectionItem `json:"items"`
+	ItemTotal     int              `json:"item_total"`
 }
 
 // View menyusun isi halaman koreksi satu jadwal.
@@ -279,13 +302,44 @@ func (s *CorrectionService) View(ctx context.Context, scheduleID uuid.UUID, f Co
 		if f.StudentID != nil && *f.StudentID != r.StudentID {
 			continue
 		}
+		byAI := r.Reviewed && r.ReviewSource == "ai"
+		check := byAI && r.AiFlag != ""
+		aiFailed := !r.Reviewed && r.AiStatus == "failed"
 		if r.Reviewed {
 			v.DoneCount++
 		} else {
 			v.PendingCount++
 		}
-		if (f.State == "pending" && r.Reviewed) || (f.State == "done" && !r.Reviewed) {
-			continue
+		if byAI {
+			v.AICount++
+		}
+		if check {
+			v.CheckCount++
+		}
+		if aiFailed {
+			v.AIFailedCount++
+		}
+		switch f.State {
+		case "pending":
+			if r.Reviewed {
+				continue
+			}
+		case "done":
+			if !r.Reviewed {
+				continue
+			}
+		case "ai":
+			if !byAI {
+				continue
+			}
+		case "check":
+			if !check {
+				continue
+			}
+		case "ai_failed":
+			if !aiFailed {
+				continue
+			}
 		}
 		it := CorrectionItem{
 			AttemptID: r.AttemptID, QuestionID: r.QuestionID, StudentID: r.StudentID,
@@ -297,10 +351,16 @@ func (s *CorrectionService) View(ctx context.Context, scheduleID uuid.UUID, f Co
 				sc := fv.Float64
 				it.Score = &sc
 			}
-			it.Note, it.ReviewerName = r.ReviewNote, r.ReviewerName
+			it.Note, it.ReviewerName, it.Source = r.ReviewNote, r.ReviewerName, r.ReviewSource
 			at := r.ReviewedAt
 			it.ReviewedAt = &at
 		}
+		if fv, ferr := r.AiScore.Float64Value(); ferr == nil && fv.Valid {
+			sc := fv.Float64
+			it.AIScore = &sc
+			it.AINote, it.AIFlag = r.AiNote, r.AiFlag
+		}
+		it.AIStatus, it.AIError = r.AiStatus, r.AiError
 		picked = append(picked, it)
 	}
 	sort.SliceStable(v.Students, func(i, j int) bool { return v.Students[i].ExamNo < v.Students[j].ExamNo })

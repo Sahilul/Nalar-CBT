@@ -11,6 +11,24 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AiGradingJob struct {
+	ID           uuid.UUID          `json:"id"`
+	AttemptID    uuid.UUID          `json:"attempt_id"`
+	QuestionID   uuid.UUID          `json:"question_id"`
+	TryNo        int32              `json:"try_no"`
+	Status       string             `json:"status"`
+	Priority     int16              `json:"priority"`
+	Tries        int32              `json:"tries"`
+	NextRunAt    time.Time          `json:"next_run_at"`
+	LockedAt     pgtype.Timestamptz `json:"locked_at"`
+	LastError    string             `json:"last_error"`
+	Model        string             `json:"model"`
+	InputTokens  int64              `json:"input_tokens"`
+	OutputTokens int64              `json:"output_tokens"`
+	CreatedAt    time.Time          `json:"created_at"`
+	UpdatedAt    time.Time          `json:"updated_at"`
+}
+
 type AttemptAnswer struct {
 	AttemptID  uuid.UUID `json:"attempt_id"`
 	QuestionID uuid.UUID `json:"question_id"`
@@ -28,6 +46,17 @@ type AttemptEvent struct {
 	Kind      string    `json:"kind"`
 	Payload   []byte    `json:"payload"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+type AttemptTry struct {
+	AttemptID   uuid.UUID          `json:"attempt_id"`
+	TryNo       int32              `json:"try_no"`
+	StartedAt   pgtype.Timestamptz `json:"started_at"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
+	Score       pgtype.Numeric     `json:"score"`
+	BlurCount   int32              `json:"blur_count"`
+	Answers     []byte             `json:"answers"`
+	CreatedAt   time.Time          `json:"created_at"`
 }
 
 type AuditLog struct {
@@ -108,6 +137,9 @@ type EssayReview struct {
 	Agreed     bool           `json:"agreed"`
 	CreatedAt  time.Time      `json:"created_at"`
 	UpdatedAt  time.Time      `json:"updated_at"`
+	Source     string         `json:"source"`
+	AiFlag     string         `json:"ai_flag"`
+	AiModel    string         `json:"ai_model"`
 }
 
 type Event struct {
@@ -160,26 +192,32 @@ type ExamAttempt struct {
 	Version       int64              `json:"version"`
 	CreatedAt     time.Time          `json:"created_at"`
 	UpdatedAt     time.Time          `json:"updated_at"`
+	TryNo         int32              `json:"try_no"`
+	RetakeStopped bool               `json:"retake_stopped"`
 }
 
 type ExamSchedule struct {
-	ID               uuid.UUID   `json:"id"`
-	EventID          uuid.UUID   `json:"event_id"`
-	RoomID           pgtype.UUID `json:"room_id"`
-	Name             string      `json:"name"`
-	DurationMin      int32       `json:"duration_min"`
-	MinSubmitMin     int32       `json:"min_submit_min"`
-	ShuffleQuestions bool        `json:"shuffle_questions"`
-	ShuffleOptions   bool        `json:"shuffle_options"`
-	ShowResult       bool        `json:"show_result"`
-	CreatedAt        time.Time   `json:"created_at"`
-	UpdatedAt        time.Time   `json:"updated_at"`
-	TransitionSec    int32       `json:"transition_sec"`
-	AllowVoid        bool        `json:"allow_void"`
-	UseToken         bool        `json:"use_token"`
-	ExamDate         pgtype.Date `json:"exam_date"`
-	OpenSessionID    pgtype.UUID `json:"open_session_id"`
-	StartTime        pgtype.Time `json:"start_time"`
+	ID               uuid.UUID      `json:"id"`
+	EventID          uuid.UUID      `json:"event_id"`
+	RoomID           pgtype.UUID    `json:"room_id"`
+	Name             string         `json:"name"`
+	DurationMin      int32          `json:"duration_min"`
+	MinSubmitMin     int32          `json:"min_submit_min"`
+	ShuffleQuestions bool           `json:"shuffle_questions"`
+	ShuffleOptions   bool           `json:"shuffle_options"`
+	ShowResult       bool           `json:"show_result"`
+	CreatedAt        time.Time      `json:"created_at"`
+	UpdatedAt        time.Time      `json:"updated_at"`
+	TransitionSec    int32          `json:"transition_sec"`
+	AllowVoid        bool           `json:"allow_void"`
+	UseToken         bool           `json:"use_token"`
+	ExamDate         pgtype.Date    `json:"exam_date"`
+	OpenSessionID    pgtype.UUID    `json:"open_session_id"`
+	StartTime        pgtype.Time    `json:"start_time"`
+	RetakeEnabled    bool           `json:"retake_enabled"`
+	Kkm              pgtype.Numeric `json:"kkm"`
+	MaxRetakes       int32          `json:"max_retakes"`
+	AiGrading        bool           `json:"ai_grading"`
 }
 
 type ExamScheduleGroup struct {

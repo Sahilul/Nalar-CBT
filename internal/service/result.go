@@ -180,6 +180,9 @@ type RosterRow struct {
 	StartedAt   *time.Time `json:"started_at"`
 	SubmittedAt *time.Time `json:"submitted_at"`
 	BlurCount   int32      `json:"blur_count"`
+	TryNo       int32      `json:"try_no"` // percobaan (ulang otomatis); 1 bila tidak mengulang
+	// AIPending: jawaban uraian masih menunggu Koreksi AI.
+	AIPending bool `json:"ai_pending,omitempty"`
 }
 
 // ResultSummary merangkum hasil satu jadwal.
@@ -206,7 +209,7 @@ func (s *ResultService) Roster(ctx context.Context, scheduleID uuid.UUID) ([]Ros
 			StudentID: r.StudentID, ExamNo: r.ExamNo, StudentName: r.StudentName,
 			MajorName: r.MajorName, RoomName: r.RoomName, Status: r.Status,
 			Score: numericToPtr(r.Score), StartedAt: tsToPtr(r.StartedAt), SubmittedAt: tsToPtr(r.SubmittedAt),
-			BlurCount: r.BlurCount,
+			BlurCount: r.BlurCount, TryNo: r.TryNo, AIPending: r.AiPending,
 		}
 		if r.AttemptID.Valid {
 			id := uuid.UUID(r.AttemptID.Bytes)

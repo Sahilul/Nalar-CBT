@@ -73,6 +73,7 @@ type App struct {
 	sysbackups     *service.SystemBackupService
 	purges         *service.PurgeService
 	settings       *service.SettingService
+	ai             *service.AIService
 	hub            *monitor.Hub
 	store          storage.Storage
 	fiber          *fiber.App
@@ -179,6 +180,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	app.sysbackups = service.NewSystemBackupService(pool, store)
 	app.purges = service.NewPurgeService(pool)
 	app.settings = service.NewSettingService(gen.New(pool))
+	app.ai = service.NewAIService(pool, app.exams, app.media, cfg.AppKey)
+	app.events.SetAI(app.ai)
 	app.tokens = service.NewTokenService(pool, func(ctx context.Context) int {
 		v, err := app.settings.Get(ctx, "security.token_interval_min")
 		if err != nil || strings.TrimSpace(v) == "" {
@@ -320,6 +323,7 @@ func (a *App) buildFiber() *fiber.App {
 	a.registerSystemBackupRoutes(admin)
 	a.registerPurgeRoutes(admin)
 	a.registerSettingRoutes(admin)
+	a.registerAIRoutes(admin)
 
 	// Gambar di soal lama ditulis dengan alamat /adm/media/...; alamat admin
 	// sekarang paths.Admin. Hanya alamat berkas media yang diteruskan.
@@ -539,15 +543,17 @@ func (a *App) renderError(c *fiber.Ctx, code int, err error) error {
 // newStorage membuka penyimpanan file sesuai STORAGE_DRIVER: folder lokal
 // (satu server, tanpa MinIO) atau S3/MinIO.
 func newStorage(ctx context.Context, cfg config.Config) (storage.Storage, error) {
-	if cfg.Storage.Driver == "local" {
-		return storage.NewLocal(cfg.Storage.Dir)
-	}
-	return storage.NewS3(ctx, storage.S3Config{
+	return storage.Open(ctx, cfg.Storage.Driver, cfg.Storage.Dir, s3Config(cfg))
+}
+
+// s3Config mengambil pengaturan S3/MinIO dari cfg.
+func s3Config(cfg config.Config) storage.S3Config {
+	return storage.S3Config{
 		Endpoint:  cfg.S3.Endpoint,
 		AccessKey: cfg.S3.AccessKey,
 		SecretKey: cfg.S3.SecretKey,
 		Bucket:    cfg.S3.Bucket,
 		UseSSL:    cfg.S3.UseSSL,
 		Region:    cfg.S3.Region,
-	})
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -86,6 +87,13 @@ type Schedule struct {
 	TransitionSec    int32      `json:"transition_sec"`
 	AllowVoid        bool       `json:"allow_void"`
 	UseToken         bool       `json:"use_token"`
+	// Ulang otomatis bila nilai di bawah KKM (docs/spec/ulang-otomatis.md).
+	RetakeEnabled bool    `json:"retake_enabled"`
+	KKM           float64 `json:"kkm"`
+	MaxRetakes    int32   `json:"max_retakes"` // 0 = tanpa batas
+	// AIGrading: jawaban Uraian dan Setuju/Tidak dinilai Koreksi AI
+	// (docs/spec/koreksi-ai.md).
+	AIGrading bool `json:"ai_grading"`
 
 	// Rentang tanggal event, untuk cek kesiapan (diisi GetSchedule).
 	eventStartsOn, eventEndsOn *time.Time
@@ -117,6 +125,12 @@ type ScheduleInput struct {
 	TransitionSec    int32
 	AllowVoid        bool
 	UseToken         bool
+	// Ulang otomatis: KKM 0-100 wajib bila aktif; MaxRetakes 0 = tanpa batas.
+	RetakeEnabled bool
+	KKM           string // isian form; boleh desimal dengan titik atau koma
+	MaxRetakes    int32
+	// AIGrading: jawaban Uraian dan Setuju/Tidak dinilai Koreksi AI.
+	AIGrading bool
 	// BankID adalah bank soal jadwal. Satu jadwal memakai satu bank soal.
 	BankID string
 	// GroupIDs adalah group target; pesertanya adalah anggota semua group ini.
@@ -133,7 +147,11 @@ type Readiness struct {
 type EventService struct {
 	q    *gen.Queries
 	pool *pgxpool.Pool
+	ai   *AIService
 }
+
+// SetAI memasang Koreksi AI untuk pemeriksaan ulang otomatis.
+func (s *EventService) SetAI(ai *AIService) { s.ai = ai }
 
 // NewEventService membuat EventService.
 func NewEventService(pool *pgxpool.Pool) *EventService {
@@ -506,6 +524,8 @@ func (s *EventService) ListSchedules(ctx context.Context, eventID string) ([]Sch
 		)
 		sc.StartTime, sc.BankCode = clockText(r.StartTime), r.BankCode
 		sc.TransitionSec, sc.AllowVoid, sc.UseToken = r.TransitionSec, r.AllowVoid, r.UseToken
+		sc.RetakeEnabled, sc.KKM, sc.MaxRetakes = r.RetakeEnabled, numericFloat(r.Kkm), r.MaxRetakes
+		sc.AIGrading = r.AiGrading
 		sc.ExamDate = datePtr(r.ExamDate)
 		out = append(out, sc)
 	}
@@ -528,6 +548,8 @@ func (s *EventService) GetSchedule(ctx context.Context, id uuid.UUID) (*Schedule
 	)
 	sc.StartTime = clockText(r.StartTime)
 	sc.TransitionSec, sc.AllowVoid, sc.UseToken = r.TransitionSec, r.AllowVoid, r.UseToken
+	sc.RetakeEnabled, sc.KKM, sc.MaxRetakes = r.RetakeEnabled, numericFloat(r.Kkm), r.MaxRetakes
+	sc.AIGrading = r.AiGrading
 	sc.ExamDate = datePtr(r.ExamDate)
 	sc.eventStartsOn, sc.eventEndsOn = datePtr(r.EventStartsOn), datePtr(r.EventEndsOn)
 	return &sc, nil
@@ -600,6 +622,10 @@ func (s *EventService) CreateSchedule(ctx context.Context, in ScheduleInput) (uu
 	if err != nil {
 		return uuid.Nil, err
 	}
+	retake, err := s.scheduleRetake(ctx, in, []uuid.UUID{bankID})
+	if err != nil {
+		return uuid.Nil, err
+	}
 	var newID uuid.UUID
 	err = s.withTx(ctx, func(q *gen.Queries) error {
 		r, err := q.CreateExamSchedule(ctx, gen.CreateExamScheduleParams{
@@ -616,6 +642,10 @@ func (s *EventService) CreateSchedule(ctx context.Context, in ScheduleInput) (uu
 			TransitionSec:    max(in.TransitionSec, 0),
 			AllowVoid:        in.AllowVoid,
 			UseToken:         in.UseToken,
+			RetakeEnabled:    retake.enabled,
+			Kkm:              retake.kkm,
+			MaxRetakes:       retake.max,
+			AiGrading:        in.AIGrading,
 		})
 		if err != nil {
 			return err
@@ -660,6 +690,17 @@ func (s *EventService) UpdateSchedule(ctx context.Context, id uuid.UUID, in Sche
 	// Bank sama dengan bank pertama: part lama (termasuk bank ke-2 dst. pada
 	// jadwal lama) dipertahankan. Bank lain: semua part diganti satu bank.
 	bankChanged := len(parts) == 0 || parts[0].BankID != bankID
+	banks := []uuid.UUID{bankID}
+	if !bankChanged {
+		banks = banks[:0]
+		for _, p := range parts {
+			banks = append(banks, p.BankID)
+		}
+	}
+	retake, err := s.scheduleRetake(ctx, in, banks)
+	if err != nil {
+		return err
+	}
 	return s.withTx(ctx, func(q *gen.Queries) error {
 		if bankChanged && len(parts) > 0 {
 			if err := lockSchedules(ctx, q, []uuid.UUID{id}, nil); err != nil {
@@ -687,6 +728,10 @@ func (s *EventService) UpdateSchedule(ctx context.Context, id uuid.UUID, in Sche
 			TransitionSec:    max(in.TransitionSec, 0),
 			AllowVoid:        in.AllowVoid,
 			UseToken:         in.UseToken,
+			RetakeEnabled:    retake.enabled,
+			Kkm:              retake.kkm,
+			MaxRetakes:       retake.max,
+			AiGrading:        in.AIGrading,
 		}); err != nil {
 			return err
 		}
@@ -761,6 +806,12 @@ func (s *EventService) DuplicateSchedule(ctx context.Context, id uuid.UUID) (uui
 		TransitionSec:    src.TransitionSec,
 		AllowVoid:        src.AllowVoid,
 		UseToken:         src.UseToken,
+		RetakeEnabled:    src.RetakeEnabled,
+		MaxRetakes:       src.MaxRetakes,
+		AIGrading:        src.AIGrading,
+	}
+	if src.RetakeEnabled {
+		in.KKM = strconv.FormatFloat(src.KKM, 'f', -1, 64)
 	}
 	if src.ExamDate != nil {
 		in.ExamDate = src.ExamDate.Format("2006-01-02")
@@ -776,6 +827,76 @@ func (s *EventService) DuplicateSchedule(ctx context.Context, id uuid.UUID) (uui
 		in.GroupIDs = append(in.GroupIDs, g.ID.String())
 	}
 	return s.CreateSchedule(ctx, in)
+}
+
+// scheduleRetakeValues adalah isian ulang otomatis yang sudah diperiksa.
+type scheduleRetakeValues struct {
+	enabled bool
+	kkm     pgtype.Numeric
+	max     int32
+}
+
+// scheduleRetake memeriksa isian ulang otomatis. KKM wajib 0-100 bila
+// aktif. Bank jadwal tidak boleh berisi soal yang dikoreksi manual karena
+// nilainya baru ada setelah dikoreksi, kecuali jadwal memakai Koreksi AI dan
+// AI bisa menilai semua soal itu (keputusan B diubah oleh koreksi-ai.md).
+func (s *EventService) scheduleRetake(ctx context.Context, in ScheduleInput, banks []uuid.UUID) (scheduleRetakeValues, error) {
+	out := scheduleRetakeValues{enabled: in.RetakeEnabled, max: max(in.MaxRetakes, 0)}
+	raw := strings.ReplaceAll(strings.TrimSpace(in.KKM), ",", ".")
+	if raw != "" {
+		v, err := strconv.ParseFloat(raw, 64)
+		if err != nil || v < 0 || v > 100 || math.IsNaN(v) {
+			return out, fmt.Errorf("%w: KKM harus angka 0 sampai 100", ErrValidation)
+		}
+		out.kkm = numericFromFloat(math.Round(v*100) / 100)
+	}
+	if !in.RetakeEnabled {
+		return out, nil
+	}
+	if raw == "" {
+		return out, fmt.Errorf("%w: KKM wajib diisi bila ulang otomatis aktif", ErrValidation)
+	}
+	if in.MaxRetakes < 0 {
+		return out, fmt.Errorf("%w: maksimal mengulang tidak boleh negatif", ErrValidation)
+	}
+	n, err := s.q.CountBankQuestionsOfTypes(ctx, gen.CountBankQuestionsOfTypesParams{BankIds: banks, Types: essayTypes})
+	if err != nil {
+		return out, err
+	}
+	if n > 0 {
+		if err := s.aiCoversManual(ctx, in, banks); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// aiCoversManual memeriksa bahwa Koreksi AI bisa menilai semua soal manual
+// jadwal: Koreksi AI aktif untuk jadwal, setiap soal punya jawaban rujukan
+// atau pedoman, dan soal bergambar hanya bila model bisa membaca gambar.
+func (s *EventService) aiCoversManual(ctx context.Context, in ScheduleInput, banks []uuid.UUID) error {
+	enabled, vision := false, false
+	if s.ai != nil {
+		st, err := s.ai.Settings(ctx)
+		if err != nil {
+			return err
+		}
+		enabled, vision = st.Enabled, st.Vision
+	}
+	if !in.AIGrading || !enabled {
+		return fmt.Errorf("%w: ulang otomatis untuk jadwal berisi soal Uraian atau Setuju/Tidak hanya bisa bila jadwal memakai Koreksi AI, karena nilainya baru ada setelah dikoreksi", ErrValidation)
+	}
+	r, err := s.q.CountManualQuestionsWithoutGuide(ctx, gen.CountManualQuestionsWithoutGuideParams{BankIds: banks, Types: essayTypes})
+	if err != nil {
+		return err
+	}
+	if r.WithoutGuide > 0 {
+		return fmt.Errorf("%w: %d soal Uraian atau Setuju/Tidak belum punya jawaban rujukan atau pedoman penilaian, jadi tetap dikoreksi guru. Lengkapi dulu di bank soal, atau matikan ulang otomatis", ErrValidation, r.WithoutGuide)
+	}
+	if r.WithImage > 0 && !vision {
+		return fmt.Errorf("%w: %d soal Uraian atau Setuju/Tidak bergambar, sedangkan model Koreksi AI diatur tidak membaca gambar", ErrValidation, r.WithImage)
+	}
+	return nil
 }
 
 // ListParts mengembalikan part bank soal pada jadwal.

@@ -6,6 +6,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -36,6 +37,10 @@ type Config struct {
 	S3       S3
 	Exam     Exam
 	Admin    Admin
+	// AppKey (APP_KEY) adalah kunci server 32 byte untuk mengenkripsi data
+	// rahasia di database, misalnya kunci API penyedia Koreksi AI. Diisi
+	// base64. Kosong: fitur yang butuh enkripsi tidak bisa menyimpan rahasia.
+	AppKey []byte
 }
 
 // Admin berisi pemulihan akun admin (lihat server.ensureAdmin). Akun admin
@@ -125,7 +130,7 @@ func Default() Config {
 			IdleTimeout:     120 * time.Second,
 			ShutdownTimeout: 15 * time.Second,
 		},
-		Postgres: Postgres{
+		Postgres: Postgres{ //nolint:gosec // DSN bawaan development; produksi mengisi DATABASE_URL
 			URL:             "postgres://nalar:nalar@localhost:5435/nalar?sslmode=disable",
 			MaxConns:        20,
 			MinConns:        2,
@@ -148,7 +153,7 @@ func Default() Config {
 			UseSSL:    false,
 			Region:    "us-east-1",
 		},
-		Exam: Exam{
+		Exam: Exam{ //nolint:gosec // ExoSecret bawaan development; produksi mengisi EXAM_EXO_SECRET
 			FinishText: "Ujian Anda telah selesai. Silakan hubungi pengawas bila ada kendala.",
 			ExoSecret:  "nalar-exo-secret",
 		},
@@ -193,6 +198,20 @@ func withFiles(lookup func(string) (string, bool), readFile func(string) ([]byte
 		}
 		return strings.TrimSpace(string(b)), true
 	}
+}
+
+// parseAppKey membaca APP_KEY: base64 (dengan atau tanpa padding) dari tepat
+// 32 byte.
+func parseAppKey(v string) ([]byte, error) {
+	v = strings.TrimSpace(v)
+	key, err := base64.StdEncoding.DecodeString(v)
+	if err != nil {
+		key, err = base64.RawStdEncoding.DecodeString(v)
+	}
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("APP_KEY: harus base64 dari 32 byte acak (buat dengan: head -c 32 /dev/urandom | base64)")
+	}
+	return key, nil
 }
 
 // parseTrustedProxies memecah TRUSTED_PROXIES (dipisah koma) dan memastikan
@@ -328,6 +347,15 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, err)
 		} else {
 			cfg.HTTP.TrustedProxies = proxies
+		}
+	}
+
+	if v, ok := lookup("APP_KEY"); ok && strings.TrimSpace(v) != "" {
+		key, err := parseAppKey(v)
+		if err != nil {
+			errs = append(errs, err)
+		} else {
+			cfg.AppKey = key
 		}
 	}
 

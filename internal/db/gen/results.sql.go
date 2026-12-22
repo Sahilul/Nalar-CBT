@@ -292,7 +292,10 @@ SELECT st.id AS student_id, st.exam_no, st.name AS student_name,
        COALESCE(a.status, 'not_started')::text AS status,
        a.score, a.started_at, a.submitted_at, a.deadline_at,
        COALESCE(a.blur_count, 0)::int AS blur_count,
-       COALESCE(r.name, '')::text AS room_name
+       COALESCE(r.name, '')::text AS room_name,
+       COALESCE(a.try_no, 1)::int AS try_no,
+       EXISTS (SELECT 1 FROM ai_grading_jobs j WHERE j.attempt_id = a.id
+               AND j.status IN ('queued', 'running'))::boolean AS ai_pending
 FROM members mb
 JOIN students st ON st.id = mb.student_id
 CROSS JOIN sch
@@ -321,6 +324,8 @@ type ListScheduleRosterRow struct {
 	DeadlineAt  pgtype.Timestamptz `json:"deadline_at"`
 	BlurCount   int32              `json:"blur_count"`
 	RoomName    string             `json:"room_name"`
+	TryNo       int32              `json:"try_no"`
+	AiPending   bool               `json:"ai_pending"`
 }
 
 // Semua peserta jadwal (anggota group target atau punya attempt) beserta hasilnya bila ada, jurusan, dan ruang.
@@ -346,6 +351,8 @@ func (q *Queries) ListScheduleRoster(ctx context.Context, scheduleID uuid.UUID) 
 			&i.DeadlineAt,
 			&i.BlurCount,
 			&i.RoomName,
+			&i.TryNo,
+			&i.AiPending,
 		); err != nil {
 			return nil, err
 		}

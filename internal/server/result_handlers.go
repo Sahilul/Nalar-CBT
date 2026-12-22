@@ -137,13 +137,32 @@ func (a *App) handleResultDetail(c *fiber.Ctx) error {
 	}
 	// Nilai per bagian dan skor tiap soal (untuk saringan Salah saja).
 	out := fiber.Map{"detail": detail}
-	if ev, eerr := a.exams.Evaluate(c.UserContext(), aid); eerr == nil {
+	ev, eerr := a.exams.Evaluate(c.UserContext(), aid)
+	if eerr == nil {
 		items := make(map[string]float64, len(ev.Items))
 		for id, v := range ev.Items {
 			items[id.String()] = v
 		}
 		out["parts"] = ev.Parts
 		out["items"] = items
+	}
+	// Ulang otomatis: riwayat percobaan sebelumnya ditambah percobaan
+	// berjalan. Jawaban yang tampil adalah jawaban percobaan terakhir.
+	if tries, terr := a.exams.ListTries(c.UserContext(), aid); terr == nil && len(tries) > 0 {
+		cur := service.AttemptTry{
+			TryNo:       int32(len(tries)) + 1, //nolint:gosec // jumlah percobaan kecil
+			StartedAt:   detail.StartedAt,
+			SubmittedAt: detail.SubmittedAt,
+			BlurCount:   detail.BlurCount,
+		}
+		if att, aerr := a.exams.GetAttempt(c.UserContext(), aid); aerr == nil {
+			cur.TryNo = att.TryNo
+		}
+		if eerr == nil && !ev.NeedsManual && (detail.Status == "graded" || detail.Status == "submitted") {
+			v := ev.Score
+			cur.Score = &v
+		}
+		out["tries"] = append(tries, cur)
 	}
 	return apiOK(c, out)
 }

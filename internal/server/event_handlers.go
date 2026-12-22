@@ -45,6 +45,7 @@ func (a *App) registerScheduleRoutes(admin fiber.Router) {
 	g.Get("/", a.handleScheduleList)
 	g.Get("/baru", authmw.RequirePerm("jadwal.create"), a.handleScheduleNew)
 	g.Post("/baru", authmw.RequirePerm("jadwal.create"), a.handleScheduleCreate)
+	g.Get("/ai-ringkasan", a.handleScheduleAISummary)
 	g.Get("/:id", a.handleScheduleDetailRedirect)
 	g.Get("/:id/edit", authmw.RequirePerm("jadwal.update"), a.handleScheduleEdit)
 	g.Post("/:id/edit", authmw.RequirePerm("jadwal.update"), a.handleScheduleUpdate)
@@ -530,6 +531,7 @@ func (a *App) handleScheduleList(c *fiber.Ctx) error {
 			},
 			Comps: map[string]templ.Component{
 				"session": web.ScheduleSessionMenu(s.ID.String(), open, s.SessionName, sessOpts, canOpen),
+				"name":    web.ScheduleNameCell(s.Name, scheduleRetakeBadge(s)),
 			},
 		})
 	}
@@ -583,6 +585,14 @@ func scheduleColumns() []web.TableColumn {
 		{Key: "room", Label: "Ruang"},
 		{Key: "duration", Label: "Durasi", Nowrap: true},
 	}
+}
+
+// scheduleRetakeBadge adalah badge ulang otomatis di daftar jadwal.
+func scheduleRetakeBadge(s service.Schedule) string {
+	if !s.RetakeEnabled {
+		return ""
+	}
+	return "Ulang · KKM " + fmtScore(s.KKM)
 }
 
 // scheduleBank menulis kode bank soal jadwal. Jadwal lama bisa punya lebih
@@ -789,6 +799,9 @@ func (a *App) renderScheduleForm(c *fiber.Ctx, s *web.ScheduleFormView, errMsg s
 	if err != nil {
 		return err
 	}
+	if st, aerr := a.ai.Settings(c.UserContext()); aerr == nil {
+		s.AIEnabled = st.Enabled
+	}
 	// Ruang mengikuti event yang terpilih; form baru tanpa event memakai event
 	// pertama (yang tampil terpilih di dropdown).
 	if s.EventID == "" && len(events) > 0 {
@@ -884,6 +897,12 @@ func scheduleInputFrom(c *fiber.Ctx) service.ScheduleInput {
 		ShuffleOptions:   c.FormValue("shuffle_options") == "1",
 		ShowResult:       c.FormValue("show_result") == "1",
 		TransitionSec:    int32(transition), //nolint:gosec // dibatasi ParseInt 32 bit
+		RetakeEnabled:    c.FormValue("retake_enabled") == "1",
+		KKM:              strings.TrimSpace(c.FormValue("kkm")),
+		AIGrading:        c.FormValue("ai_grading") == "1",
+	}
+	if v, err := strconv.ParseInt(strings.TrimSpace(c.FormValue("max_retakes")), 10, 32); err == nil {
+		in.MaxRetakes = int32(v)
 	}
 	args := c.Context().PostArgs()
 	if c.Method() == fiber.MethodGet {
@@ -915,6 +934,10 @@ func scheduleViewFrom(in service.ScheduleInput, id string) *web.ScheduleFormView
 		AllowVoid:        in.AllowVoid,
 		UseToken:         in.UseToken,
 		TransitionSec:    in.TransitionSec,
+		RetakeEnabled:    in.RetakeEnabled,
+		KKM:              in.KKM,
+		MaxRetakes:       in.MaxRetakes,
+		AIGrading:        in.AIGrading,
 	}
 	return v
 }
@@ -936,11 +959,36 @@ func scheduleViewFromService(s *service.Schedule) *web.ScheduleFormView {
 		EventName:        s.EventName,
 		SessionName:      s.SessionName,
 		TransitionSec:    s.TransitionSec,
+		RetakeEnabled:    s.RetakeEnabled,
+		MaxRetakes:       s.MaxRetakes,
+		AIGrading:        s.AIGrading,
+	}
+	if s.RetakeEnabled || s.KKM > 0 {
+		v.KKM = strconv.FormatFloat(s.KKM, 'f', -1, 64)
 	}
 	if s.RoomID != nil {
 		v.RoomID = s.RoomID.String()
 	}
 	return v
+}
+
+// handleScheduleAISummary menghitung soal Uraian dan Setuju/Tidak bank
+// terpilih di form jadwal, dan berapa yang tetap dikoreksi guru.
+func (a *App) handleScheduleAISummary(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Query("bank_id"))
+	if err != nil {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Bank soal tidak valid")
+	}
+	ctx := c.UserContext()
+	sum, err := a.ai.QuestionSummary(ctx, []uuid.UUID{id})
+	if err != nil {
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal menghitung soal")
+	}
+	st, err := a.ai.Settings(ctx)
+	if err != nil {
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat Koreksi AI")
+	}
+	return apiOK(c, fiber.Map{"summary": sum, "vision": st.Vision})
 }
 
 func (a *App) scheduleNotFound(err error) error {

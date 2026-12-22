@@ -749,6 +749,23 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  /* Nilai dan alasan Koreksi AI di bawah jawaban (hanya untuk guru). */
+  .kitem-ai {
+    margin-top: 0.5rem;
+    padding: 0.625rem 0.75rem;
+    border-left: 3px solid #93c5fd;
+    border-radius: 0 10px 10px 0;
+    background: #eff6ff;
+    font-size: 0.875rem;
+    color: var(--color-slate-800);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .kitem-ai-err {
+    border-left-color: #fca5a5;
+    background: #fef2f2;
+    color: #991b1b;
+  }
   .kform {
     display: flex;
     flex-wrap: wrap;
@@ -912,6 +929,25 @@
     background: #fff;
     border-color: var(--color-brand-500);
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+  }
+  /* Isian rahasia yang tersimpan (SecretField): tidak memuat nilainya. */
+  .field-secret {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: 10px;
+    border: 1px dashed var(--color-slate-300);
+    background: var(--color-slate-50);
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-slate-600);
+  }
+  .field-secret::before {
+    content: "\2022\2022\2022\2022\2022\2022";
+    letter-spacing: 0.1em;
+    color: var(--color-slate-400);
   }
   .field:disabled,
   .field[readonly] {
@@ -1149,7 +1185,8 @@
   .adm-main .res-table .res-c-major,
   .adm-main .res-table .res-c-room,
   .adm-main .res-table .res-c-blur,
-  .adm-main .res-table .res-c-time {
+  .adm-main .res-table .res-c-time,
+  .adm-main .res-table .res-c-try {
     display: none;
   }
   .adm-main .res-sub-md {
@@ -1814,6 +1851,9 @@
 }
 .ex-fin-score .ex-score {
   font-size: 2.5rem;
+}
+.ex-fin-kkm {
+  margin: 0.75rem 1.5rem 0;
 }
 .ex-fin-list {
   margin: 1rem 1.5rem 0;
@@ -2593,4 +2633,20 @@ a.imp-no:hover { filter: brightness(0.96); }
   line-height: 1.1;
   letter-spacing: 0.2em;
   color: var(--color-slate-900);
+}
+
+/* Area soal saat ujian: teks soal dan opsi tidak bisa diseleksi (juga
+   menghilangkan menu Terjemahkan/Salin saat teks ditekan lama di HP).
+   Kotak isian jawaban tetap bisa diseleksi. */
+.ex-noselect {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.ex-noselect input,
+.ex-noselect textarea,
+.ex-noselect [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }

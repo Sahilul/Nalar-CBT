@@ -72,6 +72,7 @@ type QuestionFormView struct {
 	Options       []QuestionOptionView
 	Statements    []QuestionStatementView
 	Reference     string
+	Rubric        string
 	// F3.8: esai, isian singkat, listening.
 	AudioID   string
 	AudioName string
@@ -409,6 +410,7 @@ templ questionAgreeBlock(q *QuestionFormView) {
 			<span class="label">Jawaban rujukan</span>
 			<textarea name="reference" rows="3" class="field w-full">{ q.Reference }</textarea>
 		</label>
+		@questionRubricField(q)
 	</div>
 }
 
@@ -425,12 +427,23 @@ templ questionAgreeRow(i int, text string) {
 templ questionEssayBlock(q *QuestionFormView) {
 	<div class="space-y-2">
 		<h2 class="text-xs font-bold uppercase tracking-wide text-slate-500">Soal uraian</h2>
-		<p class="text-xs text-slate-500">Soal uraian dinilai manual oleh korektor. Jawaban rujukan dipakai sebagai panduan penilaian.</p>
+		<p class="text-xs text-slate-500">Soal uraian dinilai korektor, atau oleh AI bila jadwalnya memakai Koreksi AI. Jawaban rujukan dan pedoman dipakai sebagai panduan penilaian.</p>
 		<label class="block">
 			<span class="label">Jawaban rujukan</span>
 			<textarea name="reference" rows="4" class="field w-full">{ q.Reference }</textarea>
 		</label>
+		@questionRubricField(q)
 	</div>
+}
+
+// questionRubricField adalah pedoman penilaian (opsional) untuk korektor dan
+// Koreksi AI. Soal tanpa jawaban rujukan maupun pedoman tetap dikoreksi guru.
+templ questionRubricField(q *QuestionFormView) {
+	<label class="block">
+		<span class="label">Pedoman penilaian <span class="font-normal text-slate-500">(opsional)</span></span>
+		<textarea name="rubric" rows="4" maxlength="5000" class="field w-full" placeholder={ "Skor 100: menyebut 3 penyebab dan 1 contoh.\nSkor 70: 2 penyebab dan 1 contoh.\nSkor 40: 1 penyebab." }>{ q.Rubric }</textarea>
+		<span class="mt-1 block text-xs text-slate-500">Dipakai korektor dan Koreksi AI. Soal tanpa jawaban rujukan maupun pedoman tetap dikoreksi guru.</span>
+	</label>
 }
 
 templ questionShortAnswerBlock(q *QuestionFormView) {

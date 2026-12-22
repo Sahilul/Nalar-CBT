@@ -68,6 +68,27 @@ func (q *Queries) AddSchedulePart(ctx context.Context, arg AddSchedulePartParams
 	return err
 }
 
+const countBankQuestionsOfTypes = `-- name: CountBankQuestionsOfTypes :one
+SELECT count(*)::int
+FROM questions
+WHERE bank_id = ANY($1::uuid[])
+  AND question_type = ANY($2::smallint[])
+`
+
+type CountBankQuestionsOfTypesParams struct {
+	BankIds []uuid.UUID `json:"bank_ids"`
+	Types   []int16     `json:"types"`
+}
+
+// Jumlah soal bertipe tertentu di bank-bank (dipakai menolak ulang otomatis
+// untuk jadwal berisi soal yang dikoreksi manual).
+func (q *Queries) CountBankQuestionsOfTypes(ctx context.Context, arg CountBankQuestionsOfTypesParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countBankQuestionsOfTypes, arg.BankIds, arg.Types)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countEventStudentsWithoutRoom = `-- name: CountEventStudentsWithoutRoom :one
 SELECT count(DISTINCT gm.student_id)::bigint
 FROM exam_schedules sc
@@ -165,25 +186,29 @@ const createExamSchedule = `-- name: CreateExamSchedule :one
 INSERT INTO exam_schedules (
     event_id, exam_date, room_id, name, duration_min, min_submit_min,
     shuffle_questions, shuffle_options, show_result, start_time,
-    transition_sec, allow_void, use_token
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    transition_sec, allow_void, use_token, retake_enabled, kkm, max_retakes, ai_grading
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 RETURNING id
 `
 
 type CreateExamScheduleParams struct {
-	EventID          uuid.UUID   `json:"event_id"`
-	ExamDate         pgtype.Date `json:"exam_date"`
-	RoomID           pgtype.UUID `json:"room_id"`
-	Name             string      `json:"name"`
-	DurationMin      int32       `json:"duration_min"`
-	MinSubmitMin     int32       `json:"min_submit_min"`
-	ShuffleQuestions bool        `json:"shuffle_questions"`
-	ShuffleOptions   bool        `json:"shuffle_options"`
-	ShowResult       bool        `json:"show_result"`
-	StartTime        pgtype.Time `json:"start_time"`
-	TransitionSec    int32       `json:"transition_sec"`
-	AllowVoid        bool        `json:"allow_void"`
-	UseToken         bool        `json:"use_token"`
+	EventID          uuid.UUID      `json:"event_id"`
+	ExamDate         pgtype.Date    `json:"exam_date"`
+	RoomID           pgtype.UUID    `json:"room_id"`
+	Name             string         `json:"name"`
+	DurationMin      int32          `json:"duration_min"`
+	MinSubmitMin     int32          `json:"min_submit_min"`
+	ShuffleQuestions bool           `json:"shuffle_questions"`
+	ShuffleOptions   bool           `json:"shuffle_options"`
+	ShowResult       bool           `json:"show_result"`
+	StartTime        pgtype.Time    `json:"start_time"`
+	TransitionSec    int32          `json:"transition_sec"`
+	AllowVoid        bool           `json:"allow_void"`
+	UseToken         bool           `json:"use_token"`
+	RetakeEnabled    bool           `json:"retake_enabled"`
+	Kkm              pgtype.Numeric `json:"kkm"`
+	MaxRetakes       int32          `json:"max_retakes"`
+	AiGrading        bool           `json:"ai_grading"`
 }
 
 func (q *Queries) CreateExamSchedule(ctx context.Context, arg CreateExamScheduleParams) (uuid.UUID, error) {
@@ -201,6 +226,10 @@ func (q *Queries) CreateExamSchedule(ctx context.Context, arg CreateExamSchedule
 		arg.TransitionSec,
 		arg.AllowVoid,
 		arg.UseToken,
+		arg.RetakeEnabled,
+		arg.Kkm,
+		arg.MaxRetakes,
+		arg.AiGrading,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -352,6 +381,7 @@ SELECT sc.id, sc.event_id, sc.open_session_id, sc.exam_date, sc.room_id, sc.name
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
        sc.start_time, (sc.open_session_id IS NOT NULL)::boolean AS is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
+       sc.retake_enabled, sc.kkm, sc.max_retakes, sc.ai_grading,
        sc.created_at, sc.updated_at,
        e.name AS event_name, e.starts_on AS event_starts_on, e.ends_on AS event_ends_on,
        COALESCE(s.name, '') AS session_name,
@@ -367,31 +397,35 @@ WHERE sc.id = $1
 `
 
 type GetExamScheduleRow struct {
-	ID               uuid.UUID   `json:"id"`
-	EventID          uuid.UUID   `json:"event_id"`
-	OpenSessionID    pgtype.UUID `json:"open_session_id"`
-	ExamDate         pgtype.Date `json:"exam_date"`
-	RoomID           pgtype.UUID `json:"room_id"`
-	Name             string      `json:"name"`
-	DurationMin      int32       `json:"duration_min"`
-	MinSubmitMin     int32       `json:"min_submit_min"`
-	ShuffleQuestions bool        `json:"shuffle_questions"`
-	ShuffleOptions   bool        `json:"shuffle_options"`
-	ShowResult       bool        `json:"show_result"`
-	StartTime        pgtype.Time `json:"start_time"`
-	IsActive         bool        `json:"is_active"`
-	TransitionSec    int32       `json:"transition_sec"`
-	AllowVoid        bool        `json:"allow_void"`
-	UseToken         bool        `json:"use_token"`
-	CreatedAt        time.Time   `json:"created_at"`
-	UpdatedAt        time.Time   `json:"updated_at"`
-	EventName        string      `json:"event_name"`
-	EventStartsOn    pgtype.Date `json:"event_starts_on"`
-	EventEndsOn      pgtype.Date `json:"event_ends_on"`
-	SessionName      string      `json:"session_name"`
-	RoomName         string      `json:"room_name"`
-	GroupName        string      `json:"group_name"`
-	PartCount        int64       `json:"part_count"`
+	ID               uuid.UUID      `json:"id"`
+	EventID          uuid.UUID      `json:"event_id"`
+	OpenSessionID    pgtype.UUID    `json:"open_session_id"`
+	ExamDate         pgtype.Date    `json:"exam_date"`
+	RoomID           pgtype.UUID    `json:"room_id"`
+	Name             string         `json:"name"`
+	DurationMin      int32          `json:"duration_min"`
+	MinSubmitMin     int32          `json:"min_submit_min"`
+	ShuffleQuestions bool           `json:"shuffle_questions"`
+	ShuffleOptions   bool           `json:"shuffle_options"`
+	ShowResult       bool           `json:"show_result"`
+	StartTime        pgtype.Time    `json:"start_time"`
+	IsActive         bool           `json:"is_active"`
+	TransitionSec    int32          `json:"transition_sec"`
+	AllowVoid        bool           `json:"allow_void"`
+	UseToken         bool           `json:"use_token"`
+	RetakeEnabled    bool           `json:"retake_enabled"`
+	Kkm              pgtype.Numeric `json:"kkm"`
+	MaxRetakes       int32          `json:"max_retakes"`
+	AiGrading        bool           `json:"ai_grading"`
+	CreatedAt        time.Time      `json:"created_at"`
+	UpdatedAt        time.Time      `json:"updated_at"`
+	EventName        string         `json:"event_name"`
+	EventStartsOn    pgtype.Date    `json:"event_starts_on"`
+	EventEndsOn      pgtype.Date    `json:"event_ends_on"`
+	SessionName      string         `json:"session_name"`
+	RoomName         string         `json:"room_name"`
+	GroupName        string         `json:"group_name"`
+	PartCount        int64          `json:"part_count"`
 }
 
 func (q *Queries) GetExamSchedule(ctx context.Context, id uuid.UUID) (GetExamScheduleRow, error) {
@@ -414,6 +448,10 @@ func (q *Queries) GetExamSchedule(ctx context.Context, id uuid.UUID) (GetExamSch
 		&i.TransitionSec,
 		&i.AllowVoid,
 		&i.UseToken,
+		&i.RetakeEnabled,
+		&i.Kkm,
+		&i.MaxRetakes,
+		&i.AiGrading,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.EventName,
@@ -727,6 +765,7 @@ SELECT sc.id, sc.event_id, sc.open_session_id, sc.exam_date, sc.room_id, sc.name
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
        sc.start_time, (sc.open_session_id IS NOT NULL)::boolean AS is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
+       sc.retake_enabled, sc.kkm, sc.max_retakes, sc.ai_grading,
        sc.created_at, sc.updated_at,
        e.name AS event_name,
        COALESCE(s.name, '') AS session_name,
@@ -745,30 +784,34 @@ ORDER BY sc.exam_date NULLS LAST, sc.start_time, e.name, sc.name
 `
 
 type ListExamSchedulesRow struct {
-	ID               uuid.UUID   `json:"id"`
-	EventID          uuid.UUID   `json:"event_id"`
-	OpenSessionID    pgtype.UUID `json:"open_session_id"`
-	ExamDate         pgtype.Date `json:"exam_date"`
-	RoomID           pgtype.UUID `json:"room_id"`
-	Name             string      `json:"name"`
-	DurationMin      int32       `json:"duration_min"`
-	MinSubmitMin     int32       `json:"min_submit_min"`
-	ShuffleQuestions bool        `json:"shuffle_questions"`
-	ShuffleOptions   bool        `json:"shuffle_options"`
-	ShowResult       bool        `json:"show_result"`
-	StartTime        pgtype.Time `json:"start_time"`
-	IsActive         bool        `json:"is_active"`
-	TransitionSec    int32       `json:"transition_sec"`
-	AllowVoid        bool        `json:"allow_void"`
-	UseToken         bool        `json:"use_token"`
-	CreatedAt        time.Time   `json:"created_at"`
-	UpdatedAt        time.Time   `json:"updated_at"`
-	EventName        string      `json:"event_name"`
-	SessionName      string      `json:"session_name"`
-	RoomName         string      `json:"room_name"`
-	GroupName        string      `json:"group_name"`
-	PartCount        int64       `json:"part_count"`
-	BankCode         string      `json:"bank_code"`
+	ID               uuid.UUID      `json:"id"`
+	EventID          uuid.UUID      `json:"event_id"`
+	OpenSessionID    pgtype.UUID    `json:"open_session_id"`
+	ExamDate         pgtype.Date    `json:"exam_date"`
+	RoomID           pgtype.UUID    `json:"room_id"`
+	Name             string         `json:"name"`
+	DurationMin      int32          `json:"duration_min"`
+	MinSubmitMin     int32          `json:"min_submit_min"`
+	ShuffleQuestions bool           `json:"shuffle_questions"`
+	ShuffleOptions   bool           `json:"shuffle_options"`
+	ShowResult       bool           `json:"show_result"`
+	StartTime        pgtype.Time    `json:"start_time"`
+	IsActive         bool           `json:"is_active"`
+	TransitionSec    int32          `json:"transition_sec"`
+	AllowVoid        bool           `json:"allow_void"`
+	UseToken         bool           `json:"use_token"`
+	RetakeEnabled    bool           `json:"retake_enabled"`
+	Kkm              pgtype.Numeric `json:"kkm"`
+	MaxRetakes       int32          `json:"max_retakes"`
+	AiGrading        bool           `json:"ai_grading"`
+	CreatedAt        time.Time      `json:"created_at"`
+	UpdatedAt        time.Time      `json:"updated_at"`
+	EventName        string         `json:"event_name"`
+	SessionName      string         `json:"session_name"`
+	RoomName         string         `json:"room_name"`
+	GroupName        string         `json:"group_name"`
+	PartCount        int64          `json:"part_count"`
+	BankCode         string         `json:"bank_code"`
 }
 
 // is_active berarti jadwal sedang membuka satu sesi.
@@ -798,6 +841,10 @@ func (q *Queries) ListExamSchedules(ctx context.Context, dollar_1 uuid.UUID) ([]
 			&i.TransitionSec,
 			&i.AllowVoid,
 			&i.UseToken,
+			&i.RetakeEnabled,
+			&i.Kkm,
+			&i.MaxRetakes,
+			&i.AiGrading,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.EventName,
@@ -1225,24 +1272,29 @@ UPDATE exam_schedules
 SET exam_date = $2, room_id = $3, name = $4, duration_min = $5, min_submit_min = $6,
     shuffle_questions = $7, shuffle_options = $8, show_result = $9,
     start_time = $10, transition_sec = $11, allow_void = $12,
-    use_token = $13, updated_at = now()
+    use_token = $13, retake_enabled = $14, kkm = $15, max_retakes = $16,
+    ai_grading = $17, updated_at = now()
 WHERE id = $1
 `
 
 type UpdateExamScheduleParams struct {
-	ID               uuid.UUID   `json:"id"`
-	ExamDate         pgtype.Date `json:"exam_date"`
-	RoomID           pgtype.UUID `json:"room_id"`
-	Name             string      `json:"name"`
-	DurationMin      int32       `json:"duration_min"`
-	MinSubmitMin     int32       `json:"min_submit_min"`
-	ShuffleQuestions bool        `json:"shuffle_questions"`
-	ShuffleOptions   bool        `json:"shuffle_options"`
-	ShowResult       bool        `json:"show_result"`
-	StartTime        pgtype.Time `json:"start_time"`
-	TransitionSec    int32       `json:"transition_sec"`
-	AllowVoid        bool        `json:"allow_void"`
-	UseToken         bool        `json:"use_token"`
+	ID               uuid.UUID      `json:"id"`
+	ExamDate         pgtype.Date    `json:"exam_date"`
+	RoomID           pgtype.UUID    `json:"room_id"`
+	Name             string         `json:"name"`
+	DurationMin      int32          `json:"duration_min"`
+	MinSubmitMin     int32          `json:"min_submit_min"`
+	ShuffleQuestions bool           `json:"shuffle_questions"`
+	ShuffleOptions   bool           `json:"shuffle_options"`
+	ShowResult       bool           `json:"show_result"`
+	StartTime        pgtype.Time    `json:"start_time"`
+	TransitionSec    int32          `json:"transition_sec"`
+	AllowVoid        bool           `json:"allow_void"`
+	UseToken         bool           `json:"use_token"`
+	RetakeEnabled    bool           `json:"retake_enabled"`
+	Kkm              pgtype.Numeric `json:"kkm"`
+	MaxRetakes       int32          `json:"max_retakes"`
+	AiGrading        bool           `json:"ai_grading"`
 }
 
 func (q *Queries) UpdateExamSchedule(ctx context.Context, arg UpdateExamScheduleParams) error {
@@ -1260,6 +1312,10 @@ func (q *Queries) UpdateExamSchedule(ctx context.Context, arg UpdateExamSchedule
 		arg.TransitionSec,
 		arg.AllowVoid,
 		arg.UseToken,
+		arg.RetakeEnabled,
+		arg.Kkm,
+		arg.MaxRetakes,
+		arg.AiGrading,
 	)
 	return err
 }

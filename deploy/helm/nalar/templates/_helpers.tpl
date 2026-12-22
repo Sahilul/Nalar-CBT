@@ -147,4 +147,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
       name: {{ include "nalar.appSecretName" . }}
       key: metrics-token
       optional: true
+- name: APP_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "nalar.appSecretName" . }}
+      key: app-key
+      optional: true
 {{- end -}}

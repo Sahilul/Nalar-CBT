@@ -154,6 +154,8 @@ func questionInputFrom(c *fiber.Ctx) (service.QuestionInput, *web.QuestionFormVi
 	case question.TypeEssay:
 		in.AnswerKey.Reference = strings.TrimSpace(c.FormValue("reference"))
 		view.Reference = in.AnswerKey.Reference
+		in.AnswerKey.Rubric = strings.TrimSpace(c.FormValue("rubric"))
+		view.Rubric = in.AnswerKey.Rubric
 	case question.TypeShortAnswer:
 		count, _ := strconv.Atoi(c.FormValue("text_count"))
 		for i := 0; i < count; i++ {
@@ -222,6 +224,8 @@ func questionInputFrom(c *fiber.Ctx) (service.QuestionInput, *web.QuestionFormVi
 		}
 		in.AnswerKey.Reference = strings.TrimSpace(c.FormValue("reference"))
 		view.Reference = in.AnswerKey.Reference
+		in.AnswerKey.Rubric = strings.TrimSpace(c.FormValue("rubric"))
+		view.Rubric = in.AnswerKey.Rubric
 	case question.TypeMatrixText, question.TypeMatrixCheck:
 		ccount, _ := strconv.Atoi(c.FormValue("column_count"))
 		for i := 0; i < ccount; i++ {
@@ -319,6 +323,7 @@ func questionViewFromService(q *service.Question, bankName string) *web.Question
 		CaseSensitive: q.CaseSensitive,
 		Sequence:      q.Sequence,
 		Reference:     q.AnswerKey.Reference,
+		Rubric:        q.AnswerKey.Rubric,
 	}
 	switch q.Type {
 	case question.TypeSingleChoice, question.TypeListening:
@@ -418,7 +423,7 @@ func stripHTML(s string) string {
 
 func optionKeyFor(i int) string {
 	if i < 26 {
-		return string(rune('A' + i))
+		return string(rune('A' + i)) //nolint:gosec // i < 26
 	}
 	return fmt.Sprintf("O%d", i+1)
 }

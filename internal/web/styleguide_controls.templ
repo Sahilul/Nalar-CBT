@@ -181,6 +181,26 @@ templ sgForms() {
 				<input type="checkbox" class="chk" checked/>
 				Aktif
 			</label>
+			<div class="sm:col-span-2">
+				<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
+					<input type="checkbox" class="chk" data-reveal="sg-reveal" aria-controls="sg-reveal" aria-expanded="true" checked/>
+					Isian bersyarat: ulang otomatis bila di bawah KKM
+				</label>
+				<div id="sg-reveal" class="mt-3 grid grid-cols-1 gap-4 border-l-2 border-slate-200 pl-4 sm:grid-cols-2">
+					<div>
+						<label class="label" for="sg-kkm">KKM</label>
+						<input id="sg-kkm" type="number" min="0" max="100" step="0.01" class="field w-full" value="75" required/>
+					</div>
+					<div>
+						<label class="label" for="sg-max">Maksimal mengulang</label>
+						<input id="sg-max" type="number" min="0" class="field w-full" value="3"/>
+					</div>
+					<p class="text-xs text-slate-500 sm:col-span-2">Centang diberi data-reveal berisi id wadah; wadah dirender dengan hidden dan isiannya disabled bila centang mati. ui.js menampilkan wadah dan mengaktifkan isiannya saat dicentang, jadi isian required tidak menahan submit saat tersembunyi.</p>
+				</div>
+			</div>
+			<div class="sm:col-span-2">
+				@SecretField("sg-secret", "api_key", "Kunci API", true, "Isian rahasia: nilai tersimpan tidak pernah dikirim ke browser. Ganti membuka isian kosong; Hapus menandai nilai untuk dihapus saat disimpan. Form mengirim api_key_action (keep, set, atau clear) bersama api_key.")
+			</div>
 		</div>
 	}
 }
@@ -200,6 +220,23 @@ templ sgStatus() {
 				<div class="alert alert-ok">Peserta ditambahkan.</div>
 				<div class="alert alert-warn">Jadwal belum punya token.</div>
 				<div class="alert alert-err">Kode jurusan sudah dipakai.</div>
+			</div>
+			<div>
+				<p class="mb-2 text-sm font-bold text-slate-900">Koreksi AI</p>
+				<div class="flex flex-wrap items-center gap-2">
+					<span class="badge badge-info">AI 75</span>
+					<span class="badge badge-warn">Perlu dicek</span>
+					<span class="badge badge-info">Menunggu AI</span>
+					<span class="badge badge-err">Gagal AI</span>
+				</div>
+				<p class="mt-2 text-sm text-slate-600">badge-info "AI nilai" menandai nilai dari AI dan diganti badge-ok "Dinilai" begitu guru menyimpan nilai. "Perlu dicek" menyertai nilai AI yang ditandai ragu. "Menunggu AI" dipakai di Monitor, Hasil, dan Koreksi selama pekerjaan AI belum selesai.</p>
+				<div class="kitem-ai mt-3"><strong>Alasan AI:</strong> Menyebut dua penyebab banjir dan satu dampak; pencegahan tidak dibahas.</div>
+				<div class="kitem-ai kitem-ai-err mt-2"><strong>Gagal dinilai AI:</strong> batas waktu habis</div>
+				<p class="mt-2 text-sm text-slate-600">kitem-ai di bawah jawaban di Koreksi: alasan AI (rujukan, tetap tampil setelah guru mengubah nilai) dan kitem-ai-err untuk pekerjaan yang gagal. Hanya untuk guru dan admin, tidak pernah tampil ke siswa.</p>
+				<div class="mt-3">
+					@AIHaltBanner("kunci API ditolak (401)", "10.32", true)
+				</div>
+				<p class="mt-2 text-sm text-slate-600">Banner antrean berhenti tampil di Pengaturan dan Koreksi selama antrean Koreksi AI berhenti. Tombol Lanjutkan hanya untuk izin setting.ai.</p>
 			</div>
 			<div>
 				<p class="mb-2 text-sm font-bold text-slate-900">Status nomor soal</p>

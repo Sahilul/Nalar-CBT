@@ -211,8 +211,9 @@ func (w *docWriter) slot(s TemplateSlot) {
 	w.body.WriteString("</w:tbl>")
 }
 
-func letterOf(i int) string { return string(rune('A' + i)) }
-func lowerOf(i int) string  { return string(rune('a' + i)) }
+// letterOf dan lowerOf hanya dipakai untuk indeks opsi atau kolom yang kecil.
+func letterOf(i int) string { return string(rune('A' + i)) } //nolint:gosec // indeks kecil (A-Z)
+func lowerOf(i int) string  { return string(rune('a' + i)) } //nolint:gosec // indeks kecil (a-z)
 
 // slotRows menyusun baris tabel satu nomor: kosong (siap diisi) atau berisi
 // soal yang sudah ada.

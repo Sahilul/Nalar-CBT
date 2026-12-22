@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"nalar/internal/db/gen"
+	"nalar/internal/domain/attempt"
 )
 
 // MonitorRow adalah satu baris peserta pada monitor ujian. Peserta yang
@@ -31,6 +32,21 @@ type MonitorRow struct {
 	DeadlineAt  *time.Time `json:"deadline_at"`
 	SubmittedAt *time.Time `json:"submitted_at"`
 	UpdatedAt   *time.Time `json:"updated_at"`
+	// TryNo adalah percobaan berjalan (ulang otomatis). RetakeState kosong
+	// bila jadwal tanpa ulang otomatis atau belum dinilai; selain itu salah
+	// satu attempt.RetakeStatus (passed, can_retake, exhausted, stopped).
+	TryNo       int32  `json:"try_no"`
+	RetakeState string `json:"retake_state,omitempty"`
+	// AIPending: jawaban uraian masih menunggu Koreksi AI.
+	AIPending bool `json:"ai_pending,omitempty"`
+}
+
+// monitorRetake menghitung keadaan ulang otomatis satu baris Monitor.
+func monitorRetake(enabled bool, kkm pgtype.Numeric, maxRetakes int32, status string, score *float64, tryNo int32, stopped bool) string {
+	if !enabled || !kkm.Valid || status != string(attempt.StatusGraded) || score == nil {
+		return ""
+	}
+	return string(attempt.RetakeState(*score, numericFloat(kkm), int(tryNo), int(maxRetakes), stopped).Status)
 }
 
 // MonitorSummary merangkum jumlah peserta per status pada satu jadwal.
@@ -98,6 +114,8 @@ func (s *MonitorService) Snapshot(ctx context.Context, scheduleID uuid.UUID) (Mo
 			f := v.Float64
 			row.Score = &f
 		}
+		row.TryNo, row.AIPending = r.TryNo, r.AiPending
+		row.RetakeState = monitorRetake(r.RetakeEnabled, r.Kkm, r.MaxRetakes, r.Status, row.Score, r.TryNo, r.RetakeStopped)
 		out.Rows = append(out.Rows, row)
 		out.ByStatus[r.Status]++
 		out.Total++
@@ -135,6 +153,8 @@ func (s *MonitorService) Row(ctx context.Context, attemptID uuid.UUID) (MonitorR
 		f := v.Float64
 		row.Score = &f
 	}
+	row.TryNo, row.AIPending = r.TryNo, r.AiPending
+	row.RetakeState = monitorRetake(r.RetakeEnabled, r.Kkm, r.MaxRetakes, r.Status, row.Score, r.TryNo, r.RetakeStopped)
 	return row, nil
 }
 

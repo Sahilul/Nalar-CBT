@@ -114,7 +114,9 @@ externalS3:
 
 # Rahasia aplikasi. Secret harus punya kunci `exam-exo-secret`; kunci opsional
 # `metrics-token` mewajibkan Bearer token untuk /metrics (tanpa token, /metrics
-# hanya melayani IP privat tanpa header X-Forwarded-For).
+# hanya melayani IP privat tanpa header X-Forwarded-For). Kunci opsional
+# `app-key` (base64 dari 32 byte, buat dengan `head -c 32 /dev/urandom | base64`)
+# dibutuhkan untuk menyimpan kunci API Koreksi AI.
 appSecret:
   existingSecret: ""
 

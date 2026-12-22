@@ -23,14 +23,15 @@ WHERE q.bank_id = $1
 ORDER BY aa.attempt_id, aa.question_id, aa.version DESC, aa.created_at DESC;
 
 -- name: ListBankReviewsForStats :many
--- Nilai koreksi terbaru (0-100) tiap jawaban uraian bank ini.
+-- Nilai koreksi (0-100) tiap jawaban uraian bank ini: nilai guru bila ada,
+-- selain itu nilai AI; yang terbaru bila ada beberapa.
 SELECT DISTINCT ON (er.attempt_id, er.question_id) er.attempt_id, er.question_id, er.score
 FROM essay_reviews er
 JOIN questions q ON q.id = er.question_id
 JOIN exam_attempts ea ON ea.id = er.attempt_id
 WHERE q.bank_id = $1
   AND ea.status = 'graded'
-ORDER BY er.attempt_id, er.question_id, er.updated_at DESC;
+ORDER BY er.attempt_id, er.question_id, (er.source = 'guru') DESC, er.updated_at DESC;
 
 -- name: UpsertItemStatistic :exec
 INSERT INTO item_statistics (question_id, bank_id, sample_size, correct_count, p_value, discrimination, distractors, generated_at)

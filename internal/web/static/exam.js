@@ -40,6 +40,8 @@
     picking: 0,       // waktu pemilih gambar jawaban dibuka
     away: false,      // fokus sedang hilang dan sudah dicatat
     lastBlurAt: 0,
+    tryNo: 1,         // percobaan berjalan (ulang otomatis)
+    translated: false, // halaman sedang diterjemahkan browser
   };
 
   function serverNow() { return Date.now() + (S.skew || 0); }
@@ -134,6 +136,7 @@
     clearInterval(S.tick); S.tick = null;
     clearInterval(S.poll); S.poll = null;
     clearTimeout(S.refresh); S.refresh = null;
+    clearTimeout(S.finPoll); S.finPoll = null;
   }
 
   // Kerangka layar
@@ -395,6 +398,8 @@
   // scheduleState menurunkan satu keadaan tampilan dari status attempt dan
   // sesi yang dibuka pengawas (docs/spec/sesi-ulang.md).
   function scheduleState(s) {
+    if (s.retake_open) return "retake";
+    if (s.locked_by && s.status === "not_started") return "locked";
     if (s.status === "in_progress" || s.status === "paused" || s.status === "transition") return "resume";
     if (s.status === "blocked") return "blocked";
     if (s.status !== "not_started") return "resume";
@@ -408,6 +413,8 @@
     waiting: ["Menunggu dibuka", "badge-off"],
     other: ["Bukan sesimu", "badge-off"],
     blocked: ["Diblokir", "badge-err"],
+    retake: ["Harus diulang", "badge-warn"],
+    locked: ["Terkunci", "badge-off"],
   };
 
   // scheduleFacts adalah ringkasan jam, durasi, part, dan batas kumpul.
@@ -430,7 +437,7 @@
   // di sana); jadwal lain hanya menampilkan keterangan.
   function scheduleCard(s) {
     var state = scheduleState(s);
-    var canStart = state === "ready" || state === "resume";
+    var canStart = state === "ready" || state === "resume" || state === "retake";
     var tag = canStart ? "a" : "article";
     var h = "<" + tag + ' class="ex-sch card' + (canStart ? " is-open ex-sch-link" : "") + '" data-sch="' + esc(s.id) + '"' +
       (canStart ? ' href="#jadwal-' + esc(s.id) + '" data-open-sch="' + esc(s.id) + '"' : ' aria-labelledby="sch-' + esc(s.id) + '"') + ">" +
@@ -445,13 +452,17 @@
       (s.room_name ? '<p class="mt-1 text-sm text-slate-600">' + esc(s.room_name) + "</p>" : "") +
       '<p class="mt-2 text-sm font-semibold text-slate-800 tabular-nums">' + esc(scheduleFacts(s).join(" \u00b7 ")) + "</p>";
     if (canStart) {
+      if (state === "retake" && s.retake) {
+        h += '<p class="mt-3 text-sm text-slate-700">' + esc(retakeScoreText(s.retake)) + "</p>";
+      }
       h += '<p class="ex-sch-go mt-4 border-t border-slate-200 pt-3">' +
-        (s.status === "not_started" ? "Lihat detail dan mulai" : "Lanjutkan ujian") + icon("right", "size-4") + "</p>";
+        (state === "retake" ? "Kerjakan ulang" : s.status === "not_started" ? "Lihat detail dan mulai" : "Lanjutkan ujian") + icon("right", "size-4") + "</p>";
     } else {
       var note = {
         waiting: "Ujian belum dibuka pengawas. Halaman ini diperbarui otomatis.",
         other: "Sedang dibuka untuk <strong>" + esc(s.open_session) + "</strong>. Tunggu " + esc(s.session_name || "sesimu") + " dibuka. Halaman ini diperbarui otomatis.",
         blocked: "Ujian ini diblokir. Hubungi pengawas ruang.",
+        locked: esc(s.locked_by || ""),
       }[state];
       if (note) h += '<p class="mt-4 border-t border-slate-200 pt-3 text-sm text-slate-600">' + note + "</p>";
     }
@@ -464,8 +475,9 @@
     stopLoops();
     dropNav();
     S.tab = "detail";
-    var fresh = s.status === "not_started";
-    var needToken = s.use_token && fresh;
+    var retake = scheduleState(s) === "retake";
+    var fresh = s.status === "not_started" || retake;
+    var needToken = s.use_token && fresh && !retake;
     var rows = [
       ["Sesimu", s.session_name || "-"],
       ["Ruang", s.room_name || "-"],
@@ -474,12 +486,18 @@
     ];
     if (s.min_submit_min > 0) rows.push(["Bisa dikumpulkan", "setelah " + s.min_submit_min + " menit"]);
     if (s.part_count > 1) rows.push(["Jumlah part", String(s.part_count)]);
-    rows.push(["Token", needToken ? "Wajib, diumumkan pengawas" : (s.use_token ? "Tidak perlu lagi (sudah mulai)" : "Tidak perlu")]);
-    var notes = [fresh ? "Waktu mulai berjalan setelah kamu menekan Mulai ujian." : "Waktu tetap berjalan sejak kamu pertama kali mulai."];
+    if (retake && s.retake) {
+      rows.push(["Nilai sebelumnya", s.retake.score != null ? fmtScore(s.retake.score) : "-"]);
+      rows.push(["KKM", fmtScore(s.retake.kkm)]);
+      rows.push(["Percobaan berikutnya", triesText({ try_no: (s.retake.try_no || 1) + 1, max_retakes: s.retake.max_retakes })]);
+    }
+    rows.push(["Token", needToken ? "Wajib, diumumkan pengawas" : retake ? "Tidak perlu (mengulang)" : (s.use_token ? "Tidak perlu lagi (sudah mulai)" : "Tidak perlu")]);
+    var notes = [retake ? "Waktu " + s.duration_min + " menit dimulai lagi setelah kamu menekan Kerjakan ulang." : fresh ? "Waktu mulai berjalan setelah kamu menekan Mulai ujian." : "Waktu tetap berjalan sejak kamu pertama kali mulai."];
+    if (retake) notes.push("Urutan soal dan pilihan jawaban diacak ulang. Nilai akhir adalah nilai tertinggi dari semua percobaan.");
     notes.push("Jawaban tersimpan otomatis setiap kali kamu memilih atau mengetik.");
     if (S.config.fullscreen) notes.push("Ujian dikerjakan dalam layar penuh. Keluar dari layar penuh dicatat sebagai keluar halaman.");
     notes.push("Membuka aplikasi lain, panel notifikasi, atau jendela lain dicatat sebagai keluar halaman.");
-    var label = fresh ? "Mulai ujian" : "Lanjutkan ujian";
+    var label = retake ? "Kerjakan ulang" : fresh ? "Mulai ujian" : "Lanjutkan ujian";
 
     root.innerHTML = topbar() + '<main class="mx-auto max-w-3xl px-4 py-6 sm:py-8">' +
       '<button type="button" data-act="back" class="btn btn-secondary btn-sm">' + icon("left", "size-4") + "Kembali ke jadwal</button>" +
@@ -526,6 +544,14 @@
       }
       if (f.token) f.token.removeAttribute("aria-invalid");
       btn.disabled = true; btn.textContent = "Memproses..."; err.textContent = "";
+      if (retake) {
+        startRetake(s).then(function (r) {
+          if (r.ok || r._status === 401) return;
+          btn.disabled = false; btn.textContent = label;
+          err.textContent = r.error || "Gagal memulai ulang";
+        });
+        return;
+      }
       if (S.config.fullscreen) enterFullscreen();
       api("POST", "/mulai", { schedule_id: s.id, token: tok }).then(function (r) {
         btn.disabled = false; btn.textContent = label;
@@ -552,7 +578,7 @@
   function openSchedule(id) {
     return (S.list || []).filter(function (x) {
       var st = scheduleState(x);
-      return x.id === id && (st === "ready" || st === "resume");
+      return x.id === id && (st === "ready" || st === "resume" || st === "retake");
     })[0] || null;
   }
 
@@ -610,7 +636,9 @@
       main.setAttribute("aria-busy", "false");
       if (!r.ok) { main.innerHTML = errorBox(r.error || "Gagal memuat jadwal"); return; }
       // Jadwal yang sudah selesai tidak ditampilkan di sini; lihat tab "Hasil ujian".
-      var list = (r.schedules || []).filter(function (s) { return s.status !== "submitted" && s.status !== "graded"; });
+      // Kecuali yang harus diulang sekarang: tampil paling atas.
+      var list = (r.schedules || []).filter(function (s) { return s.retake_open || (s.status !== "submitted" && s.status !== "graded"); });
+      list.sort(function (a, b) { return (b.retake_open ? 1 : 0) - (a.retake_open ? 1 : 0); });
       S.list = list;
       var today = root.querySelector("[data-role=today]");
       if (today && r.server_time) today.textContent = fmtLongDate(new Date(r.server_time));
@@ -633,7 +661,7 @@
       }
       // Sesi dibuka pengawas kapan saja; selama ada jadwal yang menunggu,
       // daftar disegarkan tiap 30 detik.
-      var waiting = list.some(function (s) { var st = scheduleState(s); return st === "waiting" || st === "other"; });
+      var waiting = list.some(function (s) { var st = scheduleState(s); return st === "waiting" || st === "other" || st === "locked"; });
       if (waiting) {
         S.refresh = setTimeout(function () { if (S.tab === "jadwal" && document.getElementById("ex-tabbody")) showSchedules(null, "jadwal"); }, 30000);
       }
@@ -728,6 +756,7 @@
         return;
       }
       S.attemptId = st.attempt_id || "";
+      S.tryNo = st.try_no || pk.try_no || 1;
       if (st.status === "submitted" || st.status === "graded") { showFinished(st); return; }
       if (!ACTIVE[st.status]) { showSchedules({ text: "Ujian ini belum dimulai. Pilih ujian dari daftar jadwal.", kind: "warn" }); return; }
       if (!pk.ok) { loadFail(pk.error || "Soal gagal dimuat."); return; }
@@ -753,7 +782,9 @@
 
   // Antrean offline. Jawaban yang belum terkonfirmasi server disimpan di localStorage per attempt,
   // lalu dikirim ulang saat koneksi kembali.
-  function qKey() { return "nalar_q_" + S.attemptId; }
+  // Percobaan ulang memakai antrean sendiri, jadi jawaban percobaan lama yang
+  // tertahan di perangkat tidak ikut terkirim.
+  function qKey() { return "nalar_q_" + S.attemptId + (S.tryNo > 1 ? "_" + S.tryNo : ""); }
 
   function readQueue() {
     if (!S.attemptId) return {};
@@ -811,6 +842,13 @@
       return "stale";
     }
     if (r.ok) { dequeue(qid, it.version); return "ok"; }
+    if (r.code === "STALE_TRY") {
+      // Jawaban percobaan sebelumnya, atau percobaan sudah berganti di
+      // perangkat lain: buang, lalu status memuat ulang soal bila perlu.
+      dequeue(qid, it.version);
+      pollStatus();
+      return "final";
+    }
     if (FINAL_CODES[r.code]) { dequeue(qid, it.version); return "final"; }
     if (r.code === "INVALID_STATE" || r._status === 401) {
       // Ujian yang sudah dikumpulkan membersihkan antrean di showFinished;
@@ -975,6 +1013,8 @@
     S.transitionEnd = st.status === "transition" && st.transition_left > 0 ? Date.now() + st.transition_left * 1000 : 0;
     if (st.status === "submitted" || st.status === "graded") { stopLoops(); showFinished(st); return; }
     if (!ACTIVE[st.status]) { leaveExam(st.status); return; }
+    // Percobaan ulang dimulai dari perangkat lain: muat soal percobaan baru.
+    if (!first && st.try_no && st.try_no !== S.tryNo) { stopLoops(); startExam(); return; }
     if (first || prevStatus !== S.status || prevPart !== S.part) {
       if (prevPart !== S.part) S.idx = 0;
       renderExam();
@@ -1254,7 +1294,7 @@
       '<div class="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 sm:px-6">' +
       '<p class="text-sm font-bold text-slate-900">Soal <span id="ex-no"></span> <span class="font-medium text-slate-500">dari ' + n + "</span></p>" +
       '<span id="ex-type" class="badge badge-off"></span></div>' +
-      '<div id="ex-q" class="ex-q px-4 py-5 sm:px-6 sm:py-6"></div>' +
+      '<div id="ex-q" class="ex-q ex-noselect px-4 py-5 sm:px-6 sm:py-6"></div>' +
       '<div class="ex-navbar flex items-center justify-between gap-2 border-t border-slate-200 px-3 py-3 sm:px-6">' +
       '<button type="button" data-act="prev" class="btn btn-secondary btn-sm sm:btn" aria-label="Soal sebelumnya">' + icon("left", "size-4") + '<span class="hidden sm:inline">Sebelumnya</span></button>' +
       '<label class="ex-ragu"><input type="checkbox" data-act="ragu" class="chk"> Ragu-ragu</label>' +
@@ -1364,7 +1404,7 @@
     var v = Date.now();
     if (v <= (s.version || 0)) v = s.version + 1;
     s.version = v;
-    var item = { question_id: q.id, part_index: S.part, answer: s.answer || {}, doubtful: !!s.doubtful, version: v };
+    var item = { question_id: q.id, part_index: S.part, answer: s.answer || {}, doubtful: !!s.doubtful, version: v, try_no: S.tryNo || 1 };
     enqueue(item);
     return api("POST", path || "/jawab", item).then(function (r) {
       var wasOffline = S.offline;
@@ -1536,6 +1576,13 @@
     var at = r.submitted_at ? new Date(r.submitted_at) : new Date();
     var when = isNaN(at) ? "" : at.toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).replace(/\./g, ":");
     var hasScore = r.show_result && r.score != null;
+    var rt = r.retake || null;
+    // Jawaban uraian masih dinilai Koreksi AI: tunggu paling lama 2 menit.
+    var aiWait = r.grading === "ai_pending";
+    if (!aiWait) S.aiWaitSince = 0;
+    else if (!S.aiWaitSince) S.aiWaitSince = Date.now();
+    var aiLate = aiWait && Date.now() - S.aiWaitSince > 120000;
+    var wait = aiLate ? "late" : aiWait ? "ai" : "";
     var row = function (k, v) { return '<div class="ex-fin-row"><dt>' + k + "</dt><dd>" + v + "</dd></div>"; };
     dropNav();
     root.innerHTML = topbar() + '<main class="mx-auto max-w-md px-4 py-10 sm:py-16"><section class="ex-fin card" aria-labelledby="ex-fin-title">' +
@@ -1545,17 +1592,38 @@
       (pending ? '<div class="mt-4 text-left">' + alertBox(pending + " jawaban terakhir tidak sampai ke server sebelum ujian ditutup. Beri tahu pengawas.", "warn") + "</div>" : "") +
       "</div>" +
       (hasScore
-        ? '<div class="ex-fin-score"><p class="text-sm font-semibold text-slate-600">Nilaimu</p><p class="ex-score mt-1">' + esc(String(Math.round(r.score * 100) / 100).replace(".", ",")) + "</p></div>"
+        ? '<div class="ex-fin-score"><p class="text-sm font-semibold text-slate-600">Nilaimu</p><p class="ex-score mt-1">' + esc(fmtScore(r.score)) + "</p></div>"
         : "") +
+      (rt ? '<div class="ex-fin-kkm">' + retakeAlert(rt, wait) + "</div>" : "") +
       '<dl class="ex-fin-list">' +
       (when ? row("Diserahkan", esc(when)) : "") +
-      (hasScore ? "" : row("Nilai", '<span class="text-slate-600">Belum ditampilkan</span>')) +
+      (hasScore ? "" : row("Nilai", '<span class="text-slate-600">' + (aiWait && !aiLate ? "Sedang dinilai" : rt && !rt.state ? "Menunggu penilaian" : "Belum ditampilkan") + "</span>")) +
+      (rt && rt.try_no > 1 && rt.score != null && hasScore && rt.score !== r.score ? row("Nilai akhir (tertinggi)", esc(fmtScore(rt.score))) : "") +
+      (rt && rt.try_no > 1 ? row("Percobaan", esc(String(rt.try_no))) : "") +
       "</dl>" +
       '<p class="ex-fin-note">' + esc(text) + "</p>" +
-      '<div class="ex-fin-actions"><button type="button" data-act="back" class="btn btn-primary w-full">Lihat hasil ujian</button>' +
-      '<button type="button" data-act="home" class="btn btn-secondary w-full">Kembali ke jadwal</button></div>' +
-      "</section></main>";
+      '<div class="ex-fin-actions">' +
+      (rt && rt.state === "can_retake"
+        ? '<button type="button" data-act="retake" class="btn btn-primary w-full">Kerjakan ulang</button>' +
+          '<button type="button" data-act="home" class="btn btn-secondary w-full">Kembali ke jadwal</button>'
+        : '<button type="button" data-act="back" class="btn btn-primary w-full">Lihat hasil ujian</button>' +
+          '<button type="button" data-act="home" class="btn btn-secondary w-full">Kembali ke jadwal</button>') +
+      "</div></section></main>";
     S.schedule = null;
+    // Nilai belum ada (dinilai worker setelah waktu habis, atau jawaban
+    // uraian masih dinilai AI): periksa lagi sampai nilai bisa ditampilkan.
+    // Penantian AI berhenti setelah 2 menit; siswa melihatnya nanti di daftar.
+    if (((rt && !rt.state) || (aiWait && r.show_result)) && !aiLate) {
+      S.finPoll = setTimeout(function () {
+        api("GET", "/status").then(function (st) {
+          if (!document.getElementById("ex-fin-title")) return;
+          if (st.ok && (st.status === "submitted" || st.status === "graded")) {
+            S.schedule = sch;
+            showFinished(st);
+          }
+        });
+      }, aiWait ? 3000 : 5000);
+    }
     var h = document.getElementById("ex-fin-title");
     if (h) h.focus({ preventScroll: true });
     root.onclick = function (e) {
@@ -1565,8 +1633,69 @@
       if (act === "back") showSchedules(null, "hasil");
       if (act === "home") showSchedules(null, "jadwal");
       if (act === "logout") logout();
+      if (act === "retake") askRetake(sch, t);
     };
     root.onchange = null;
+  }
+
+  // Ulang otomatis bila nilai di bawah KKM.
+  function fmtScore(v) { return String(Math.round(Number(v) * 100) / 100).replace(".", ","); }
+
+  function triesText(rt) {
+    var n = rt.try_no || 1;
+    if (!rt.max_retakes) return "Percobaan " + n + " \u00b7 tanpa batas";
+    var t = "Percobaan " + n + " dari " + (rt.max_retakes + 1);
+    if (rt.tries_left > 0) t += " \u00b7 sisa " + rt.tries_left + " kali";
+    return t;
+  }
+
+  function retakeScoreText(rt) {
+    return "Nilaimu " + (rt.score != null ? fmtScore(rt.score) : "-") + ", KKM " + fmtScore(rt.kkm) + ". " + triesText(rt) + ".";
+  }
+
+  // retakeAlert adalah keterangan KKM di layar selesai. wait: "ai" bila
+  // jawaban uraian sedang dinilai AI, "late" bila penantian itu sudah habis.
+  function retakeAlert(rt, wait) {
+    var kkm = fmtScore(rt.kkm), fin = rt.score != null ? fmtScore(rt.score) : "-";
+    switch (rt.state) {
+      case "passed": return alertBox("Sudah mencapai KKM " + kkm + ".", "ok");
+      case "can_retake": return alertBox("Belum mencapai KKM " + kkm + ". " + triesText(rt) + ". Kerjakan ulang sebelum mengerjakan ujian lain.", "warn");
+      case "exhausted": return alertBox("Kesempatan mengulang sudah habis. Nilai akhirmu " + fin + " (KKM " + kkm + "). Hubungi guru mapel.", "warn");
+      case "stopped": return alertBox("Ulang otomatis dihentikan pengawas. Nilai akhirmu " + fin + " (KKM " + kkm + ").", "warn");
+      default:
+        if (wait === "late") return alertBox("Nilai belum keluar. Lihat lagi di daftar jadwal.", "warn");
+        return '<p class="text-sm text-slate-600" role="status">' + (wait === "ai" ? "Jawaban uraian sedang dinilai." : "Menunggu penilaian.") + " Halaman ini diperbarui otomatis.</p>";
+    }
+  }
+
+  function askRetake(sch, btn) {
+    var name = sch.name || "ujian ini";
+    var dur = sch.duration_min ? "Waktu " + sch.duration_min + " menit dimulai lagi" : "Waktu dimulai lagi dari awal";
+    confirmBox("Ulangi " + name + "?", "<p>" + esc(dur + " dan soal diacak ulang.") + "</p>", "Kerjakan ulang", "btn-primary").then(function (ok) {
+      if (!ok) return;
+      if (btn) { btn.disabled = true; btn.textContent = "Memproses..."; }
+      startRetake(sch).then(function (r) {
+        if (r.ok || r._status === 401) return;
+        if (btn) { btn.disabled = false; btn.textContent = "Kerjakan ulang"; }
+        infoBox("Belum bisa mengulang", "<p>" + esc(r.error || "Gagal memulai ulang. Coba lagi.") + "</p>");
+      });
+    });
+  }
+
+  // startRetake memulai percobaan berikutnya. Tanpa sch.id, server memakai
+  // jadwal dari sesi login (layar selesai setelah halaman dimuat ulang).
+  function startRetake(sch) {
+    if (S.config.fullscreen) enterFullscreen();
+    return api("POST", "/ulang", { schedule_id: sch.id || "" }).then(function (r) {
+      if (r._status === 401) { showLogin(); return r; }
+      if (!r.ok) return r;
+      if (sch.id) {
+        S.schedule = sch;
+        sessionStorage.setItem("nalar_sch", JSON.stringify(sch));
+      }
+      startExam();
+      return r;
+    });
   }
 
   // Broadcast
@@ -2065,7 +2194,7 @@
     var items = q.payload.items || [], cats = q.payload.categories || [];
     var groups = a.groups || [];
     var order = items.map(function (_, i) { return i; });
-    var rnd = seeded(q.id);
+    var rnd = seeded(S.tryNo > 1 ? q.id + "#" + S.tryNo : q.id);
     for (var i = order.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)); var t = order[i]; order[i] = order[j]; order[j] = t; }
     area.innerHTML = '<p class="mb-3 text-xs font-semibold text-slate-500 uppercase">Tentukan kelompok untuk setiap item</p><div class="grid gap-3">' +
       order.map(function (idx) {
@@ -2129,8 +2258,8 @@
   };
 
   // Deteksi keluar halaman
-  function recordBlur() {
-    api("POST", "/blur").then(function (r) {
+  function recordBlur(reason) {
+    api("POST", "/blur" + (reason ? "?sebab=" + reason : "")).then(function (r) {
       if (!r.ok) return;
       S.blurCount = r.blur_count;
       if (r.blocked) { pollStatus(); return; }
@@ -2210,6 +2339,74 @@
   window.addEventListener("pageshow", function () { S.unloading = false; });
   document.addEventListener("keydown", function () { S.unloading = false; }, true);
   document.addEventListener("pointerdown", function () { S.unloading = false; }, true);
+
+  // Anti-terjemah. exam.templ menandai halaman translate="no"; bila tetap
+  // diterjemahkan (menu browser atau ekstensi), soal ditutup, kejadian
+  // dicatat sebagai keluar layar, dan soal dimuat ulang setelah terjemahan
+  // dimatikan supaya teks kembali asli.
+  function translatedNow() {
+    var h = document.documentElement;
+    if (/(^|\s)translated-(ltr|rtl)(\s|$)/.test(h.className)) return true;
+    var lang = (h.getAttribute("lang") || "").toLowerCase();
+    if (lang && lang.indexOf("id") !== 0) return true;
+    var q = document.getElementById("ex-q");
+    return !!(q && q.querySelector("font"));
+  }
+
+  function checkTranslate() {
+    if (!S.tick) return;
+    var on = translatedNow();
+    var ov = document.getElementById("ex-tr");
+    if (on && !S.translated) {
+      S.translated = true;
+      if (S.status === "in_progress") recordBlur("terjemah");
+    }
+    if (on && !ov) {
+      ov = document.createElement("div");
+      ov.id = "ex-tr";
+      ov.className = "notranslate fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/90 p-4";
+      ov.setAttribute("translate", "no");
+      ov.innerHTML = '<div class="card w-full max-w-md p-8 text-center" role="alertdialog" aria-modal="true" aria-labelledby="ex-tr-title">' +
+        '<span class="mx-auto flex size-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">' + icon("lock", "size-7") + "</span>" +
+        '<h2 id="ex-tr-title" class="mt-4 text-xl font-extrabold">Terjemahan tidak diizinkan</h2>' +
+        '<p class="mt-2 text-sm text-slate-600">Matikan terjemahan di browser untuk melanjutkan. Kejadian ini dicatat sebagai keluar halaman.</p></div>';
+      document.body.appendChild(ov);
+    }
+    if (!on && S.translated) {
+      S.translated = false;
+      if (ov) ov.remove();
+      // Teks soal yang sempat diterjemahkan dimuat ulang dari server.
+      stopLoops();
+      startExam();
+    }
+  }
+
+  if (window.MutationObserver) {
+    new MutationObserver(checkTranslate).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "lang"] });
+    new MutationObserver(function (ms) {
+      if (!S.tick) return;
+      // Saat sudah terdeteksi, setiap perubahan diperiksa lagi: terjemahan
+      // yang hanya menyisipkan <font> dimatikan dengan menghapus elemen itu.
+      if (S.translated) { checkTranslate(); return; }
+      for (var i = 0; i < ms.length; i++) {
+        for (var j = 0; j < ms[i].addedNodes.length; j++) {
+          var n = ms[i].addedNodes[j];
+          if (n.nodeName === "FONT" || (n.querySelector && n.querySelector("font"))) { checkTranslate(); return; }
+        }
+      }
+    }).observe(root, { childList: true, subtree: true });
+  }
+
+  // Salin, potong, menu klik kanan, dan seleksi teks dibatalkan di area soal
+  // selama ujian; kotak isian jawaban tetap bisa dipakai.
+  function guardSelect(e) {
+    if (!S.tick || S.status !== "in_progress") return;
+    var t = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentNode;
+    if (!t || !t.closest || !t.closest(".ex-noselect")) return;
+    if (t.closest("input, textarea, [contenteditable=true]")) return;
+    e.preventDefault();
+  }
+  ["copy", "cut", "contextmenu", "selectstart"].forEach(function (ev) { document.addEventListener(ev, guardSelect); });
 
   // Boot
   function boot() {

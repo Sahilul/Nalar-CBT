@@ -40,6 +40,7 @@ func (a *App) registerPesertaRoutes(f *fiber.App) {
 	g.Get("/hasil", a.handlePesertaResults)
 	g.Post("/token", a.handlePesertaValidateToken)
 	g.Post("/mulai", a.handlePesertaStart)
+	g.Post("/ulang", a.handlePesertaRetake)
 	g.Get("/soal", a.handlePesertaPaket)
 	g.Post("/jawab", a.handlePesertaAnswer)
 	g.Get("/jawaban", a.handlePesertaAnswers)
@@ -212,6 +213,12 @@ func (a *App) handlePesertaSchedules(c *fiber.Ctx) error {
 		a.log.Error("daftar jadwal peserta gagal", "err", err)
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jadwal")
 	}
+	// Jadwal yang masih harus diulang mengunci jadwal lain (ulang otomatis).
+	pending, err := a.pendingRetakes(c, studentID)
+	if err != nil {
+		a.log.Error("cek ulang otomatis gagal", "err", err)
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jadwal")
+	}
 	items := make([]fiber.Map, 0, len(rows))
 	for _, r := range rows {
 		item := fiber.Map{
@@ -233,6 +240,21 @@ func (a *App) handlePesertaSchedules(c *fiber.Ctx) error {
 		if r.Attempt != nil {
 			item["status"] = string(r.Attempt.Status)
 			item["attempt_id"] = r.Attempt.ID.String()
+			if r.RetakeEnabled {
+				cfg := service.ScheduleConfig{ID: r.ID, RetakeEnabled: true, KKM: r.KKM, MaxRetakes: r.MaxRetakes}
+				if info := a.retakeInfo(c, cfg, *r.Attempt); info != nil {
+					item["retake"] = info
+				}
+			}
+		}
+		for _, p := range pending {
+			if p.ScheduleID == r.ID {
+				// Bisa diulang sekarang: sesi dibuka dan tidak dijeda.
+				item["retake_open"] = true
+			}
+		}
+		if len(pending) > 0 && item["retake_open"] == nil && (r.Attempt == nil || r.Attempt.Status == attempt.StatusNotStarted) {
+			item["locked_by"] = remedialMessage(pending[0])
 		}
 		items = append(items, item)
 	}
@@ -321,7 +343,8 @@ func (a *App) handlePesertaValidateToken(c *fiber.Ctx) error {
 // Lolos tanpa token bila jadwal tidak wajib token atau peserta sudah mulai
 // (melanjutkan ujian). ok=false berarti respons penolakan sudah ditulis.
 func (a *App) checkExamToken(c *fiber.Ctx, scheduleID uuid.UUID, att service.Attempt, token string) (uuid.UUID, bool, error) {
-	if att.Status != attempt.StatusNotStarted {
+	// Percobaan ulang tidak meminta token lagi (ulang otomatis, keputusan E).
+	if att.Status != attempt.StatusNotStarted || att.TryNo > 1 {
 		return uuid.Nil, true, nil
 	}
 	uses, err := a.exams.ScheduleUsesToken(c.UserContext(), scheduleID)
@@ -402,6 +425,14 @@ func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memulai ujian")
 	}
 	if cur == nil || cur.Status == attempt.StatusNotStarted {
+		block, berr := a.remedialBlock(c, studentID, scheduleID)
+		if berr != nil {
+			a.log.Error("cek ulang otomatis gagal", "err", berr)
+			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memulai ujian")
+		}
+		if block != nil {
+			return apiErr(c, fiber.StatusConflict, "REMEDIAL_PENDING", remedialMessage(*block))
+		}
 		if !place.CanStart() {
 			if place.OpenSessionID == uuid.Nil {
 				return apiErr(c, fiber.StatusConflict, "NOT_OPEN", "Ujian belum dibuka pengawas. Tunggu arahan pengawas.")
@@ -485,6 +516,8 @@ func (a *App) handlePesertaPaket(c *fiber.Ctx) error {
 	if cfg, cerr := a.exams.GetScheduleConfig(c.UserContext(), scheduleID); cerr == nil {
 		shuffleOpt, shuffleQ = cfg.ShuffleOpt, cfg.ShuffleQ
 	}
+	// Percobaan ulang memakai urutan soal dan opsi baru (peserta_order.go).
+	tryNo := a.sessionTryNo(c, sess)
 	parts := make([]fiber.Map, 0, len(paket.Parts))
 	for _, p := range paket.Parts {
 		qs := make([]fiber.Map, 0, len(p.Questions))
@@ -492,11 +525,11 @@ func (a *App) handlePesertaPaket(c *fiber.Ctx) error {
 			qs = append(qs, fiber.Map{
 				"id":      q.ID,
 				"type":    q.Type,
-				"payload": sanitizePayload(q.Payload, sess.AttemptID+q.ID, shuffleOpt),
+				"payload": sanitizePayloadTry(q.Payload, sess.AttemptID, tryNo, q.ID, shuffleOpt),
 			})
 		}
-		if shuffleQ {
-			seededShuffle(len(qs), sess.AttemptID+p.BankID, func(i, j int) { qs[i], qs[j] = qs[j], qs[i] })
+		if seed, shuffle := orderSeed(sess.AttemptID, tryNo, p.BankID, len(qs), shuffleQ); shuffle {
+			seededShuffle(len(qs), seed, func(i, j int) { qs[i], qs[j] = qs[j], qs[i] })
 		}
 		parts = append(parts, fiber.Map{
 			"index":     p.Index,
@@ -506,7 +539,20 @@ func (a *App) handlePesertaPaket(c *fiber.Ctx) error {
 			"questions": qs,
 		})
 	}
-	return apiOK(c, fiber.Map{"parts": parts})
+	return apiOK(c, fiber.Map{"parts": parts, "try_no": tryNo})
+}
+
+// sessionTryNo adalah nomor percobaan attempt sesi peserta (1 bila belum ada).
+func (a *App) sessionTryNo(c *fiber.Ctx, sess pesertaSession) int32 {
+	id, err := uuid.Parse(sess.AttemptID)
+	if err != nil {
+		return 1
+	}
+	att, err := a.exams.GetAttempt(c.UserContext(), id)
+	if err != nil {
+		return 1
+	}
+	return max(att.TryNo, 1)
 }
 
 // maxAnswerBody adalah batas ukuran body simpan jawaban.
@@ -534,6 +580,8 @@ func (a *App) savePesertaAnswer(c *fiber.Ctx, doubtfulOnly bool) error {
 		Answer     json.RawMessage `json:"answer"`
 		Doubtful   bool            `json:"doubtful"`
 		Version    int64           `json:"version"`
+		// TryNo adalah percobaan tempat jawaban dibuat; kosong dianggap 1.
+		TryNo int32 `json:"try_no"`
 	}
 	if err := c.BodyParser(&in); err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Permintaan tidak valid")
@@ -549,12 +597,16 @@ func (a *App) savePesertaAnswer(c *fiber.Ctx, doubtfulOnly bool) error {
 	v, err := a.exams.SaveAnswerChecked(c.UserContext(), service.AnswerInput{
 		AttemptID:  attemptID,
 		QuestionID: questionID,
-		Answer:     categorizeAnswerToKey(in.Answer, sess.AttemptID+questionID.String()),
+		Answer:     categorizeAnswerToKey(in.Answer, questionSeed(sess.AttemptID, max(in.TryNo, 1), questionID.String())),
 		Doubtful:   in.Doubtful,
 		ClientSeq:  in.Version,
+		TryNo:      max(in.TryNo, 1),
 	})
 	switch {
 	case err == nil:
+	case errors.Is(err, service.ErrStaleTry):
+		// Jawaban dari percobaan sebelumnya yang masih tertahan di perangkat.
+		return apiErr(c, fiber.StatusConflict, "STALE_TRY", "Percobaan ini sudah berganti. Halaman memuat ulang soal.")
 	case errors.Is(err, service.ErrStaleAnswer):
 		// Kiriman ini lebih lama dari yang tersimpan. Bukan sukses: klien
 		// memuat ulang jawaban dari server.
@@ -589,17 +641,18 @@ func (a *App) handlePesertaAnswers(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jawaban")
 	}
+	tryNo := a.sessionTryNo(c, sess)
 	items := make([]fiber.Map, 0, len(rows))
 	for _, r := range rows {
 		items = append(items, fiber.Map{
 			"question_id": r.QuestionID.String(),
 			"part_index":  r.PartIndex,
-			"answer":      categorizeAnswerToClient(r.Answer, sess.AttemptID+r.QuestionID.String()),
+			"answer":      categorizeAnswerToClient(r.Answer, questionSeed(sess.AttemptID, tryNo, r.QuestionID.String())),
 			"doubtful":    r.Doubtful,
 			"version":     r.Version,
 		})
 	}
-	return apiOK(c, fiber.Map{"answers": items})
+	return apiOK(c, fiber.Map{"answers": items, "try_no": tryNo})
 }
 
 // handlePesertaDoubtful menandai ragu-ragu.
@@ -671,6 +724,13 @@ func (a *App) handlePesertaBlur(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Catatan keluar halaman tidak bisa disimpan")
 	}
+	// Terjemahan browser dihitung sebagai keluar layar (keputusan F) dan
+	// dicatat terpisah supaya pengawas tahu sebabnya.
+	if c.Query("sebab") == "terjemah" {
+		if err := a.exams.LogTranslate(ctx, attemptID); err != nil {
+			a.log.Warn("catat terjemahan gagal", "err", err, "attempt", attemptID)
+		}
+	}
 	return apiOK(c, fiber.Map{"blur_count": att.BlurCount, "blocked": att.Blocked})
 }
 
@@ -731,20 +791,50 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 		scoreOut = att.Score
 	} else {
 		score, needsManual, gerr := a.exams.Grade(c.UserContext(), attemptID)
-		if gerr != nil {
+		switch {
+		case gerr != nil:
 			a.log.Error("hitung nilai gagal", "err", gerr, "attempt", attemptID)
-		} else if !needsManual {
+		case !needsManual:
 			scoreOut = &score
+		default:
+			// Jadwal dengan Koreksi AI: jawaban uraian langsung masuk antrean.
+			// Kalau gagal di sini, worker memasukkannya pada putaran berikut.
+			if _, qerr := a.ai.Enqueue(c.UserContext(), attemptID, false); qerr != nil {
+				a.log.Warn("masukkan ke antrean Koreksi AI gagal", "err", qerr, "attempt", attemptID)
+			}
 		}
 	}
-	showScore := cfg.ShowResult && scoreOut != nil
+	grading := a.gradingState(c, attemptID)
+	// Ulang otomatis: nilai selalu ditampilkan (keputusan 4). score adalah
+	// nilai percobaan ini; retake.score nilai akhir (tertinggi).
+	var retake fiber.Map
+	status := string(att.Status)
+	if cfg.RetakeEnabled {
+		if fresh, ferr := a.exams.GetAttempt(c.UserContext(), attemptID); ferr == nil {
+			retake = a.retakeInfo(c, cfg, fresh)
+			status = string(fresh.Status)
+			if retake != nil {
+				retake["final_score"] = fresh.Score
+				// Kiriman ulang setelah dinilai: att.Score berisi nilai
+				// tertinggi, jadi nilai percobaan ini dihitung lagi.
+				if att.Status == attempt.StatusGraded {
+					if res, eerr := a.exams.Evaluate(c.UserContext(), attemptID); eerr == nil && !res.NeedsManual {
+						scoreOut = &res.Score
+					}
+				}
+			}
+		}
+	}
+	showScore := (cfg.ShowResult || retake != nil) && scoreOut != nil
 	if !showScore {
 		scoreOut = nil
 	}
 	return apiOK(c, fiber.Map{
-		"status":      string(att.Status),
+		"status":      status,
 		"show_result": showScore,
 		"score":       scoreOut,
+		"retake":      retake,
+		"grading":     grading,
 	})
 }
 
@@ -800,8 +890,12 @@ func (a *App) handlePesertaStatus(c *fiber.Ctx) error {
 	showResult, allowVoid := false, true
 	transitionLeft := int64(0)
 	var openAt *time.Time
+	var retake fiber.Map
 	if cfg, cerr := a.exams.GetScheduleConfig(c.UserContext(), att.ScheduleID); cerr == nil {
 		showResult, allowVoid = cfg.ShowResult, cfg.AllowVoid
+		if retake = a.retakeInfo(c, cfg, att); retake != nil {
+			showResult = true // ulang otomatis selalu menampilkan nilai
+		}
 		openAt = submitOpenAt(att.StartedAt, cfg.MinSubmitMin)
 		if att.Status == attempt.StatusTransition {
 			transitionLeft = a.transitionLeft(c, sess.AttemptID, cfg.TransitionSec)
@@ -814,6 +908,14 @@ func (a *App) handlePesertaStatus(c *fiber.Ctx) error {
 	var broadcast json.RawMessage
 	if b, berr := a.rdb.Get(c.UserContext(), broadcastKey(att.ScheduleID.String())).Bytes(); berr == nil {
 		broadcast = b
+	}
+	grading := ""
+	if att.Status == attempt.StatusSubmitted {
+		grading = a.gradingState(c, attemptID)
+		if grading == gradingAIPending && retake != nil {
+			// Siswa menunggu nilai di layar Selesai: pekerjaannya didahulukan.
+			_ = a.ai.Boost(c.UserContext(), attemptID)
+		}
 	}
 	return apiOK(c, fiber.Map{
 		"broadcast":       broadcast,
@@ -832,7 +934,22 @@ func (a *App) handlePesertaStatus(c *fiber.Ctx) error {
 		"submit_open_at":  openAt,
 		"allow_void":      allowVoid,
 		"transition_left": transitionLeft,
+		"retake":          retake,
+		"try_no":          max(att.TryNo, 1),
+		"grading":         grading,
 	})
+}
+
+// gradingAIPending menandai attempt yang jawaban uraiannya masih dinilai AI.
+const gradingAIPending = "ai_pending"
+
+// gradingState mengembalikan "ai_pending" bila attempt masih punya pekerjaan
+// Koreksi AI terbuka; kosong bila tidak.
+func (a *App) gradingState(c *fiber.Ctx, attemptID uuid.UUID) string {
+	if yes, err := a.ai.Pending(c.UserContext(), attemptID); err == nil && yes {
+		return gradingAIPending
+	}
+	return ""
 }
 
 // browserAllowed mencocokkan User-Agent dengan daftar browser yang diizinkan.

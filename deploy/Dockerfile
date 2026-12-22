@@ -3,7 +3,7 @@
 # Build stage. Berjalan di platform mesin build; Go mengompilasi silang ke
 # TARGETOS/TARGETARCH, jadi image arm64 bisa dibangun di mesin amd64 tanpa
 # emulasi QEMU.
-FROM --platform=$BUILDPLATFORM golang:1.23-bookworm AS build
+FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS build
 WORKDIR /src
 
 ENV CGO_ENABLED=0 GOOS=linux

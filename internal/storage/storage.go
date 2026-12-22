@@ -34,3 +34,20 @@ type Storage interface {
 	// PresignGet membuat URL sementara untuk mengunduh objek.
 	PresignGet(ctx context.Context, key string, ttl time.Duration) (string, error)
 }
+
+// Open membuka penyimpanan sesuai driver: "local" (folder dir di disk
+// server) atau S3/MinIO (bawaan).
+func Open(ctx context.Context, driver, dir string, s3 S3Config) (Storage, error) {
+	if driver == "local" {
+		l, err := NewLocal(dir)
+		if err != nil {
+			return nil, err
+		}
+		return l, nil
+	}
+	s, err := NewS3(ctx, s3)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}

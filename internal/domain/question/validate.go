@@ -3,7 +3,11 @@ package question
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
+
+// MaxRubricText adalah panjang maksimum pedoman penilaian (karakter).
+const MaxRubricText = 5000
 
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...))
@@ -166,6 +170,9 @@ func (k AnswerKey) validate(t Type, p Payload) error {
 		}
 		return nil
 	case TypeEssay, TypeAgreeDisagree:
+		if utf8.RuneCountInString(k.Rubric) > MaxRubricText {
+			return invalid("pedoman penilaian maksimal %d karakter", MaxRubricText)
+		}
 		return nil
 	case TypeMultipleChoice:
 		if len(k.Choices) == 0 {

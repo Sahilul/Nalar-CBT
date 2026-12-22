@@ -84,6 +84,7 @@ SELECT sc.id, sc.event_id, sc.open_session_id, sc.exam_date, sc.room_id, sc.name
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
        sc.start_time, (sc.open_session_id IS NOT NULL)::boolean AS is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
+       sc.retake_enabled, sc.kkm, sc.max_retakes, sc.ai_grading,
        sc.created_at, sc.updated_at,
        e.name AS event_name,
        COALESCE(s.name, '') AS session_name,
@@ -105,6 +106,7 @@ SELECT sc.id, sc.event_id, sc.open_session_id, sc.exam_date, sc.room_id, sc.name
        sc.min_submit_min, sc.shuffle_questions, sc.shuffle_options, sc.show_result,
        sc.start_time, (sc.open_session_id IS NOT NULL)::boolean AS is_active,
        sc.transition_sec, sc.allow_void, sc.use_token,
+       sc.retake_enabled, sc.kkm, sc.max_retakes, sc.ai_grading,
        sc.created_at, sc.updated_at,
        e.name AS event_name, e.starts_on AS event_starts_on, e.ends_on AS event_ends_on,
        COALESCE(s.name, '') AS session_name,
@@ -122,8 +124,8 @@ WHERE sc.id = $1;
 INSERT INTO exam_schedules (
     event_id, exam_date, room_id, name, duration_min, min_submit_min,
     shuffle_questions, shuffle_options, show_result, start_time,
-    transition_sec, allow_void, use_token
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    transition_sec, allow_void, use_token, retake_enabled, kkm, max_retakes, ai_grading
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 RETURNING id;
 
 -- name: UpdateExamSchedule :exec
@@ -131,7 +133,8 @@ UPDATE exam_schedules
 SET exam_date = $2, room_id = $3, name = $4, duration_min = $5, min_submit_min = $6,
     shuffle_questions = $7, shuffle_options = $8, show_result = $9,
     start_time = $10, transition_sec = $11, allow_void = $12,
-    use_token = $13, updated_at = now()
+    use_token = $13, retake_enabled = $14, kkm = $15, max_retakes = $16,
+    ai_grading = $17, updated_at = now()
 WHERE id = $1;
 
 -- name: TransferExamSchedules :execrows
@@ -323,3 +326,11 @@ ORDER BY sc.name, e.name;
 SELECT sc.id, sc.name, sc.event_id FROM exam_schedules sc
 WHERE sc.exam_date = sqlc.arg(today)::date
 ORDER BY sc.name;
+
+-- name: CountBankQuestionsOfTypes :one
+-- Jumlah soal bertipe tertentu di bank-bank (dipakai menolak ulang otomatis
+-- untuk jadwal berisi soal yang dikoreksi manual).
+SELECT count(*)::int
+FROM questions
+WHERE bank_id = ANY(sqlc.arg(bank_ids)::uuid[])
+  AND question_type = ANY(sqlc.arg(types)::smallint[]);

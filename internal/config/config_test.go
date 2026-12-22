@@ -99,6 +99,8 @@ func TestLoadInvalid(t *testing.T) {
 		{"database url skema salah", map[string]string{"DATABASE_URL": "mysql://x/y"}, "DATABASE_URL"},
 		{"redis addr kosong", map[string]string{"REDIS_ADDR": ""}, "REDIS_ADDR"},
 		{"s3 bucket kosong", map[string]string{"S3_BUCKET": ""}, "S3_BUCKET"},
+		{"app key bukan base64", map[string]string{"APP_KEY": "bukan base64!"}, "APP_KEY"},
+		{"app key terlalu pendek", map[string]string{"APP_KEY": "c2luZ2thdA=="}, "APP_KEY"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -203,5 +205,23 @@ func TestStorageDriver(t *testing.T) {
 	}
 	if _, err := LoadFrom(envMap(map[string]string{"STORAGE_DRIVER": "local", "STORAGE_DIR": " "})); err == nil {
 		t.Fatal("local tanpa folder harus ditolak")
+	}
+}
+
+func TestAppKey(t *testing.T) {
+	cfg, err := LoadFrom(envMap(map[string]string{}))
+	if err != nil || cfg.AppKey != nil {
+		t.Fatalf("tanpa APP_KEY: key=%v err=%v", cfg.AppKey, err)
+	}
+	// 32 byte 0x01, dengan dan tanpa padding, dengan baris baru dari berkas.
+	for _, v := range []string{
+		"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+		"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+		"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\n",
+	} {
+		cfg, err := LoadFrom(envMap(map[string]string{"APP_KEY": v}))
+		if err != nil || len(cfg.AppKey) != 32 || cfg.AppKey[0] != 1 {
+			t.Errorf("APP_KEY %q: key=%v err=%v", v, cfg.AppKey, err)
+		}
 	}
 }

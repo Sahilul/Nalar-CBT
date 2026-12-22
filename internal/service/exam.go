@@ -43,6 +43,9 @@ type Attempt struct {
 	Blocked     bool
 	Score       *float64
 	Version     int64
+	// TryNo adalah nomor percobaan berjalan (ulang otomatis); mulai 1.
+	TryNo         int32
+	RetakeStopped bool
 }
 
 // ExamService mengelola attempt ujian.
@@ -88,6 +91,9 @@ func attemptFromRow(r gen.ExamAttempt) Attempt {
 		BlurCount:   r.BlurCount,
 		Blocked:     r.Blocked,
 		Version:     r.Version,
+		TryNo:       r.TryNo,
+		// RetakeStopped: Hentikan ulang di Monitor.
+		RetakeStopped: r.RetakeStopped,
 	}
 	if r.StartedAt.Valid {
 		t := r.StartedAt.Time
@@ -398,6 +404,7 @@ func (s *ExamService) FlushAnswers(ctx context.Context, entries []exam.AutosaveE
 			Answer:     e.Answer,
 			IsDoubtful: e.Doubtful,
 			Version:    e.Version,
+			At:         e.At,
 		})
 	}
 	return errs
@@ -524,6 +531,10 @@ type TodaySchedule struct {
 	OpenSessionName string
 	SessionOpen     bool
 	Attempt         *Attempt
+	// Ulang otomatis bila nilai di bawah KKM.
+	RetakeEnabled bool
+	KKM           float64
+	MaxRetakes    int32
 }
 
 // ListTodaySchedules mengambil jadwal peserta dengan tanggal ujian hari ini,
@@ -549,6 +560,9 @@ func (s *ExamService) ListTodaySchedules(ctx context.Context, studentID uuid.UUI
 			MySessionName:   r.MySessionName,
 			OpenSessionName: r.OpenSessionName,
 			SessionOpen:     r.OpenSessionID.Valid && r.MySessionID.Valid && r.OpenSessionID.Bytes == r.MySessionID.Bytes,
+			RetakeEnabled:   r.RetakeEnabled,
+			KKM:             numericFloat(r.Kkm),
+			MaxRetakes:      r.MaxRetakes,
 		}
 		if att, err := s.q.GetAttemptByScheduleStudent(ctx, gen.GetAttemptByScheduleStudentParams{
 			ScheduleID: r.ID,
@@ -635,6 +649,12 @@ type ScheduleConfig struct {
 	TransitionSec int32
 	AllowVoid     bool
 	UseToken      bool
+	// Ulang otomatis bila nilai di bawah KKM (docs/spec/ulang-otomatis.md).
+	RetakeEnabled bool
+	KKM           float64
+	MaxRetakes    int32
+	// AIGrading: jawaban uraian jadwal dinilai Koreksi AI.
+	AIGrading bool
 }
 
 // GetScheduleConfig mengambil konfigurasi jadwal.
@@ -655,6 +675,10 @@ func (s *ExamService) GetScheduleConfig(ctx context.Context, scheduleID uuid.UUI
 		TransitionSec: row.TransitionSec,
 		AllowVoid:     row.AllowVoid,
 		UseToken:      row.UseToken,
+		RetakeEnabled: row.RetakeEnabled,
+		KKM:           numericFloat(row.Kkm),
+		MaxRetakes:    row.MaxRetakes,
+		AIGrading:     row.AiGrading,
 	}, nil
 }
 
