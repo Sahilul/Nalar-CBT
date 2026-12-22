@@ -726,11 +726,25 @@ func (a *App) handlePesertaBlur(c *fiber.Ctx) error {
 	}
 	// Terjemahan browser dihitung sebagai keluar layar (keputusan F) dan
 	// dicatat terpisah supaya pengawas tahu sebabnya.
+	kind := c.Query("jenis")
+	switch kind {
+	case "tersembunyi", "layar_penuh", "fokus":
+	default:
+		kind = ""
+	}
 	if c.Query("sebab") == "terjemah" {
+		kind = "terjemah"
 		if err := a.exams.LogTranslate(ctx, attemptID); err != nil {
 			a.log.Warn("catat terjemahan gagal", "err", err, "attempt", attemptID)
 		}
 	}
+	// Jenis dan browser dicatat di log supaya laporan salah deteksi dari HP
+	// tertentu bisa ditelusuri.
+	ua := c.Get(fiber.HeaderUserAgent)
+	if len(ua) > 200 {
+		ua = ua[:200]
+	}
+	a.log.Info("keluar halaman dicatat", "attempt", attemptID, "jenis", kind, "ua", ua, "jumlah", att.BlurCount)
 	return apiOK(c, fiber.Map{"blur_count": att.BlurCount, "blocked": att.Blocked})
 }
 

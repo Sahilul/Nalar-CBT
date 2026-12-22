@@ -980,7 +980,10 @@
 
   function checkFullscreen() {
     var ov = document.getElementById("ex-fs");
-    if (!fsRequired() || isFullscreen()) { if (ov) ov.remove(); return; }
+    if (!fsRequired() || isFullscreen()) { S.fsKbd = false; if (ov) ov.remove(); return; }
+    // Keluar layar penuh karena keyboard: ajakan masuk lagi menunggu sampai
+    // siswa selesai mengetik, supaya kotak isian tidak tertutup.
+    if (S.fsKbd && isEditable(document.activeElement)) return;
     if (ov) return;
     ov = document.createElement("div");
     ov.id = "ex-fs";
@@ -996,7 +999,11 @@
 
   function onFsChange() {
     if (!fsRequired()) return;
-    if (!isFullscreen()) onLeave();
+    if (!isFullscreen()) {
+      // Sebagian browser HP keluar dari layar penuh saat keyboard muncul.
+      if (keyboardMoment() && document.visibilityState === "visible") S.fsKbd = true;
+      else onLeave("layar_penuh");
+    }
     checkFullscreen();
   }
   document.addEventListener("fullscreenchange", onFsChange);
@@ -2278,8 +2285,12 @@
   };
 
   // Deteksi keluar halaman
-  function recordBlur(reason) {
-    api("POST", "/blur" + (reason ? "?sebab=" + reason : "")).then(function (r) {
+  // kind (jenis) hanya untuk log server: tersembunyi, layar_penuh, atau fokus.
+  function recordBlur(reason, kind) {
+    var q = [];
+    if (reason) q.push("sebab=" + reason);
+    if (kind) q.push("jenis=" + kind);
+    api("POST", "/blur" + (q.length ? "?" + q.join("&") : "")).then(function (r) {
       if (!r.ok) return;
       S.blurCount = r.blur_count;
       if (r.blocked) { pollStatus(); return; }
@@ -2290,7 +2301,7 @@
   // onLeave dipanggil saat halaman tersembunyi atau keluar layar penuh.
   // Reload/menutup tab dan pemilih gambar jawaban tidak dicatat; hide dan
   // keluar layar penuh yang terjadi hampir bersamaan dihitung sekali.
-  function onLeave() {
+  function onLeave(kind) {
     if (S.status !== "in_progress" || !S.tick) return;
     flushAll();
     if (S.unloading) return;
@@ -2298,7 +2309,7 @@
     var now = Date.now();
     if (now - S.lastBlurAt < 1500) return;
     S.lastBlurAt = now;
-    recordBlur();
+    recordBlur("", kind);
   }
 
   document.addEventListener("visibilitychange", function () {
@@ -2307,7 +2318,7 @@
       // membuka aplikasi lain): satu kejadian, dicatat sekali.
       if (S.away) { if (S.status === "in_progress" && S.tick) flushAll(); return; }
       S.away = true;
-      onLeave();
+      onLeave("tersembunyi");
       return;
     }
     // Kembali dari pemilih gambar: change/cancel biasanya sudah mereset; ini cadangan.
@@ -2328,9 +2339,46 @@
   // dengan dropdown sendiri), jadi tidak ada jendela sah yang mengambil fokus.
   function focusLost() {
     if (S.away || S.status !== "in_progress" || !S.tick) return;
+    // Kedipan fokus saat keyboard muncul, atau fokus dilaporkan hilang
+    // padahal siswa sedang mengetik: periksa lagi setelah masa tenggang.
+    // Hanya fokus yang tetap hilang yang dihitung.
+    if (keyboardMoment() || Date.now() - (S.typedAt || 0) < 1500) {
+      clearTimeout(S.kbdCheck);
+      S.kbdCheck = setTimeout(function () {
+        if (document.visibilityState === "visible" && !document.hasFocus()) focusLost();
+      }, KBD_MS + 100);
+      return;
+    }
     S.away = true;
-    onLeave();
+    onLeave("fokus");
   }
+
+  // Keyboard HP. Mengetuk kotak isian memunculkan keyboard, dan di sebagian
+  // HP itu membuat browser keluar dari layar penuh atau fokus jendela
+  // berkedip. Kejadian itu dalam 2 detik setelah kotak isian disentuh tidak
+  // dihitung keluar halaman. Pindah aplikasi (halaman tersembunyi) tetap
+  // selalu dihitung.
+  var KBD_MS = 2000;
+  function isEditable(el) {
+    if (!el || el.nodeType !== 1 || !el.closest) return false;
+    var t = el.closest("textarea, input, [contenteditable=true]");
+    if (!t) return false;
+    return t.tagName !== "INPUT" || /^(text|search|number|email|tel|url|password)$/i.test(t.getAttribute("type") || "text");
+  }
+  function markKeyboard(e) { if (isEditable(e.target)) S.kbdAt = Date.now(); }
+  function keyboardMoment() { return Date.now() - (S.kbdAt || 0) < KBD_MS; }
+  document.addEventListener("pointerdown", markKeyboard, true);
+  document.addEventListener("focusin", markKeyboard, true);
+  // Keyboard naik atau turun mengubah tinggi viewport.
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", function () {
+      if (isEditable(document.activeElement)) S.kbdAt = Date.now();
+    });
+  }
+  document.addEventListener("input", function (e) { if (isEditable(e.target)) S.typedAt = Date.now(); }, true);
+  document.addEventListener("focusout", function () {
+    if (S.fsKbd) setTimeout(function () { if (!isEditable(document.activeElement)) checkFullscreen(); }, 300);
+  }, true);
 
   function focusBack() { S.away = false; }
 
@@ -2343,6 +2391,9 @@
   setInterval(function () {
     if (document.visibilityState !== "visible") return;
     if (document.hasFocus()) focusBack(); else focusLost();
+    // Kotak isian bisa hilang tanpa focusout (soal berganti): ajakan layar
+    // penuh yang tertunda ditampilkan.
+    if (S.fsKbd && !isEditable(document.activeElement)) checkFullscreen();
   }, 1000);
 
   // Penanda unload. Di Chrome urutannya beforeunload, lalu visibilitychange
