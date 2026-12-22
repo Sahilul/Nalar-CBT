@@ -58,6 +58,7 @@
   function icon(name, cls) {
     var p = {
       clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      offline: '<path d="M12 20h.01"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 5.2-2.7"/><path d="M19 12.9a10 10 0 0 0-2.4-1.6"/><path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M22 8.8a15 15 0 0 0-11.3-3.7"/><path d="M3 3l18 18"/>',
       login: '<path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3"/><path d="M14 16l4-4-4-4"/><path d="M18 12H8"/>',
       user: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
       lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>',
@@ -162,7 +163,8 @@
     root.innerHTML = '<div class="flex min-h-screen items-center justify-center p-4">' + inner + "</div>";
   }
 
-  function topbar(extra) {
+  // below: isi di bawah baris utama, ikut menempel saat halaman digulir.
+  function topbar(extra, below) {
     var u = S.user || {};
     return '<header class="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">' +
       '<div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4">' +
@@ -173,7 +175,7 @@
       '<p class="truncate text-xs text-slate-500">' + esc(u.name || "") + (u.exam_no ? " &middot; " + esc(u.exam_no) : "") + "</p></div></div>" +
       '<div class="flex items-center gap-2">' + (extra || "") +
       '<button type="button" data-act="logout" class="btn btn-secondary btn-sm" aria-label="Keluar">' + icon("logout", "size-4") + '<span class="hidden sm:inline">Keluar</span></button></div>' +
-      "</div></header>";
+      "</div>" + (below || "") + "</header>";
   }
 
   function alertBox(msg, kind) {
@@ -951,8 +953,14 @@
     var el = document.getElementById("ex-net");
     if (!el) return;
     var n = Object.keys(readQueue()).length;
-    el.className = off ? "flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800" : "hidden";
-    el.textContent = off ? "Offline" + (n ? " \u00b7 " + n + " jawaban belum terkirim" : "") : "";
+    var key = off ? "off" + n : "";
+    if (el.dataset.k === key) return;
+    el.dataset.k = key;
+    el.hidden = !off;
+    // Di HP cukup keadaan dan jumlahnya; penjelasan tampil di layar lebar.
+    el.innerHTML = off ? '<div class="ex-net-in">' + icon("offline", "ex-net-ic") + "<p><b>Offline</b> &middot; " +
+      (n ? n + " jawaban belum terkirim" : "jawaban tetap tersimpan di perangkat") +
+      '<span class="hidden sm:inline">. Tetap kerjakan, jawaban dikirim otomatis saat koneksi kembali.</span></p></div>' : "";
   }
 
   window.addEventListener("online", function () { if (S.tick) flushQueue(); });
@@ -1167,7 +1175,7 @@
       body = examLayout(part);
     }
     dropNav();
-    root.innerHTML = topbar('<span id="ex-net" class="hidden" role="status"></span>' + timer) + '<div id="ex-banner"></div><main class="mx-auto max-w-3xl px-4 py-5 sm:py-8">' + body + "</main>";
+    root.innerHTML = topbar(timer, '<div id="ex-net" class="ex-net" role="status" hidden></div>') + '<div id="ex-banner"></div><main class="mx-auto max-w-3xl px-4 py-5 sm:py-8">' + body + "</main>";
     mountNav();
     bindExam();
     tick();
@@ -1409,11 +1417,13 @@
     else S.timers[q.id] = setTimeout(function () { save(q); }, 700);
   }
 
+  // err: true untuk galat (merah), "warn" untuk jawaban yang aman di
+  // perangkat tetapi belum sampai ke server (kuning).
   function saveStatus(t, err) {
     var el = document.getElementById("ex-save");
     if (!el) return;
     el.textContent = t;
-    el.className = "text-xs " + (err ? "font-semibold text-red-700" : "text-slate-500");
+    el.className = "text-xs " + (err === "warn" ? "font-semibold text-amber-800" : err ? "font-semibold text-red-700" : "text-slate-500");
   }
 
   function save(q, path) {
@@ -1434,9 +1444,9 @@
         if (wasOffline) flushQueue();
         saveStatus("Jawaban tersimpan " + new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
       } else if (res === "net") {
-        saveStatus("Offline: jawaban disimpan di perangkat dan akan dikirim saat koneksi kembali.", true);
+        saveStatus("Jawaban disimpan di perangkat, dikirim saat koneksi kembali.", "warn");
       } else if (res === "hold") {
-        saveStatus("Jawaban belum diterima server. Jawaban disimpan di perangkat dan dikirim lagi setelah ujian berjalan.", true);
+        saveStatus("Jawaban belum diterima server. Jawaban disimpan di perangkat dan dikirim lagi setelah ujian berjalan.", "warn");
       } else if (res === "final") {
         saveStatus(r.error || "Jawaban ditolak server.", true);
       } else if (res === "retry") {
