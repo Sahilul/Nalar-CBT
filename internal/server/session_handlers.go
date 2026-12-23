@@ -73,6 +73,7 @@ func (a *App) handleSessionList(c *fiber.Ctx) error {
 	}
 	cfg := web.TableConfig{
 		Title:       "Sesi",
+		Subtitle:    "Pembagian waktu masuk peserta.",
 		BasePath:    paths.Admin + "/sesi",
 		CreateURL:   paths.Admin + "/sesi/baru",
 		CreatePerm:  "sesi.create",
@@ -89,7 +90,7 @@ func (a *App) handleSessionList(c *fiber.Ctx) error {
 			{Label: "Ubah", Href: paths.Admin + "/sesi/{id}/edit", Perm: "sesi.update", Modal: true},
 		},
 		BulkActions: []web.TableAction{
-			{Label: "Hapus terpilih", Method: "delete", Perm: "sesi.delete", Danger: true},
+			{Label: "Hapus", Method: "delete", Perm: "sesi.delete", Danger: true},
 		},
 		Query:             q,
 		Page:              page,
@@ -99,7 +100,8 @@ func (a *App) handleSessionList(c *fiber.Ctx) error {
 		Flash:             c.Query("ok"),
 		Error:             c.Query("err"),
 		CSRF:              csrf,
-		EmptyText:         "Belum ada sesi. Tambah sesi, lalu isi sesi tiap peserta di menu Peserta.",
+		EmptyText:         "Belum ada sesi",
+		EmptyHint:         "Tambah sesi, lalu isi sesi tiap peserta di menu Peserta.",
 		SearchPlaceholder: "Cari kode atau nama",
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
@@ -225,7 +227,13 @@ func (a *App) handleScheduleOpenBulk(c *fiber.Ctx) error {
 		return c.Redirect(withQuery(back, "err", eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.afterBulkOpen(c, ids, sessionID, res)
-	return c.Redirect(withQuery(back, "ok", a.openResultMsg(c, sessionID, res)), fiber.StatusSeeOther)
+	if len(res.Skipped) > 0 {
+		back = withQuery(back, "err", "Belum bisa dibuka: "+strings.Join(res.Skipped, "; "))
+		if res.Done == 0 {
+			return c.Redirect(back, fiber.StatusSeeOther)
+		}
+	}
+	return c.Redirect(withQuery(back, "ok", a.openDoneMsg(c, sessionID, res.Done)), fiber.StatusSeeOther)
 }
 
 // handleMonitorOpenSession membuka satu sesi jadwal dari Monitor (JSON).
@@ -271,18 +279,23 @@ func (a *App) handleMonitorOpenToday(c *fiber.Ctx) error {
 
 // openResultMsg merangkum hasil buka/tutup sesi banyak jadwal.
 func (a *App) openResultMsg(c *fiber.Ctx, sessionID uuid.UUID, res service.OpenSessionResult) string {
-	msg := "Ditutup: " + strconv.Itoa(res.Done) + " jadwal"
-	if sessionID != uuid.Nil {
-		name := "Sesi"
-		if s, err := a.events.GetSession(c.UserContext(), sessionID); err == nil {
-			name = s.Name
-		}
-		msg = name + " dibuka di " + strconv.Itoa(res.Done) + " jadwal"
-	}
+	msg := a.openDoneMsg(c, sessionID, res.Done)
 	if len(res.Skipped) > 0 {
 		msg += ". Dilewati " + strconv.Itoa(len(res.Skipped)) + " jadwal yang belum siap: " + strings.Join(res.Skipped, "; ")
 	}
 	return msg
+}
+
+// openDoneMsg menulis jumlah jadwal yang berhasil dibuka atau ditutup.
+func (a *App) openDoneMsg(c *fiber.Ctx, sessionID uuid.UUID, done int) string {
+	if sessionID == uuid.Nil {
+		return strconv.Itoa(done) + " jadwal ditutup"
+	}
+	name := "Sesi"
+	if s, err := a.events.GetSession(c.UserContext(), sessionID); err == nil {
+		name = s.Name
+	}
+	return name + " dibuka di " + strconv.Itoa(done) + " jadwal"
 }
 
 // afterScheduleOpen mencatat audit dan memberi tahu Monitor.

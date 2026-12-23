@@ -229,16 +229,16 @@ func normalizeSupportInput(in SupportInput) (SupportInput, error) {
 	switch in.Kind {
 	case SupportKindText, SupportKindImage, SupportKindAudio:
 	default:
-		return in, fmt.Errorf("%w: jenis support harus text, image, atau audio", ErrValidation)
+		return in, fmt.Errorf("%w: pilih jenis referensi: bacaan, gambar, atau audio", ErrValidation)
 	}
 	if in.Name == "" {
-		return in, fmt.Errorf("%w: nama support wajib diisi", ErrValidation)
+		return in, fmt.Errorf("%w: nama referensi wajib diisi", ErrValidation)
 	}
 	if in.Kind == SupportKindText && in.Content == "" {
 		return in, fmt.Errorf("%w: isi bacaan wajib diisi", ErrValidation)
 	}
 	if in.Kind != SupportKindText && in.MediaID == "" {
-		return in, fmt.Errorf("%w: media wajib dipilih untuk support gambar/audio", ErrValidation)
+		return in, fmt.Errorf("%w: pilih dulu berkas gambar atau audionya", ErrValidation)
 	}
 	return in, nil
 }

@@ -52,7 +52,7 @@ func (s *StudentImporter) Import(ctx context.Context, data []byte, cols []excel.
 		examNo := strings.TrimSpace(row.Get("exam_no"))
 		name := strings.TrimSpace(row.Get("nama"))
 		if examNo == "" || name == "" {
-			res.Errors = append(res.Errors, excel.RowError{Row: row.Number, Message: "no ujian dan nama wajib diisi"})
+			res.Errors = append(res.Errors, excel.RowError{Row: row.Number, Message: "nomor ujian dan nama wajib diisi"})
 			continue
 		}
 		sid := lookupCode(sessions, row.Get("sesi"))

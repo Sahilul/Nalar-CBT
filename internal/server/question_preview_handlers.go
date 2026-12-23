@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"nalar/internal/paths"
 	"net/url"
 	"slices"
@@ -32,7 +33,7 @@ func (a *App) handleQuestionPreview(c *fiber.Ctx) error {
 	if q.BankID != bankID {
 		return fiber.NewError(fiber.StatusNotFound, "soal tidak ditemukan")
 	}
-	sess, groups, can, csrf, ok := a.masterCtx(c, "banksoal")
+	sess, groups, can, _, ok := a.masterCtx(c, "banksoal")
 	if !ok {
 		return fiber.ErrUnauthorized
 	}
@@ -40,9 +41,24 @@ func (a *App) handleQuestionPreview(c *fiber.Ctx) error {
 	if n, err := strconv.Atoi(c.Query("n")); err == nil && n > 0 {
 		number = n
 	}
+	_, slots, err := a.loadQuestionSlots(c.UserContext(), bankID)
+	if err != nil {
+		return err
+	}
+	nav := web.QuestionPreviewNav{BankID: bankID.String(), BankName: bank.Name}
+	for i, s := range slots {
+		if s.Question != nil && s.Question.ID == qid {
+			number = i + 1
+		} else if s.Question != nil && i+1 > number && nav.NextURL == "" {
+			nav.NextURL = fmt.Sprintf("%s/banksoal/%s/soal/%s/preview?n=%d", paths.Admin, bankID, s.Question.ID, i+1)
+		}
+	}
 	view := questionPreviewView(*q, number)
+	if fromModal(c) {
+		return modalForm(c, web.QuestionPreviewDialog(nav, view))
+	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.QuestionPreviewPage(sess, groups, can, bankID.String(), bank.Name, view, csrf))
+	return renderHTML(c, web.QuestionPreviewPage(sess, groups, can, nav, view))
 }
 
 func questionPreviewView(q service.Question, number int) web.QuestionPreviewView {
@@ -84,7 +100,7 @@ func questionPreviewView(q service.Question, number int) web.QuestionPreviewView
 		v.Statements = append(v.Statements, web.QuestionPreviewStatement{Text: st.Text, Key: key})
 	}
 	v.Columns = p.Columns
-	v.Rows = p.Rows
+	v.Rows = matrixRows(q)
 	v.Categories = p.Categories
 	v.Blanks = p.Blanks
 	v.Labels = p.Labels
@@ -145,6 +161,27 @@ func answerSummary(q service.Question) string {
 	return ""
 }
 
+// matrixRows mengisi tiap sel matriks dengan kuncinya: isi sel, atau tanda
+// centang.
+func matrixRows(q service.Question) []question.MatrixRow {
+	n := len(q.Payload.Columns)
+	rows := make([]question.MatrixRow, 0, len(q.Payload.Rows))
+	for ri, r := range q.Payload.Rows {
+		cells := make([]string, n)
+		for ci := range cells {
+			at := ri*n + ci
+			if at < len(q.AnswerKey.Cells) {
+				cells[ci] = q.AnswerKey.Cells[at]
+			}
+			if at < len(q.AnswerKey.Checks) && q.AnswerKey.Checks[at] {
+				cells[ci] = "✓"
+			}
+		}
+		rows = append(rows, question.MatrixRow{Label: r.Label, Cells: cells})
+	}
+	return rows
+}
+
 // matrixSummary menulis kunci matriks per baris: isi tiap sel, atau nama kolom
 // yang dicentang.
 func matrixSummary(q service.Question) string {
@@ -171,21 +208,26 @@ func matrixSummary(q service.Question) string {
 
 func (a *App) handleBankTransfer(c *fiber.Ctx) error {
 	b, err := a.bankFor(c, service.BankWrite)
-	if err != nil {
-		if b == nil {
-			return bankPageErr(err)
+	if b == nil {
+		return bankPageErr(err)
+	}
+	edit := paths.Admin + "/banksoal/" + b.ID.String() + "/edit"
+	fail := func(msg string) error {
+		if fromModal(c) {
+			return modalFail(c, msg)
 		}
-		return c.Redirect(paths.Admin+"/banksoal/"+b.ID.String()+"/edit?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
+		return c.Redirect(edit+"?err="+url.QueryEscape(msg), fiber.StatusSeeOther)
 	}
-	id := b.ID
-	raw := strings.TrimSpace(c.FormValue("author_id"))
-	authorID, err := uuid.Parse(raw)
 	if err != nil {
-		return c.Redirect(paths.Admin+"/banksoal/"+id.String()+"/edit?err="+url.QueryEscape("Pemilik tidak valid"), fiber.StatusSeeOther)
+		return fail(bankErrMsg(err))
 	}
-	if err := a.banks.TransferOwner(c.UserContext(), id, authorID); err != nil {
-		return c.Redirect(paths.Admin+"/banksoal/"+id.String()+"/edit?err="+url.QueryEscape(bankErrMsg(err)), fiber.StatusSeeOther)
+	authorID, err := uuid.Parse(strings.TrimSpace(c.FormValue("author_id")))
+	if err != nil {
+		return fail("Pemilik tidak valid")
 	}
-	a.audit(c, "bank.transfer", id.String(), map[string]any{"author": authorID.String()})
-	return c.Redirect(paths.Admin+"/banksoal/"+id.String()+"/edit?ok="+url.QueryEscape("Pemilik bank soal dipindahkan"), fiber.StatusSeeOther)
+	if err := a.banks.TransferOwner(c.UserContext(), b.ID, authorID); err != nil {
+		return fail(bankErrMsg(err))
+	}
+	a.audit(c, "bank.transfer", b.ID.String(), map[string]any{"author": authorID.String()})
+	return createDone(c, edit+"?ok="+url.QueryEscape("Pemilik bank soal dipindahkan"))
 }

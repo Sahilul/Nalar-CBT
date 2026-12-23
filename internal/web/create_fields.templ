@@ -5,10 +5,10 @@ package web
 // bentrok saat modal Tambah dan modal Ubah ada di halaman yang sama.
 
 templ MajorFields(p string, m *MajorFormView) {
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+	<div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
 		<div>
 			<label for={ p + "-maj-code" } class="label">Kode</label>
-			<input id={ p + "-maj-code" } name="code" type="text" value={ majorCode(m) } required class="field w-full"/>
+			<input id={ p + "-maj-code" } name="code" type="text" value={ majorCode(m) } required class="field w-full font-mono"/>
 		</div>
 		<div>
 			<label for={ p + "-maj-name" } class="label">Nama</label>
@@ -18,53 +18,73 @@ templ MajorFields(p string, m *MajorFormView) {
 }
 
 templ SubjectFields(p string, s *SubjectFormView, religions, majors, gurus []CheckOption) {
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+	<div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
 		<div>
 			<label for={ p + "-sub-code" } class="label">Kode</label>
-			<input id={ p + "-sub-code" } name="code" type="text" value={ subjectCode(s) } required class="field w-full"/>
+			<input id={ p + "-sub-code" } name="code" type="text" value={ subjectCode(s) } required class="field w-full font-mono"/>
 		</div>
 		<div>
 			<label for={ p + "-sub-name" } class="label">Nama</label>
 			<input id={ p + "-sub-name" } name="name" type="text" value={ subjectName(s) } required class="field w-full"/>
 		</div>
 	</div>
-	@checkGroup("Agama", "religion_ids", religions)
-	@checkGroup("Jurusan", "major_ids", majors)
-	@checkGroup("Korektor (Guru)", "corrector_ids", gurus)
+	<div class="grid grid-cols-1 gap-5 sm:grid-cols-3">
+		@checkGroup("Jurusan", "major_ids", majors, "Keterangan saja. Peserta ujian mengikuti group di jadwal.")
+		@checkGroup("Agama", "religion_ids", religions, "")
+		@checkGroup("Korektor", "corrector_ids", gurus, "Guru yang boleh mengoreksi mapel ini.")
+	</div>
 }
 
-templ checkGroup(label, name string, opts []CheckOption) {
-	<fieldset>
+templ checkGroup(label, name string, opts []CheckOption, hint string) {
+	<fieldset class="min-w-0">
 		<legend class="label">{ label }</legend>
 		if len(opts) == 0 {
-			<p class="text-sm text-slate-500">Belum ada data.</p>
+			<p class="text-slate-600">Belum ada data.</p>
 		} else {
-			<div class="flex flex-wrap gap-x-4 gap-y-2">
+			<div class="max-h-60 overflow-y-auto">
 				for _, o := range opts {
-					<label class="flex min-h-8 items-center gap-2 text-sm text-slate-700">
+					<label class="flex min-h-10 items-center gap-2.5 px-0.5 py-1 leading-snug font-semibold">
 						<input type="checkbox" name={ name } value={ o.Value } checked?={ o.Checked } class="chk"/>
 						{ o.Label }
 					</label>
 				}
 			</div>
+			if hint != "" {
+				<p class="hint">{ hint }</p>
+			}
 		}
 	</fieldset>
 }
 
+// activeCheck adalah centang status aktif beserta akibatnya.
+templ activeCheck(label, hint string, on bool) {
+	<label class="flex items-start gap-3">
+		<input type="checkbox" name="is_active" value="1" checked?={ on } class="chk mt-0.5"/>
+		<span>
+			<strong class="block">{ label }</strong>
+			if hint != "" {
+				<span class="block text-slate-600">{ hint }</span>
+			}
+		</span>
+	</label>
+}
+
 templ StudentFields(p string, s *StudentFormView, majors, religions, sessions []SelectOption) {
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+	<div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
 		<div>
-			<label for={ p + "-stu-no" } class="label">No Ujian</label>
-			<input id={ p + "-stu-no" } name="exam_no" type="text" value={ studentExamNo(s) } required class="field w-full"/>
+			<label for={ p + "-stu-no" } class="label">Nomor ujian</label>
+			<input id={ p + "-stu-no" } name="exam_no" type="text" value={ studentExamNo(s) } required class="field w-full font-mono"/>
 		</div>
 		<div>
 			<label for={ p + "-stu-name" } class="label">Nama</label>
 			<input id={ p + "-stu-name" } name="name" type="text" value={ studentName(s) } required class="field w-full"/>
 		</div>
+	</div>
+	<div class="grid grid-cols-1 gap-5 sm:grid-cols-3">
 		<div>
 			<label for={ p + "-stu-major" } class="label">Jurusan</label>
 			<select id={ p + "-stu-major" } name="major_id" class="field w-full">
-				<option value="">- pilih -</option>
+				<option value="">Belum dipilih</option>
 				for _, o := range majors {
 					<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
 				}
@@ -73,7 +93,7 @@ templ StudentFields(p string, s *StudentFormView, majors, religions, sessions []
 		<div>
 			<label for={ p + "-stu-rel" } class="label">Agama</label>
 			<select id={ p + "-stu-rel" } name="religion_id" class="field w-full">
-				<option value="">- pilih -</option>
+				<option value="">Belum dipilih</option>
 				for _, o := range religions {
 					<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
 				}
@@ -87,19 +107,16 @@ templ StudentFields(p string, s *StudentFormView, majors, religions, sessions []
 				}
 			</select>
 			if len(sessions) == 0 {
-				<p class="mt-1.5 text-xs text-slate-500">Belum ada sesi. Tambahkan di Master > Sesi.</p>
+				<p class="hint">Belum ada sesi. Tambahkan di Master > Sesi.</p>
 			}
 		</div>
 	</div>
 	<div>
 		<label for={ p + "-stu-pw" } class="label">Password</label>
-		<input id={ p + "-stu-pw" } name="password" type="text" value={ studentPassword(s) } autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby={ p + "-stu-pw-hint" } class="field w-full"/>
-		<p id={ p + "-stu-pw-hint" } class="mt-1.5 text-xs text-slate-500">{ studentPasswordHint(s) }</p>
+		<input id={ p + "-stu-pw" } name="password" type="text" value={ studentPassword(s) } autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby={ p + "-stu-pw-hint" } class="field w-full font-mono"/>
+		<p id={ p + "-stu-pw-hint" } class="hint">{ studentPasswordHint(s) }</p>
 	</div>
-	<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-		<input type="checkbox" name="is_active" value="1" checked?={ studentActive(s) } class="chk"/>
-		Aktif
-	</label>
+	@activeCheck("Peserta aktif", "Peserta nonaktif tidak bisa masuk ke aplikasi ujian.", studentActive(s))
 }
 
 // UserFormView adalah data form pengguna; nil berarti pengguna baru.
@@ -113,7 +130,7 @@ type UserFormView struct {
 }
 
 templ UserFields(p string, u *UserFormView, roles []RoleOption) {
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+	<div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
 		<div>
 			<label for={ p + "-usr-username" } class="label">Username</label>
 			<input id={ p + "-usr-username" } name="username" type="text" value={ userVal(u).Username } required autocomplete="off" class="field w-full"/>
@@ -139,15 +156,12 @@ templ UserFields(p string, u *UserFormView, roles []RoleOption) {
 		<label for={ p + "-usr-pw" } class="label">Password</label>
 		if userIsEdit(u) {
 			<input id={ p + "-usr-pw" } name="password" type="password" autocomplete="new-password" aria-describedby={ p + "-usr-pw-hint" } class="field w-full"/>
-			<p id={ p + "-usr-pw-hint" } class="mt-1.5 text-xs text-slate-500">Kosongkan bila password tidak diubah.</p>
+			<p id={ p + "-usr-pw-hint" } class="hint">Kosongkan bila password tidak diubah.</p>
 		} else {
 			<input id={ p + "-usr-pw" } name="password" type="password" required autocomplete="new-password" class="field w-full"/>
 		}
 	</div>
-	<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-		<input type="checkbox" name="is_active" value="1" checked?={ userVal(u).IsActive } class="chk"/>
-		Aktif
-	</label>
+	@activeCheck("Akun aktif", "Akun nonaktif tidak bisa masuk ke area admin.", userVal(u).IsActive)
 }
 
 func userVal(u *UserFormView) UserFormView {
@@ -168,7 +182,7 @@ templ GroupFields(p string, g *GroupFormView, parents []SelectOption) {
 	<div>
 		<label for={ p + "-grp-parent" } class="label">Induk</label>
 		<select id={ p + "-grp-parent" } name="parent_id" class="field w-full">
-			<option value="">- tanpa induk -</option>
+			<option value="">Tanpa induk</option>
 			for _, o := range parents {
 				<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
 			}
@@ -178,37 +192,35 @@ templ GroupFields(p string, g *GroupFormView, parents []SelectOption) {
 
 // EventFields adalah isian form event.
 templ EventFields(p string, e *EventFormView) {
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+	<div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
 		<div>
 			<label for={ p + "-evt-code" } class="label">Kode</label>
-			<input id={ p + "-evt-code" } name="code" value={ e.Code } required class="field w-full"/>
+			<input id={ p + "-evt-code" } name="code" value={ e.Code } required class="field w-full font-mono"/>
 		</div>
 		<div>
 			<label for={ p + "-evt-name" } class="label">Nama</label>
 			<input id={ p + "-evt-name" } name="name" value={ e.Name } required class="field w-full"/>
 		</div>
 		<div>
-			<label for={ p + "-evt-start" } class="label">Tanggal mulai</label>
+			<label for={ p + "-evt-start" } class="label">Mulai</label>
 			<input id={ p + "-evt-start" } type="date" name="starts_on" value={ e.StartsOn } class="field w-full"/>
 		</div>
 		<div>
-			<label for={ p + "-evt-end" } class="label">Tanggal selesai</label>
-			<input id={ p + "-evt-end" } type="date" name="ends_on" value={ e.EndsOn } class="field w-full"/>
+			<label for={ p + "-evt-end" } class="label">Sampai</label>
+			<input id={ p + "-evt-end" } type="date" name="ends_on" value={ e.EndsOn } class="field w-full" aria-describedby={ p + "-evt-end-h" }/>
+			<p id={ p + "-evt-end-h" } class="hint">Tanggal jadwal hanya bisa dipilih di rentang ini.</p>
 		</div>
 	</div>
 	<div>
 		<label for={ p + "-evt-desc" } class="label">Keterangan</label>
 		<textarea id={ p + "-evt-desc" } name="description" rows="3" class="field w-full">{ e.Description }</textarea>
 	</div>
-	<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-		<input type="checkbox" name="is_active" value="1" checked?={ e.IsActive } class="chk"/>
-		Aktif
-	</label>
+	@activeCheck("Event aktif", "Jadwal di event nonaktif tidak tampil di aplikasi siswa.", e.IsActive)
 }
 
 // SessionFields adalah isian form sesi (Master > Sesi): kode dan nama.
 templ SessionFields(p string, s *SessionFormView) {
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+	<div class="grid grid-cols-1 gap-5 sm:grid-cols-3">
 		<div>
 			<label for={ p + "-ses-code" } class="label">Kode</label>
 			<input id={ p + "-ses-code" } name="code" type="text" value={ sessionVal(s).Code } required placeholder="mis. 1" class="field w-full font-mono"/>
@@ -218,7 +230,7 @@ templ SessionFields(p string, s *SessionFormView) {
 			<input id={ p + "-ses-name" } name="name" type="text" value={ sessionVal(s).Name } required placeholder="mis. Sesi 1" class="field w-full"/>
 		</div>
 	</div>
-	<p class="text-xs text-slate-500">Kode dipakai di kolom Kode Sesi pada Excel peserta.</p>
+	<p class="hint">Kode dipakai di kolom Kode Sesi pada Excel peserta.</p>
 }
 
 func sessionVal(s *SessionFormView) SessionFormView {
@@ -230,7 +242,7 @@ func sessionVal(s *SessionFormView) SessionFormView {
 
 // ProfileFields adalah isian form profil pengguna yang sedang masuk.
 templ ProfileFields(p string, v ProfileView) {
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+	<div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
 		<div>
 			<label class="label" for={ p + "-prf-username" }>Username</label>
 			<input id={ p + "-prf-username" } type="text" value={ v.Username } readonly class="field w-full"/>
@@ -248,12 +260,9 @@ templ ProfileFields(p string, v ProfileView) {
 			<input id={ p + "-prf-email" } name="email" type="email" value={ v.Email } class="field w-full"/>
 		</div>
 	</div>
-	<div class="border-t border-slate-100 pt-4">
-		<p class="text-xs font-bold uppercase tracking-wide text-slate-500">Ganti password</p>
-		<p class="mt-1 text-sm text-slate-600">Minimal 8 karakter. Kosongkan bila tidak ingin mengganti.</p>
-	</div>
-	<div>
+	<div class="border-t border-slate-200 pt-5">
 		<label for={ p + "-prf-new" } class="label">Password baru</label>
-		<input id={ p + "-prf-new" } name="new_password" type="password" autocomplete="new-password" class="field w-full"/>
+		<input id={ p + "-prf-new" } name="new_password" type="password" autocomplete="new-password" aria-describedby={ p + "-prf-new-hint" } class="field w-full"/>
+		<p id={ p + "-prf-new-hint" } class="hint">Minimal 8 karakter. Kosongkan bila tidak ingin mengganti.</p>
 	</div>
 }

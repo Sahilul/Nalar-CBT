@@ -251,6 +251,7 @@ func (a *App) buildFiber() *fiber.App {
 	f.Use(middleware.Logger())
 	f.Use(middleware.Recover())
 	f.Use(a.met.Middleware())
+	f.Use(a.withTheme)
 
 	f.Get("/healthz", a.handleHealthz)
 	f.Get("/pub/logo", a.handlePublicLogo)
@@ -510,10 +511,10 @@ func (a *App) renderError(c *fiber.Ctx, code int, err error) error {
 		}
 		return c.Status(code).JSON(fiber.Map{"ok": false, "code": http.StatusText(code), "error": msg})
 	}
-	title, msg := "Terjadi kesalahan", "Silakan coba lagi beberapa saat lagi."
+	title, msg := "Server mengalami galat", "Yang kamu kerjakan barusan mungkin belum tersimpan. Muat ulang halaman ini, lalu periksa datanya. Bila terulang, laporkan kode di bawah ke pengelola server."
 	switch code {
 	case fiber.StatusNotFound:
-		title, msg = "Halaman tidak ditemukan", "Halaman atau data yang dicari tidak ada, mungkin sudah dihapus atau alamatnya salah."
+		title, msg = "Halaman ini tidak ada", "Alamatnya mungkin salah ketik, atau datanya sudah dihapus."
 	case fiber.StatusForbidden:
 		title, msg = "Akses ditolak", "Kamu tidak memiliki izin untuk membuka halaman ini."
 	case fiber.StatusUnauthorized:
@@ -537,7 +538,11 @@ func (a *App) renderError(c *fiber.Ctx, code int, err error) error {
 	}
 	c.Status(code)
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return web.ErrorPage(code, title, msg, home).Render(c.UserContext(), c.Response().BodyWriter())
+	ref := ""
+	if code >= 500 {
+		ref = middleware.RequestIDFrom(c)
+	}
+	return web.ErrorPage(code, title, msg, home, ref).Render(c.UserContext(), c.Response().BodyWriter())
 }
 
 // newStorage membuka penyimpanan file sesuai STORAGE_DRIVER: folder lokal

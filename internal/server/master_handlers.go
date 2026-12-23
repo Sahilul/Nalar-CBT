@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/a-h/templ"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
@@ -65,6 +66,7 @@ func (a *App) handleReligionList(c *fiber.Ctx) error {
 	paged, page, per := pageTableRows(c, out)
 	cfg := web.TableConfig{
 		Title:       "Agama",
+		Subtitle:    "Hanya bisa ditambah.",
 		BasePath:    paths.Admin + "/agama",
 		CreateURL:   paths.Admin + "/agama/baru",
 		CreatePerm:  "agama.create",
@@ -82,7 +84,7 @@ func (a *App) handleReligionList(c *fiber.Ctx) error {
 		Flash:         c.Query("ok"),
 		Error:         c.Query("err"),
 		CSRF:          csrf,
-		EmptyText:     "Belum ada agama.",
+		EmptyText:     "Belum ada agama",
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
 	return renderHTML(c, web.MasterPage("Agama", view, groups, can, cfg))
@@ -127,6 +129,8 @@ func (a *App) handleMajorList(c *fiber.Ctx) error {
 		CreatePerm:  "jurusan.create",
 		CreateForm:  web.MajorFields("new", nil),
 		CreateTitle: "Tambah jurusan",
+		EmptyText:   "Belum ada jurusan",
+		EmptyHint:   "Tambahkan satu per satu, atau impor sekaligus dari Excel.",
 		Columns: []web.TableColumn{
 			{Key: "code", Label: "Kode", Mono: true},
 			{Key: "name", Label: "Nama"},
@@ -137,7 +141,7 @@ func (a *App) handleMajorList(c *fiber.Ctx) error {
 			{Label: "Ubah", Href: paths.Admin + "/jurusan/{id}/edit", Perm: "jurusan.update", Modal: true},
 		},
 		BulkActions: []web.TableAction{
-			{Label: "Hapus terpilih", Method: "delete", Perm: "jurusan.delete", Danger: true},
+			{Label: "Hapus", Method: "delete", Perm: "jurusan.delete", Danger: true},
 		},
 		Query:             q,
 		Page:              page,
@@ -238,53 +242,60 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	religions, err := a.master.Religions(c.UserContext())
+	relOpts, majOpts, guruOpts, err := a.subjectOptions(c, nil)
 	if err != nil {
 		return err
 	}
-	relName := make(map[int16]string, len(religions))
-	for _, r := range religions {
-		relName[r.ID] = r.Name
+	relName, majName := optionNames(relOpts), optionNames(majOpts)
+	guruName := make(map[string]string, len(guruOpts))
+	for _, o := range guruOpts {
+		// Label pilihan memuat username dalam kurung; di tabel cukup namanya.
+		guruName[o.Value], _, _ = strings.Cut(o.Label, " (")
 	}
 	out := make([]web.TableRow, 0, len(rows))
 	for _, r := range rows {
-		names := make([]string, 0, len(r.ReligionIDs))
-		for _, id := range r.ReligionIDs {
-			if n, ok := relName[id]; ok {
-				names = append(names, n)
-			}
+		relIDs := make([]string, len(r.ReligionIDs))
+		for i, id := range r.ReligionIDs {
+			relIDs[i] = strconv.Itoa(int(id))
+		}
+		comps := map[string]templ.Component{}
+		if len(r.CorrectorIDs) == 0 {
+			comps["correctors"] = web.MissingText("Belum ada")
 		}
 		out = append(out, web.TableRow{
 			ID: r.ID.String(),
 			Cells: map[string]string{
 				"code":       r.Code,
 				"name":       r.Name,
-				"religions":  strings.Join(names, ", "),
-				"majors":     strconv.Itoa(len(r.MajorIDs)),
-				"correctors": strconv.Itoa(len(r.CorrectorIDs)),
+				"religions":  joinNames(relIDs, relName, "Semua"),
+				"majors":     joinNames(uuidStrings(r.MajorIDs), majName, "Semua"),
+				"correctors": joinNames(uuidStrings(r.CorrectorIDs), guruName, ""),
 			},
+			Comps: comps,
 		})
 	}
 	cfg := web.TableConfig{
-		Title:       "Mapel",
+		Title:       "Mata pelajaran",
 		BasePath:    paths.Admin + "/matpel",
 		CreateURL:   paths.Admin + "/matpel/baru",
 		CreatePerm:  "matpel.create",
-		CreateTitle: "Tambah mata pelajaran",
+		CreateTitle: "Tambah matpel",
 		Columns: []web.TableColumn{
 			{Key: "code", Label: "Kode", Mono: true},
 			{Key: "name", Label: "Nama"},
-			{Key: "religions", Label: "Agama"},
-			{Key: "majors", Label: "Jurusan", Align: "center"},
-			{Key: "correctors", Label: "Korektor", Align: "center"},
+			{Key: "religions", Label: "Agama", Wide: true},
+			{Key: "majors", Label: "Jurusan", Wide: true},
+			{Key: "correctors", Label: "Korektor"},
 		},
 		Rows:       out,
 		Selectable: true,
+		EmptyText:  "Belum ada mata pelajaran",
+		EmptyHint:  "Tambahkan satu per satu, atau impor sekaligus dari Excel.",
 		Actions: []web.TableAction{
 			{Label: "Ubah", Href: paths.Admin + "/matpel/{id}/edit", Perm: "matpel.update", Modal: true},
 		},
 		BulkActions: []web.TableAction{
-			{Label: "Hapus terpilih", Method: "delete", Perm: "matpel.delete", Danger: true},
+			{Label: "Hapus", Method: "delete", Perm: "matpel.delete", Danger: true},
 		},
 		Query:             q,
 		Page:              page,
@@ -296,18 +307,44 @@ func (a *App) handleSubjectList(c *fiber.Ctx) error {
 		CSRF:              csrf,
 		SearchPlaceholder: "Cari kode atau nama",
 		Uploads: []web.TableUpload{
-			{Label: "Import Excel", Title: "Import mata pelajaran", URL: paths.Admin + "/matpel/import", Template: paths.Admin + "/matpel/template", Perm: "matpel.create", Accept: ".xlsx"},
+			{Label: "Impor Excel", Title: "Impor mata pelajaran", URL: paths.Admin + "/matpel/import", Template: paths.Admin + "/matpel/template", Perm: "matpel.create", Accept: ".xlsx"},
 		},
 	}
 	if can("matpel.create") {
-		relOpts, majOpts, guruOpts, err := a.subjectOptions(c, nil)
-		if err != nil {
-			return err
-		}
 		cfg.CreateForm = web.SubjectFields("new", nil, relOpts, majOpts, guruOpts)
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.MasterPage("Mapel", view, groups, can, cfg))
+	return renderHTML(c, web.MasterPage("Matpel", view, groups, can, cfg))
+}
+
+func uuidStrings(ids []uuid.UUID) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = id.String()
+	}
+	return out
+}
+
+func optionNames(opts []web.CheckOption) map[string]string {
+	m := make(map[string]string, len(opts))
+	for _, o := range opts {
+		m[o.Value] = o.Label
+	}
+	return m
+}
+
+// joinNames menggabungkan nama dari id; none dipakai bila tidak ada pilihan.
+func joinNames(ids []string, names map[string]string, none string) string {
+	var out []string
+	for _, id := range ids {
+		if n := names[id]; n != "" {
+			out = append(out, n)
+		}
+	}
+	if len(out) == 0 {
+		return none
+	}
+	return strings.Join(out, ", ")
 }
 
 func (a *App) handleSubjectNew(c *fiber.Ctx) error {
@@ -500,7 +537,13 @@ func collectIDs(c *fiber.Ctx) []uuid.UUID {
 
 func masterErrMsg(err error) string {
 	if errors.Is(err, service.ErrValidation) {
-		return err.Error()
+		return validationMsg(err)
 	}
 	return "Gagal menyimpan data"
+}
+
+// validationMsg mengambil alasan dari galat validasi service, tanpa awalan
+// "input tidak valid".
+func validationMsg(err error) string {
+	return upperFirst(strings.TrimPrefix(err.Error(), service.ErrValidation.Error()+": "))
 }

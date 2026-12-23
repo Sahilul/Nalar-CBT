@@ -75,7 +75,7 @@
     boxes.forEach(function (b) { b.closest("tr").classList.toggle("is-sel", b.checked); });
   }
   function addMessage(text) {
-    $("[data-gm-list]", addForm).innerHTML = '<tr><td colspan="4" class="py-8 text-center text-slate-500">' + esc(text) + "</td></tr>";
+    $("[data-gm-list]", addForm).innerHTML = '<tr><td colspan="4" class="py-8 text-center text-slate-600">' + esc(text) + "</td></tr>";
   }
   function addLoad() {
     var q = $("[data-gm-q]", addForm).value.trim();

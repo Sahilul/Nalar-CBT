@@ -309,48 +309,78 @@
   });
   window.addEventListener("resize", closeOpen);
 
+  // okLabel: tombol Ya memakai kata kerja pertanyaannya ("Hapus group X").
+  function okLabel(q) {
+    var t = q.replace(/\?.*$/, "");
+    return t.length <= 24 ? t : t.split(" ")[0];
+  }
+  // fillSel mengisi {n} dan {nama} di pertanyaan dengan baris yang tercentang.
+  function fillSel(q, f) {
+    if (q.indexOf("{n}") < 0) return q;
+    var c = Array.prototype.slice.call(f ? f.elements : []).filter(function (x) { return x.name === "ids" && x.checked; });
+    var names = c.map(function (x) { return (x.getAttribute("aria-label") || "").replace(/^Pilih /, ""); }).filter(Boolean);
+    var more = names.length - 5, list = names.slice(0, 5).join(", ") + (more > 0 ? ", dan " + more + " lainnya" : "");
+    return q.replace("{n}", c.length).replace("{nama}", list ? list + "." : "").replace(/ {2,}/g, " ").trim();
+  }
+
   // Dialog pengganti confirm()/prompt() bawaan browser. Mengembalikan Promise.
   function dialog(opts) {
     return new Promise(function (resolve) {
       var ov = document.createElement("div");
       ov.className = "modal";
       ov.style.alignItems = "center";
+      // Pertanyaan ("Hapus group X? ...") menjadi judul, sisanya isi dialog.
+      var cut = opts.message.indexOf("? "), title = cut > 0 ? opts.message.slice(0, cut + 1) : "", text = cut > 0 ? opts.message.slice(cut + 2) : opts.message;
+      if (!title && text.length <= 60) { title = text; text = ""; }
       var card = document.createElement("div");
-      card.className = "card modal-card p-5";
-      card.style.maxWidth = "26rem";
-      card.setAttribute("role", "dialog");
+      card.className = "imp card";
+      card.setAttribute("role", opts.danger ? "alertdialog" : "dialog");
       card.setAttribute("aria-modal", "true");
-      var h = document.createElement("p");
-      h.className = "text-sm font-semibold text-slate-900";
-      h.textContent = opts.message;
+      card.setAttribute("aria-label", title || text);
+      var h = document.createElement("div");
+      h.className = "imp-head";
+      var h2 = document.createElement("h2");
+      h2.className = "imp-title";
+      h2.textContent = title || "Pemberitahuan";
+      h.appendChild(h2);
       card.appendChild(h);
+      var body = document.createElement("div");
+      body.className = "imp-body";
+      card.appendChild(body);
+      if (text) {
+        var p = document.createElement("p");
+        p.className = "whitespace-pre-line";
+        p.textContent = text;
+        body.appendChild(p);
+      }
       if (opts.detail) {
         var d = document.createElement("div");
-        d.className = "mt-2 max-h-60 overflow-auto whitespace-pre-line text-xs text-slate-600";
+        d.className = "gm-scroll mt-3 max-h-60! p-3 whitespace-pre-line";
         d.textContent = opts.detail;
-        card.appendChild(d);
+        body.appendChild(d);
       }
       var input = null;
       if (opts.prompt) {
         input = document.createElement("input");
-        input.className = "field mt-3 w-full";
+        input.className = "field w-full" + (text ? " mt-3" : "");
         input.type = opts.type || "text";
         input.value = opts.value == null ? "" : opts.value;
-        card.appendChild(input);
+        input.setAttribute("aria-label", title || text);
+        body.appendChild(input);
       }
       var row = document.createElement("div");
-      row.className = "mt-5 flex justify-end gap-2";
+      row.className = "imp-actions";
       var no = document.createElement("button");
       no.type = "button";
-      no.className = "btn btn-secondary btn-sm";
+      no.className = "btn";
       no.textContent = opts.cancelText || "Batal";
       var yes = document.createElement("button");
       yes.type = "button";
-      yes.className = "btn btn-sm " + (opts.danger ? "btn-danger" : "btn-primary");
-      yes.textContent = opts.okText || "Ya";
+      yes.className = "btn " + (opts.danger ? "btn-danger" : "btn-primary");
+      yes.textContent = opts.okText || okLabel(title || text);
       if (!opts.alert) row.appendChild(no);
       row.appendChild(yes);
-      card.appendChild(row);
+      body.appendChild(row);
       ov.appendChild(card);
       var opener = document.activeElement;
       document.body.appendChild(ov);
@@ -397,7 +427,9 @@
     confirm: function (message, o) { o = o || {}; o.message = message; return dialog(o); },
     alert: function (message, o) { o = o || {}; o.message = message; o.alert = true; o.okText = o.okText || "Tutup"; return dialog(o); },
     prompt: function (message, value, o) { o = o || {}; o.message = message; o.prompt = true; o.value = value; o.okText = o.okText || "Simpan"; return dialog(o); },
-    secretReset: secretReset
+    secretReset: secretReset,
+    // closePopup menutup popup umum ([data-modal]) yang memuat el.
+    closePopup: function (el) { var m = el.closest(".modal[data-modal]"); if (m) closeModal(m); }
   };
 
   // Form dengan data-confirm meminta konfirmasi lewat dialog kustom.
@@ -405,7 +437,8 @@
     var f = e.target;
     if (!f.matches || !f.matches("form[data-confirm]") || f._confirmed) return;
     e.preventDefault();
-    window.NalarUI.confirm(f.getAttribute("data-confirm"), { danger: true, okText: "Ya, lanjutkan" }).then(function (ok) {
+    var q = f.getAttribute("data-confirm");
+    window.NalarUI.confirm(q, { danger: true, okText: f.getAttribute("data-confirm-ok") }).then(function (ok) {
       if (!ok) return;
       f._confirmed = true;
       if (f.requestSubmit) f.requestSubmit(); else f.submit();
@@ -430,17 +463,18 @@
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("button[data-confirm]");
     if (!b || b._confirmed) return;
-    // data-confirm-ok mengganti teks tombol Ya untuk aksi selain hapus.
-    var okText = b.getAttribute("data-confirm-ok") || "Ya, hapus";
+    // data-confirm-ok mengganti teks tombol Ya; data-confirm-plain memakai
+    // tombol biasa untuk aksi yang tidak menghapus.
+    var o = { danger: !b.hasAttribute("data-confirm-plain"), okText: b.getAttribute("data-confirm-ok") };
     // Tombol contoh (Acuan UI) tanpa form: cukup tampilkan dialognya.
     if (b.type !== "submit") {
-      window.NalarUI.confirm(b.getAttribute("data-confirm"), { danger: true, okText: okText });
+      window.NalarUI.confirm(b.getAttribute("data-confirm"), o);
       return;
     }
     var f = b.form;
     if (!f) return;
     e.preventDefault();
-    window.NalarUI.confirm(b.getAttribute("data-confirm"), { danger: true, okText: okText }).then(function (ok) {
+    window.NalarUI.confirm(fillSel(b.getAttribute("data-confirm"), f), o).then(function (ok) {
       if (!ok) return;
       if (f.requestSubmit) f.requestSubmit(b); else { b._confirmed = true; b.click(); }
     });
@@ -548,7 +582,16 @@
     card.querySelectorAll("[data-selcount]").forEach(function (el) { el.textContent = n; });
     card.querySelectorAll("[data-needs-selection]").forEach(function (b) { b.disabled = n === 0; });
     card.querySelectorAll("[data-select-all]").forEach(function (a) { if (!n) a.checked = false; });
+    card.querySelectorAll("[data-bulk-bar]").forEach(function (b) { b.hidden = n === 0; });
   }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-clear-selection]"), card = b && b.closest(".card");
+    if (!card) return;
+    card.querySelectorAll("input[type=checkbox][name=ids]:checked").forEach(function (c) { c.checked = false; });
+    syncSelection(card);
+    var all = card.querySelector("[data-select-all]");
+    if (all) all.focus();
+  });
   document.addEventListener("change", function (e) {
     var t = e.target;
     if (!t.matches || !t.matches("[data-select-all], input[type=checkbox][name=ids]")) return;
@@ -634,16 +677,90 @@
   });
   // Dialog "Tambah": form create di modal, dikirim via fetch (X-Nalar-Modal)
   // agar galat validasi tampil di dalam modal tanpa memuat ulang halaman.
-  function createModal(el) { var w = el.closest("[data-create]"); return w && w.querySelector("[data-create-modal]"); }
+  // data-create-open="id" membuka modal ber-id itu di luar wadah tombolnya.
+  function createModal(el) { var id = el.getAttribute("data-create-open"); if (id) return document.getElementById(id); var w = el.closest("[data-create]"); return w && w.querySelector("[data-create-modal]"); }
   function createErr(m, msg) {
     var box = m.querySelector("[data-create-err]");
+    if (!box) return;
     box.textContent = msg || "";
     box.hidden = !msg;
   }
+  // Galat per isian: pesan di bawah kolomnya, kolom ditandai aria-invalid.
+  // Atribut novalidate di form mematikan gelembung bawaan browser.
+  function fieldLabel(el) {
+    var l = el.labels && el.labels[0];
+    return l ? l.textContent.trim().replace(/\s+/g, " ") : "";
+  }
+  function fieldErr(el, msg) {
+    var dd = el.closest(".dd"), box = dd || el, id = (el.id || el.name) + "-galat", p = document.getElementById(id);
+    [el, dd && dd.querySelector(".dd-btn")].forEach(function (x) {
+      if (!x) return;
+      if (msg) { x.setAttribute("aria-invalid", "true"); x.setAttribute("aria-errormessage", id); }
+      else { x.removeAttribute("aria-invalid"); x.removeAttribute("aria-errormessage"); }
+    });
+    if (!msg) { if (p) p.remove(); return; }
+    if (!p) {
+      p = document.createElement("p");
+      p.id = id;
+      p.className = "field-err";
+      box.parentNode.insertBefore(p, box.nextSibling);
+    }
+    p.textContent = msg;
+  }
+  function fieldMsg(el) {
+    var v = el.validity, name = fieldLabel(el).toLowerCase() || "isian ini";
+    if (v.valueMissing) return (el.tagName === "SELECT" || el.type === "radio" || el.type === "checkbox" ? "Pilih " : "Isi ") + name + ".";
+    if (v.tooShort) return "Paling sedikit " + el.minLength + " huruf.";
+    if (v.rangeUnderflow) return "Paling kecil " + el.min + ".";
+    if (v.rangeOverflow) return "Paling besar " + el.max + ".";
+    if (v.badInput) return "Isi dengan angka.";
+    return el.title || "Isian ini belum sesuai.";
+  }
+  function clearFieldErrs(f) {
+    f.querySelectorAll("[aria-errormessage]:not(.dd-btn)").forEach(function (el) { fieldErr(el, ""); });
+  }
+  function focusField(el) {
+    var dd = el.closest(".dd");
+    (dd ? dd.querySelector(".dd-btn") : el).focus();
+  }
+  // checkFields menandai isian yang salah; true bila semuanya benar.
+  function checkFields(f, m) {
+    clearFieldErrs(f);
+    var bad = Array.prototype.slice.call(f.elements).filter(function (el) { return el.willValidate && el.name && !el.checkValidity(); });
+    if (!bad.length) return true;
+    bad.forEach(function (el) { fieldErr(el, fieldMsg(el)); });
+    createErr(m, "Belum tersimpan. Perbaiki " + bad.length + " isian di bawah.");
+    focusField(bad[0]);
+    return false;
+  }
+  // serverErr memasang pesan server di kolom yang disebut pesan itu, atau di
+  // atas form bila tidak ada yang cocok.
+  function serverErr(f, m, msg) {
+    var low = msg.toLowerCase();
+    var hit = Array.prototype.slice.call(f.elements).filter(function (el) {
+      var l = el.willValidate && el.type !== "checkbox" && el.type !== "radio" ? fieldLabel(el).toLowerCase() : "";
+      return l && low.indexOf(l) === 0;
+    }).sort(function (a, b) { return fieldLabel(b).length - fieldLabel(a).length; })[0];
+    if (hit) {
+      fieldErr(hit, msg);
+      createErr(m, "Belum tersimpan. Perbaiki 1 isian di bawah.");
+      focusField(hit);
+      return;
+    }
+    createErr(m, msg);
+    var first = f.querySelector("input:not([type=hidden])");
+    if (first) first.focus();
+  }
+  ["input", "change"].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+      if (e.target.hasAttribute && e.target.hasAttribute("aria-errormessage")) fieldErr(e.target, "");
+    });
+  });
   function closeCreate(m) {
     if (m.hasAttribute("data-create-busy")) return;
     m.classList.add("hidden");
-    m.querySelector("form").reset();
+    var f = m.querySelector("form");
+    if (f) { f.reset(); clearFieldErrs(f); }
     createErr(m, "");
     if (m._opener) m._opener.focus();
   }
@@ -692,10 +809,11 @@
       return r.text();
     }).then(function (html) {
       a.removeAttribute("data-edit-busy");
-      var m = editModal();
+      var m = editModal(), from = m.contains(a) ? m._opener : a;
       m.innerHTML = html;
-      if (!m.querySelector("[data-create-form]")) throw new Error("bukan form");
-      m._opener = a;
+      if (!m.querySelector(".imp")) throw new Error("bukan isi modal");
+      if (window.NalarEditor) window.NalarEditor.init(m);
+      m._opener = from;
       m.classList.remove("hidden");
       if (m.querySelector("[data-row-filter]")) rowFilter(m.querySelector(".card"));
       var first = m.querySelector(".imp-body input:not([type=hidden]):not([readonly]), .imp-body select, .imp-body textarea");
@@ -712,6 +830,7 @@
     var btn = f.querySelector("[data-create-submit]");
     var label = btn.innerHTML;
     createErr(m, "");
+    if (!checkFields(f, m)) return;
     btn.disabled = true;
     btn.textContent = "Menyimpan...";
     m.setAttribute("data-create-busy", "");
@@ -746,10 +865,8 @@
           location.href = u.toString();
           return;
         }
-        createErr(m, j.error || "Gagal menyimpan data.");
         done();
-        var first = f.querySelector("input:not([type=hidden])");
-        if (first) first.focus();
+        serverErr(f, m, j.error || "Gagal menyimpan data.");
       });
     }).catch(function () {
       createErr(m, "Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.");
@@ -883,7 +1000,8 @@
     m._opener = opener || null;
     m.classList.remove("hidden");
     document.body.style.overflow = "hidden";
-    var f = m.querySelector("[aria-current]") || m.querySelector("a[href],button:not([disabled]),input,select,textarea");
+    var f = m.querySelector("[aria-current]") || m.querySelector(".imp-body :is(input:not([type=hidden]),select,textarea,.dd-btn)") ||
+      m.querySelector("a[href],button:not([disabled])");
     if (f) f.focus();
   }
   function closeModal(m) {
@@ -915,6 +1033,32 @@
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
 
+  // Form bank soal: nomor tiap tipe, jumlah, dan peta nomor mengikuti isian.
+  function syncComp(f) {
+    var n = 0, w = 0, map = f.querySelector("[data-comp-map]");
+    map.textContent = "";
+    f.querySelectorAll("[data-comp-row]").forEach(function (tr) {
+      var c = Math.max(0, parseInt(tr.querySelector("[data-comp-max]").value, 10) || 0);
+      w += parseFloat(tr.querySelector("[data-comp-weight]").value) || 0;
+      var from = n + 1, to = n + c;
+      tr.querySelector("[data-comp-range]").textContent = !c ? "-" : c === 1 ? String(from) : from + " sampai " + to;
+      n = to;
+      if (!c) return;
+      var box = document.createElement("div"), nums = document.createElement("span");
+      box.appendChild(document.createElement("strong")).textContent = tr.getAttribute("data-name");
+      nums.className = "comp-nums";
+      for (var i = from; i <= Math.min(to, from + 199); i++) nums.appendChild(document.createElement("i")).textContent = i;
+      box.appendChild(nums);
+      map.appendChild(box);
+    });
+    f.querySelector("[data-comp-total]").textContent = n;
+    f.querySelector("[data-comp-wsum]").textContent = Math.round(w * 100) / 100 + "%";
+  }
+  document.addEventListener("input", function (e) {
+    var f = e.target.closest && e.target.closest("[data-comp]");
+    if (f && e.target.matches("[data-comp-max],[data-comp-weight]")) syncComp(f);
+  });
+
   // Isian angka: nol di depan dibuang saat mengetik (0 lalu 10 jadi 10,
   // bukan 010), dan nilai 0 terpilih saat diklik supaya langsung tertimpa.
   document.addEventListener("input", function (e) {
@@ -929,6 +1073,12 @@
     if (el.matches && el.matches('input[type="number"]') && el.value === "0") {
       setTimeout(function () { el.select(); }, 0);
     }
+  });
+
+  // Input berkas yang langsung mengirim formnya begitu berkas dipilih.
+  document.addEventListener("change", function (e) {
+    var i = e.target;
+    if (i.matches && i.matches("input[type=file][data-auto-submit]") && i.files.length) i.form.submit();
   });
 
   // Select navigasi (mis. baris per halaman): nilai option adalah URL tujuan.
@@ -997,8 +1147,55 @@
     d.querySelector("summary").focus();
   }, true);
 
+  // Menu samping: di HP dibuka tombol Menu sebagai layar penuh. Isi halaman
+  // dibuat inert selama menu terbuka supaya fokus tidak lolos ke belakang.
+  function initSide() {
+    var side = document.querySelector("[data-side]"), openBtn = document.querySelector("[data-side-open]");
+    if (!side || !openBtn) return;
+    var rest = [document.querySelector("[data-side-rest]"), openBtn.closest(".adm-bar")];
+    var wide = window.matchMedia("(min-width: 1024px)");
+    function set(open, keepFocus) {
+      if (open === side.hasAttribute("data-open")) return;
+      side.toggleAttribute("data-open", open);
+      openBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      rest.forEach(function (el) { if (el) el.inert = open; });
+      document.documentElement.classList.toggle("overflow-hidden", open);
+      if (keepFocus) return;
+      if (open) side.querySelector("[data-side-close]").focus(); else openBtn.focus();
+    }
+    openBtn.addEventListener("click", function () { set(true); });
+    side.addEventListener("click", function (e) {
+      if (e.target.closest("[data-side-close]")) set(false);
+      else if (e.target.closest("a[data-edit-open]")) set(false, true);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || !side.hasAttribute("data-open")) return;
+      e.preventDefault();
+      set(false);
+    }, true);
+    wide.addEventListener("change", function () { if (wide.matches) set(false, true); });
+    var cur = side.querySelector("[aria-current]"), box = side.querySelector(".side-scroll");
+    if (cur && box && cur.offsetTop + cur.offsetHeight > box.clientHeight) cur.scrollIntoView({ block: "center" });
+  }
+
+  // Jam server di bilah atas berjalan dari waktu saat halaman dirender, bukan
+  // jam laptop yang membukanya.
+  function initClock() {
+    var el = document.querySelector("[data-server-clock]");
+    if (!el) return;
+    var base = new Date(el.getAttribute("data-server-clock")).getTime(), t0 = performance.now();
+    if (isNaN(base)) return;
+    function two(n) { return (n < 10 ? "0" : "") + n; }
+    setInterval(function () {
+      var d = new Date(base + performance.now() - t0);
+      el.textContent = two(d.getHours()) + "." + two(d.getMinutes()) + "." + two(d.getSeconds());
+    }, 1000);
+  }
+
   function init() {
     scan(document);
+    initSide();
+    initClock();
     new MutationObserver(function (muts) {
       muts.forEach(function (m) {
         m.addedNodes.forEach(function (n) { if (n.nodeType === 1) scan(n); });

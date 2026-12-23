@@ -141,7 +141,7 @@ func (a *App) handleGroupImport(c *fiber.Ctx) error {
 			return err
 		}
 		if len(ids) == 0 {
-			errs = append(errs, excel.RowError{Row: r.Number, Message: "no ujian " + no + " tidak ditemukan"})
+			errs = append(errs, excel.RowError{Row: r.Number, Message: "nomor ujian " + no + " tidak ditemukan"})
 			continue
 		}
 		if err := a.master.AddGroupMembers(ctx, gid, ids); err != nil {

@@ -58,6 +58,21 @@ var iconPaths = map[string]string{
 	"send":      `<path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>`,
 	"pause":     `<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>`,
 	"filter":    `<path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/>`,
+	"tick":      `<path d="M5 12.5l4.5 4.5L19 7.5"/>`,
+	"bullets":   `<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>`,
+	"numbers":   `<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 5l1.5-1v5M4 13.5h2.5L4 17h2.5"/>`,
+	"alignl":    `<path d="M4 6h16M4 12h10M4 18h13"/>`,
+	"alignc":    `<path d="M4 6h16M7 12h10M5.5 18h13"/>`,
+	"alignr":    `<path d="M4 6h16M10 12h10M7 18h13"/>`,
+	"sigma":     `<path d="M17 6V5H6l6 7-6 7h11v-1"/>`,
+	"audio":     `<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/>`,
+	"spark":     `<path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/>`,
+	"copy":      `<path d="M9 9h11v11H9z"/><path d="M5 15H4V4h11v1"/>`,
+	"message":   `<path d="M4 4.5h16v12h-9l-4 4v-4H4z"/>`,
+	"warn":      `<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/>`,
+	"unlock":    `<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 7.6-1.7"/>`,
+	"menu":      `<path d="M4 6h16M4 12h16M4 18h16"/>`,
+	"expand":    `<path d="M14 4h6v6M20 4l-7 7"/><path d="M10 20H4v-6M4 20l7-7"/>`,
 	"rotate":    `<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/>`,
 }
 
@@ -68,7 +83,7 @@ func iconSVG(name, class string) string {
 		p = `<circle cx="12" cy="12" r="8"/>`
 	}
 	var b strings.Builder
-	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="`)
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true" class="`)
 	b.WriteString(class)
 	b.WriteString(`">`)
 	b.WriteString(p)

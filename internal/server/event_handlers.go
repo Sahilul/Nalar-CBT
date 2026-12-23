@@ -87,12 +87,16 @@ func (a *App) handleEventList(c *fiber.Ctx) error {
 				"status":    status,
 			},
 			Badge: map[string]string{"status": status},
+			Comps: map[string]templ.Component{
+				"name": web.LinkCell(paths.Admin+"/event/"+e.ID.String(), e.Name),
+			},
 		})
 	}
 	total := len(rows)
 	rows, page, per := pageTableRows(c, rows)
 	cfg := web.TableConfig{
 		Title:             "Event",
+		Subtitle:          "Kegiatan ujian. Di dalamnya ada ruang dan jadwal.",
 		BasePath:          paths.Admin + "/event",
 		CreateURL:         paths.Admin + "/event/baru",
 		CreatePerm:        "event.create",
@@ -102,7 +106,7 @@ func (a *App) handleEventList(c *fiber.Ctx) error {
 		Rows:              rows,
 		Actions:           eventActions(),
 		Selectable:        can("event.delete"),
-		BulkActions:       []web.TableAction{{Label: "Hapus terpilih", Method: "POST", Perm: "event.delete", Danger: true}},
+		BulkActions:       []web.TableAction{{Label: "Hapus", Method: "POST", Perm: "event.delete", Danger: true}},
 		Query:             q,
 		Page:              page,
 		PerPage:           per,
@@ -112,39 +116,55 @@ func (a *App) handleEventList(c *fiber.Ctx) error {
 		Error:             c.Query("err"),
 		CSRF:              csrf,
 		EmptyText:         "Belum ada event",
-		SearchPlaceholder: "Cari kode atau nama event",
+		EmptyHint:         "Tambah event dulu, lalu buat ruang dan jadwal di dalamnya.",
+		SearchPlaceholder: "Cari kode atau nama",
 	}
 	return renderHTML(c, web.EventListPage(sess, groups, can, cfg))
 }
 
 func eventColumns() []web.TableColumn {
 	return []web.TableColumn{
-		{Key: "code", Label: "Kode", Mono: true, Nowrap: true},
+		{Key: "code", Label: "Kode", Mono: true, Nowrap: true, Wide: true},
 		{Key: "name", Label: "Nama"},
-		{Key: "period", Label: "Periode", Nowrap: true},
-		{Key: "rooms", Label: "Ruang", Align: "right"},
-		{Key: "schedules", Label: "Jadwal", Align: "right"},
+		{Key: "period", Label: "Periode"},
+		{Key: "rooms", Label: "Ruang", Align: "right", Wide: true},
+		{Key: "schedules", Label: "Jadwal", Align: "right", Wide: true},
 		{Key: "status", Label: "Status"},
 	}
 }
 
 func eventActions() []web.TableAction {
 	return []web.TableAction{
-		{Label: "Detail", Href: paths.Admin + "/event/{id}", Perm: "event.view"},
+		{Label: "Ruang", Href: paths.Admin + "/event/{id}", Perm: "event.view"},
 		{Label: "Ubah", Href: paths.Admin + "/event/{id}/edit", Perm: "event.update", Modal: true},
 	}
 }
 
-func eventPeriod(e service.Event) string {
-	start := "-"
-	end := "-"
-	if e.StartsOn != nil {
-		start = e.StartsOn.Format("2006-01-02")
+func eventPeriod(e service.Event) string { return dateRange(e.StartsOn, e.EndsOn) }
+
+// dateRange menulis rentang tanggal seringkas mungkin, mis. "21 sampai 24
+// Desember 2026".
+func dateRange(from, to *time.Time) string {
+	switch {
+	case from == nil && to == nil:
+		return "Tanggal belum diisi"
+	case from == nil:
+		return "Sampai " + web.TanggalPanjangID(*to)
+	case to == nil:
+		return "Mulai " + web.TanggalPanjangID(*from)
 	}
-	if e.EndsOn != nil {
-		end = e.EndsOn.Format("2006-01-02")
+	end := web.TanggalPanjangID(*to)
+	start := web.TanggalPanjangID(*from)
+	if start == end {
+		return end
 	}
-	return start + " s.d. " + end
+	if from.Year() == to.Year() {
+		start = strings.TrimSuffix(start, " "+strconv.Itoa(from.Year()))
+		if from.Month() == to.Month() {
+			start = strconv.Itoa(from.Day())
+		}
+	}
+	return start + " sampai " + end
 }
 
 func (a *App) handleEventNew(c *fiber.Ctx) error {
@@ -221,11 +241,15 @@ func (a *App) handleEventDetail(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	sessions, err := a.events.ListSessions(c.UserContext())
+	schedules, err := a.events.ListSchedules(c.UserContext(), id.String())
 	if err != nil {
 		return err
 	}
-	v := web.EventDetailView{Event: *eventViewFromService(e)}
+	withoutRoom, err := a.events.CountStudentsWithoutRoom(c.UserContext(), id)
+	if err != nil {
+		return err
+	}
+	v := web.EventDetailView{Event: *eventViewFromService(e), Period: eventPeriod(*e), Schedules: int64(len(schedules)), WithoutRoom: withoutRoom}
 	for _, r := range rooms {
 		v.Rooms = append(v.Rooms, web.RoomFormView{
 			ID:          r.ID.String(),
@@ -235,9 +259,6 @@ func (a *App) handleEventDetail(c *fiber.Ctx) error {
 			Location:    r.Location,
 			MemberCount: r.MemberCount,
 		})
-	}
-	for _, s := range sessions {
-		v.Sessions = append(v.Sessions, sessionView(s))
 	}
 	v.Flash = c.Query("ok")
 	return renderHTML(c, web.EventDetailPage(sess, groups, can, v, c.Query("err"), csrf))
@@ -275,12 +296,16 @@ func (a *App) handleRoomCreate(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "event tidak ditemukan")
 	}
+	back := paths.Admin + "/event/" + eventID.String()
 	capacity, _ := strconv.ParseInt(c.FormValue("capacity"), 10, 32)
 	if _, err := a.events.CreateRoom(c.UserContext(), eventID, c.FormValue("name"), int32(capacity), c.FormValue("location")); err != nil { //nolint:gosec // dibatasi ParseInt 32 bit
-		return c.Redirect(paths.Admin+"/event/"+eventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+		if fromModal(c) {
+			return modalFail(c, eventErrMsg(err))
+		}
+		return c.Redirect(back+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
 	a.audit(c, "event.room.create", eventID.String(), nil)
-	return c.Redirect(paths.Admin+"/event/"+eventID.String()+"?ok="+url.QueryEscape("Ruang ditambahkan"), fiber.StatusSeeOther)
+	return createDone(c, back+"?ok="+url.QueryEscape("Ruang ditambahkan"))
 }
 
 func (a *App) handleRoomDelete(c *fiber.Ctx) error {
@@ -502,7 +527,7 @@ func eventErrMsg(err error) string {
 	case errors.Is(err, service.ErrNotFound):
 		return "Data tidak ditemukan"
 	case errors.Is(err, service.ErrValidation):
-		return upperFirst(strings.TrimPrefix(err.Error(), service.ErrValidation.Error()+": "))
+		return validationMsg(err)
 	default:
 		return "Gagal menyimpan data"
 	}
@@ -560,33 +585,38 @@ func (a *App) handleScheduleList(c *fiber.Ctx) error {
 		rows = append(rows, web.TableRow{
 			ID: s.ID.String(),
 			Cells: map[string]string{
-				"event":    s.EventName,
-				"date":     scheduleDate(s),
-				"time":     s.StartTime,
 				"name":     s.Name,
-				"session":  scheduleSessionName(s),
 				"room":     scheduleRoomName(s),
 				"duration": strconv.FormatInt(int64(s.DurationMin), 10) + " menit",
-				"bank":     scheduleBank(s),
 			},
 			Comps: map[string]templ.Component{
+				"when":    web.ScheduleWhenCell(scheduleDate(s), strings.ReplaceAll(s.StartTime, ":", ".")),
 				"session": web.ScheduleSessionMenu(s.ID.String(), open, s.SessionName, sessOpts, canOpen),
-				"name":    web.ScheduleNameCell(s.Name, scheduleRetakeBadge(s)),
+				"name":    web.ScheduleNameCell(s.Name, scheduleBank(s)+", "+s.EventName, scheduleRetakeBadge(s)),
 			},
 		})
 	}
 	total := len(rows)
 	rows, page, per := pageTableRows(c, rows)
+	bulk := web.ScheduleBulkView{CSRF: csrf, EventFilter: eventID, Total: len(all), Back: c.OriginalURL(), Sessions: sessOpts}
+	events, _ := a.events.ListEvents(c.UserContext(), "")
+	for _, e := range events {
+		if e.ID.String() == eventID {
+			bulk.EventLabel = e.Name
+		}
+		bulk.Targets = append(bulk.Targets, web.SelectOption{Value: e.ID.String(), Label: e.Name})
+	}
 	cfg := web.TableConfig{
-		Title:             "Jadwal ujian",
+		Title:             "Jadwal",
 		BasePath:          paths.Admin + "/jadwal",
 		CreateURL:         paths.Admin + "/jadwal/baru",
 		CreatePerm:        "jadwal.create",
+		CreateTitle:       "Tambah jadwal",
 		Columns:           scheduleColumns(),
 		Rows:              rows,
 		Actions:           scheduleActions(),
 		Selectable:        can("jadwal.delete") || canOpen,
-		BulkActions:       []web.TableAction{{Label: "Hapus terpilih", Method: "POST", Perm: "jadwal.delete", Danger: true}},
+		BulkActions:       []web.TableAction{{Label: "Hapus", Method: "POST", Perm: "jadwal.delete", Danger: true}},
 		Query:             c.Query("q"),
 		Page:              page,
 		PerPage:           per,
@@ -596,34 +626,30 @@ func (a *App) handleScheduleList(c *fiber.Ctx) error {
 		Error:             c.Query("err"),
 		CSRF:              csrf,
 		EmptyText:         "Belum ada jadwal",
-		SearchPlaceholder: "Cari nama jadwal",
+		EmptyHint:         "Siapkan event, group, dan bank soal dulu, lalu tambah jadwal.",
+		SearchPlaceholder: "Cari jadwal",
 		Filters: []web.TableFilter{
 			{Name: "event_id", Label: "event", Value: eventID, Options: a.eventFilterOpts(c)},
-			{Name: "status", Label: "status", Value: status, Options: []web.SelectOption{{Value: "dibuka", Label: "Sesi dibuka"}, {Value: "tertutup", Label: "Tertutup"}}},
-			{Name: "tanggal", Label: "Tanggal ujian", Type: "date", Value: date},
+			{Name: "status", Label: "sesi", Value: status, Options: []web.SelectOption{{Value: "dibuka", Label: "Dibuka"}, {Value: "tertutup", Label: "Tertutup"}}},
+			{Name: "tanggal", Label: "Tanggal", Type: "date", Value: date},
 		},
 	}
-	bulk := web.ScheduleBulkView{EventFilter: eventID, Total: len(all), Back: c.OriginalURL(), Sessions: sessOpts}
-	events, _ := a.events.ListEvents(c.UserContext(), "")
-	for _, e := range events {
-		if e.ID.String() == eventID {
-			bulk.EventLabel = e.Name
-		}
-		bulk.Targets = append(bulk.Targets, web.SelectOption{Value: e.ID.String(), Label: e.Name})
+	if canOpen {
+		cfg.BulkExtra = web.ScheduleBulkActions(bulk)
+	}
+	if can("jadwal.delete") {
+		cfg.HeadExtra = web.ScheduleMoreMenu(bulk)
 	}
 	return renderHTML(c, web.ScheduleListPage(sess, groups, can, cfg, bulk))
 }
 
 func scheduleColumns() []web.TableColumn {
 	return []web.TableColumn{
-		{Key: "date", Label: "Tanggal", Nowrap: true},
-		{Key: "time", Label: "Jam", Nowrap: true},
-		{Key: "name", Label: "Nama"},
-		{Key: "event", Label: "Event"},
-		{Key: "bank", Label: "Bank soal", Nowrap: true},
-		{Key: "session", Label: "Sesi", Nowrap: true},
-		{Key: "room", Label: "Ruang"},
-		{Key: "duration", Label: "Durasi", Nowrap: true},
+		{Key: "when", Label: "Waktu", Nowrap: true},
+		{Key: "name", Label: "Jadwal"},
+		{Key: "room", Label: "Ruang", Wide: true},
+		{Key: "duration", Label: "Durasi", Nowrap: true, Wide: true},
+		{Key: "session", Label: "Sesi dibuka"},
 	}
 }
 
@@ -632,14 +658,14 @@ func scheduleRetakeBadge(s service.Schedule) string {
 	if !s.RetakeEnabled {
 		return ""
 	}
-	return "Ulang · KKM " + fmtScore(s.KKM)
+	return "Ulang, KKM " + fmtScore(s.KKM)
 }
 
 // scheduleBank menulis kode bank soal jadwal. Jadwal lama bisa punya lebih
 // dari satu bank; yang tampil bank pertama beserta jumlah sisanya.
 func scheduleBank(s service.Schedule) string {
 	if s.BankCode == "" {
-		return "-"
+		return "Tanpa bank soal"
 	}
 	if s.PartCount > 1 {
 		return s.BankCode + " +" + strconv.FormatInt(s.PartCount-1, 10)
@@ -647,16 +673,25 @@ func scheduleBank(s service.Schedule) string {
 	return s.BankCode
 }
 
-// scheduleDate menulis tanggal ujian, mis. "Kam, 05-12-2026".
+// scheduleDate menulis tanggal ujian, mis. "Sel 22 Des". Tahun ditulis bila
+// bukan tahun berjalan.
 func scheduleDate(s service.Schedule) string {
 	if s.ExamDate == nil {
-		return "-"
+		return "Tanpa tanggal"
 	}
-	return indoDay(s.ExamDate.Weekday()) + ", " + s.ExamDate.Format("02-01-2006")
+	out := indoDay(s.ExamDate.Weekday()) + " " + strconv.Itoa(s.ExamDate.Day()) + " " + indoMonth(s.ExamDate.Month())
+	if s.ExamDate.Year() != time.Now().Year() {
+		out += " " + strconv.Itoa(s.ExamDate.Year())
+	}
+	return out
 }
 
 func indoDay(d time.Weekday) string {
 	return [...]string{"Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"}[d]
+}
+
+func indoMonth(m time.Month) string {
+	return [...]string{"Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"}[m-1]
 }
 
 func scheduleActions() []web.TableAction {
@@ -666,16 +701,9 @@ func scheduleActions() []web.TableAction {
 	}
 }
 
-func scheduleSessionName(s service.Schedule) string {
-	if s.SessionName == "" {
-		return "Tertutup"
-	}
-	return s.SessionName + " dibuka"
-}
-
 func scheduleRoomName(s service.Schedule) string {
 	if s.RoomName == "" {
-		return "Semua"
+		return "Semua ruang"
 	}
 	return s.RoomName
 }
@@ -853,6 +881,9 @@ func (a *App) renderScheduleForm(c *fiber.Ctx, s *web.ScheduleFormView, errMsg s
 		if e.ID.String() == s.EventID {
 			s.EventStartsOn, s.EventEndsOn = dateInput(e.StartsOn), dateInput(e.EndsOn)
 			s.EventName = e.Name
+			if e.StartsOn != nil && e.EndsOn != nil {
+				s.EventPeriod = eventPeriod(e)
+			}
 		}
 	}
 	var roomOpts []web.SelectOption
@@ -875,9 +906,9 @@ func (a *App) renderScheduleForm(c *fiber.Ctx, s *web.ScheduleFormView, errMsg s
 	for _, id := range s.GroupIDs {
 		picked[id] = true
 	}
-	groupOpts := make([]web.SelectOption, 0, len(grpList))
+	groupOpts := make([]web.GroupPick, 0, len(grpList))
 	for _, g := range grpList {
-		groupOpts = append(groupOpts, web.SelectOption{Value: g.ID.String(), Label: g.Name, Selected: picked[g.ID.String()]})
+		groupOpts = append(groupOpts, web.GroupPick{ID: g.ID.String(), Name: g.Name, Members: g.MemberCount, Selected: picked[g.ID.String()]})
 	}
 	banks, err := a.banks.List(c.UserContext(), service.BankFilter{})
 	if err != nil {

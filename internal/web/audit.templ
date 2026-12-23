@@ -21,62 +21,40 @@ templ AuditPage(sess SessionView, groups []NavGroup, can CanFunc, rows []AuditRo
 }
 
 templ auditBody(rows []AuditRow, q string, page int, total int64, perPage int) {
-	<div>
-		<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-			<h1 class="page-title">Audit log</h1>
-			<span class="text-sm font-semibold text-slate-500">{ fmtInt(int(total)) } entri</span>
-		</div>
-		<div class="card overflow-hidden">
-			<div class="border-b border-slate-100 px-5 py-4">
-				<form method="get" action={ templ.SafeURL(paths.Admin + "/audit") } data-autosearch class="max-w-md">
-					<label class="relative block">
-						<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
-							@templ.Raw(iconSVG("search", "size-[18px]"))
-						</span>
-						<input type="text" name="q" value={ q } placeholder="Cari username atau aksi" class="field w-full pl-10" autocomplete="off" aria-label="Cari"/>
-					</label>
-				</form>
-			</div>
-			<div class="overflow-x-auto">
-				<table class="min-w-full divide-y divide-slate-100 text-left">
-					<thead>
+	@pageHead("Audit log", int(total), "Siapa melakukan apa. Catatan ini tidak bisa diubah.")
+	<form method="get" action={ templ.SafeURL(paths.Admin + "/audit") } data-autosearch class="filters">
+		<label class="search">
+			<span class="sr-only">Cari username atau aksi</span>
+			@templ.Raw(iconSVG("search", ""))
+			<input type="search" name="q" value={ q } class="field field-sm" placeholder="Cari username atau aksi" autocomplete="off"/>
+		</label>
+	</form>
+	if len(rows) == 0 {
+		if q != "" {
+			<p class="alert">Tidak ada catatan yang cocok dengan pencarian ini.</p>
+		} else {
+			@emptyPanel("Belum ada catatan", "Setiap perubahan data oleh pengguna akan tercatat di sini.") {
+			}
+		}
+	} else {
+		<div class="overflow-x-auto">
+			<table class="audit-table min-w-full text-left">
+				<thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th class="audit-more">ID data</th><th class="audit-more">IP</th></tr></thead>
+				<tbody>
+					for _, r := range rows {
 						<tr>
-							<th>Waktu</th>
-							<th>Pengguna</th>
-							<th>Aksi</th>
-							<th>Entitas</th>
-							<th>ID</th>
-							<th>IP</th>
+							<td class="font-mono whitespace-nowrap">{ r.CreatedAt }</td>
+							<td class="font-mono font-bold">{ r.Username }</td>
+							<td><strong>{ auditLabel(r.Action) }</strong><span class="block font-mono text-sm text-slate-600">{ r.Action }</span></td>
+							<td class="audit-more font-mono text-sm text-slate-600">{ r.EntityID }</td>
+							<td class="audit-more font-mono whitespace-nowrap">{ r.IP }</td>
 						</tr>
-					</thead>
-					<tbody class="divide-y divide-slate-100">
-						if len(rows) == 0 {
-							<tr>
-								<td colspan="6" class="py-10 text-center text-slate-500">
-									if q != "" {
-										Tidak ada log yang cocok dengan pencarian ini.
-									} else {
-										Belum ada log. Setiap perubahan data oleh admin akan tercatat di sini.
-									}
-								</td>
-							</tr>
-						}
-						for _, r := range rows {
-							<tr>
-								<td class="whitespace-nowrap font-mono text-slate-600">{ r.CreatedAt }</td>
-								<td class="font-bold text-slate-900">{ r.Username }</td>
-								<td><span class="badge">{ r.Action }</span></td>
-								<td class="text-slate-600">{ r.Entity }</td>
-								<td class="font-mono text-xs text-slate-500">{ r.EntityID }</td>
-								<td class="font-mono text-slate-500">{ r.IP }</td>
-							</tr>
-						}
-					</tbody>
-				</table>
-			</div>
-			<div class="border-t border-slate-100 px-5 py-3.5">
-				@pagerSized(page, total, perPage, paths.Admin + "/audit?"+url.Values{"q": {q}}.Encode())
-			</div>
+					}
+				</tbody>
+			</table>
 		</div>
-	</div>
+		<div class="list-foot">
+			@pagerSized(page, total, perPage, paths.Admin + "/audit?"+url.Values{"q": {q}}.Encode())
+		</div>
+	}
 }

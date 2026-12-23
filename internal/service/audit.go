@@ -18,7 +18,7 @@ type AuditEntry struct {
 	EntityID  string
 	IP        string
 	UserAgent string
-	CreatedAt string
+	CreatedAt time.Time
 }
 
 // AuditService membaca log audit.
@@ -62,7 +62,7 @@ func (s *AuditService) List(ctx context.Context, q string, page, perPage int) ([
 			EntityID:  r.EntityID,
 			IP:        r.Ip,
 			UserAgent: r.UserAgent,
-			CreatedAt: r.CreatedAt.Format(time.DateTime),
+			CreatedAt: r.CreatedAt,
 		})
 	}
 	return out, total, nil

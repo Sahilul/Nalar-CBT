@@ -3,32 +3,25 @@ package web
 import "nalar/internal/paths"
 
 templ PhotoUploadPage(sess SessionView, groups []NavGroup, can CanFunc, flash, errMsg, csrf string) {
-	@AdminLayout("Upload foto peserta", sess, groups, can, photoUploadBody(flash, errMsg, csrf))
+	@AdminLayout("Unggah foto peserta", sess, groups, can, photoUploadBody(flash, errMsg, csrf))
 }
 
 templ photoUploadBody(flash, errMsg, csrf string) {
-	<div class="mx-auto max-w-2xl">
-		<h1 class="page-title mb-4">Upload foto peserta</h1>
-		if flash != "" {
-			<div class="alert alert-ok mb-4">{ flash }</div>
-		}
-		if errMsg != "" {
-			<div class="alert alert-err mb-4">{ errMsg }</div>
-		}
-		<div class="alert mb-4 block! border-slate-200 bg-slate-50 text-slate-700">
-			Upload file <span class="font-mono">.zip</span> berisi foto. Nama file harus sama dengan no ujian, mis. <span class="font-mono">2024001.jpg</span>. Format jpg/jpeg/png.
-		</div>
-		<form method="post" action={ templ.SafeURL(paths.Admin + "/peserta/foto-upload") } enctype="multipart/form-data" class="card p-6 space-y-4">
+	<div class="max-w-2xl">
+		@pageHead("Unggah foto peserta", -1, "")
+		@flashBox(flash, errMsg)
+		<form method="post" action={ templ.SafeURL(paths.Admin + "/peserta/foto-upload") } enctype="multipart/form-data" class="space-y-5">
 			@csrfField(csrf)
 			<div>
-				<label for="file" class="label">File ZIP</label>
-				<input id="file" name="file" type="file" accept=".zip" required class="field w-full"/>
+				<label for="file" class="label">Berkas ZIP</label>
+				<input id="file" name="file" type="file" accept=".zip" required aria-describedby="file-hint" class="field w-full"/>
+				<p id="file-hint" class="hint">Nama tiap foto sama dengan nomor ujian, misalnya <span class="font-mono">2024001.jpg</span>. Format jpg, jpeg, atau png.</p>
 			</div>
-			<div class="flex justify-between">
-				<a href={ templ.SafeURL(paths.Admin + "/peserta") } class="btn btn-secondary">Kembali</a>
+			<div class="flex flex-wrap justify-end gap-2.5 border-t border-slate-200 pt-5">
+				<a href={ templ.SafeURL(paths.Admin + "/peserta") } class="btn">Batal</a>
 				<button type="submit" class="btn btn-primary">
-					@templ.Raw(iconSVG("upload", "size-[18px]"))
-					Upload
+					@templ.Raw(iconSVG("upload", "size-5"))
+					Unggah
 				</button>
 			</div>
 		</form>

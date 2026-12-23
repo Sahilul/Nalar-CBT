@@ -21,7 +21,7 @@ kota, alamat, serta nama, username, dan password admin. Setelah disimpan,
 halaman berikutnya menunjukkan dua alamat login: siswa di `/` (nomor ujian dan
 password peserta), admin, guru, dan operator di `/dapur`.
 
-Dashboard menampilkan panduan enam langkah. Langkah yang sudah selesai diberi
+Beranda menampilkan panduan **Mulai dari nol**. Langkah yang sudah selesai diberi
 tanda centang.
 
 1. **Atur identitas sekolah** di menu **Instansi**. Isi nama sekolah, kota,
@@ -33,8 +33,8 @@ tanda centang.
    **Matpel**. Mata pelajaran wajib ada sebelum membuat bank soal; sesi wajib
    ada sebelum menambah peserta.
 3. **Impor peserta** di menu **Peserta**. Peserta bisa ditambah satu per satu
-   atau diimpor dari berkas Excel. Unduh templatnya lewat **Import Excel >
-   Template**. Kolom: No Ujian (wajib), Nama (wajib), Kode Jurusan, Kode Agama,
+   atau diimpor dari berkas Excel. Unduh templatnya lewat **Impor Excel >
+   Unduh templat**. Kolom: No Ujian (wajib), Nama (wajib), Kode Jurusan, Kode Agama,
    **Kode Sesi** (wajib, sesuai kode di Master > Sesi), dan Password. Password
    dipakai persis seperti yang diisi; kosong berarti `nalar123`. Baris dengan
    kode sesi kosong atau tidak dikenal ditolak. Bila password diawali angka 0,
@@ -68,13 +68,13 @@ tanda centang.
 
 ### Mengisi soal lewat Word
 
-1. Di halaman Soal, klik **Import**, lalu **Unduh templat > Word, sesuai
-   komposisi bank**. Templat berisi satu tabel per nomor; nomor yang sudah
+1. Di halaman Soal, klik **Impor Word**, lalu **Unduh templat Word**. Templat
+   mengikuti komposisi bank dan berisi satu tabel per nomor; nomor yang sudah
    berisi soal ikut tertulis.
 2. Isi teks soal, opsi, dan baris **Kunci** di Word. Cara menulis kunci tiap
    tipe ada di halaman pertama templat. Gambar disisipkan sejajar dengan teks;
    rumus memakai **Sisipkan > Persamaan**.
-3. Unggah berkasnya di modal **Import**, lalu klik **Periksa soal**.
+3. Unggah berkasnya di modal **Impor Word**, lalu klik **Periksa soal**.
 4. Halaman **Validasi soal** menampilkan setiap nomor seperti di CBT. Nomor
    merah bermasalah dan ditunjukkan letaknya di Word (tabel dan baris);
    nomor kuning berisi pengingat. Perbaiki di Word lalu **Unggah ulang**, atau
@@ -105,7 +105,7 @@ diimpor tanpa diedit.
    begitu juga group yang sub-groupnya tidak ikut dipilih.
 5. Pada hari ujian, buka sesi di kolom **Sesi** daftar jadwal (**Buka Sesi 1**),
    atau centang beberapa jadwal lalu pakai **Buka sesi jadwal terpilih**, atau
-   dari Monitor (**Lainnya > Buka Sesi 1 untuk jadwal hari ini**). Peserta hanya
+   dari Monitor (**Buka sesi hari ini**). Peserta hanya
    bisa mulai bila sesinya sedang dibuka. Sesi tidak bisa dibuka sebelum cek
    kesiapan lolos (bank soal berisi soal yang lengkap, peserta ada, tanggal ujian
    di dalam rentang event). Setelah sif pertama mulai, buka **Sesi 2**; peserta
@@ -151,23 +151,24 @@ diimpor tanpa diedit.
 - **Monitor peserta** dibuka di **Semua jadwal berlangsung**: semua kelas
   yang sedang ujian tampil sekaligus. Di atas tabel ada kartu per jadwal
   (berapa yang mengerjakan, belum mulai, selesai, dan perlu perhatian). Klik
-  kartu untuk melihat peserta jadwal itu saja; tombol ⋯ di kartu berisi Buka
-  sesi, Tutup jadwal, Jeda jadwal, Kirim pesan, dan Buka jadwal ini saja.
-  Saringan **Sesi** bawaan menampilkan peserta sesi yang sedang dibuka
-  (ditambah yang sudah mengerjakan); pilih **Semua sesi** untuk melihat semua. Pilih satu jadwal di kotak
-  Jadwal untuk melihat jadwal lain yang tidak sedang berlangsung.
+  kartu untuk melihat peserta jadwal itu saja; tombol di kartu dipakai untuk
+  **Jeda** dan **Buka sesi** atau **Ganti sesi** (di dalamnya juga ada tutup
+  sesi). Saringan **Sesi** bawaan menampilkan peserta sesi yang sedang dibuka
+  (ditambah yang sudah mengerjakan); pilih **Semua** untuk melihat semua sesi.
+  Pilih satu jadwal di kotak Jadwal untuk melihat jadwal lain yang tidak sedang
+  berlangsung.
 - Tabel diperbarui otomatis. Tab di atas tabel berisi jumlah sekaligus saringan: Semua,
   **Perlu perhatian** (terblokir, terlalu sering keluar layar, atau sisa
   waktu kurang dari 5 menit), Mengerjakan, Belum mulai, Selesai.
-- Cari peserta lewat nama atau nomor ujian, saring per ruang, atau lewat
-  tombol **Filter** (jurusan, grup).
+- Cari peserta lewat nama atau nomor ujian, atau saring per jadwal, ruang,
+  sesi, jurusan, dan group di atas tabel.
 - Peserta terblokir punya tombol **Buka blokir**. Aksi lain ada di tombol
   **⋯** tiap baris: Tambah waktu, Selesaikan, Reset ujian, Reset login.
 - Untuk banyak peserta sekaligus, centang barisnya lalu pakai bilah aksi di
   atas tabel. Peserta yang statusnya tidak cocok dilewati dan dilaporkan.
-- **Jeda jadwal** menghentikan waktu semua peserta yang sedang mengerjakan.
-- Menu **Lainnya** berisi **Kirim pesan ke peserta** (beserta riwayat pesan)
-  dan **Reset login semua peserta** jadwal itu.
+- **Jeda** di kartu jadwal menghentikan waktu semua peserta yang sedang mengerjakan.
+- **Kirim pesan** mengirim pesan ke peserta dan menampilkan riwayat pesan.
+  Menu **Lainnya** berisi **Reset login semua peserta**.
 - **Pelaksanaan > Administrasi** berisi berita acara dan daftar hadir. Satu
   baris adalah satu jadwal di satu ruang dan satu sesi; tanggal ujian hari ini
   terpilih otomatis. Tombol **Cetak** di tiap baris berisi:

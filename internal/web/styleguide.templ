@@ -7,173 +7,170 @@ templ StyleguidePage(sess SessionView, groups []NavGroup, can CanFunc, csrf stri
 }
 
 templ styleguideBody(csrf string, page, per int) {
-	<div class="space-y-6">
-		<div>
-			<h1 class="page-title">Acuan UI</h1>
-			<p class="mt-1 max-w-2xl text-sm text-slate-600">Sumber aturan tampilan halaman admin. Pakai kelas yang tertulis di sini. Kalau komponen yang dibutuhkan belum ada, tambahkan dulu ke halaman ini, baru pakai di halaman lain.</p>
-		</div>
-		<nav class="card flex flex-wrap gap-2 p-4" aria-label="Bagian">
-			for _, s := range sgSections {
-				<a href={ templ.SafeURL("#" + s[0]) } class="btn btn-secondary btn-sm">{ s[1] }</a>
-			}
-		</nav>
-		@sgColors()
-		@sgType()
-		@sgButtons()
-		@sgLinks()
-		@sgIcons()
-		@sgForms()
-		@sgStatus()
-		@sgTable()
-		@sgMonitorParts()
-		@sgSessionParts()
-		@sgEvalParts()
-		@sgPager(page, per)
-		@sgModal(csrf)
-		@sgReplace()
-	</div>
+	@pageHead("Acuan UI", -1, "Sumber aturan tampilan halaman admin. Pakai kelas yang tertulis di sini. Kalau komponen yang dibutuhkan belum ada, tambahkan dulu ke halaman ini, baru pakai di halaman lain.")
+	<nav class="flex flex-wrap gap-x-5 bg-(--tipis) px-4 py-1" aria-label="Bagian">
+		for _, s := range sgSections {
+			<a href={ templ.SafeURL("#" + s[0]) } class="link flex min-h-11 items-center">{ s[1] }</a>
+		}
+	</nav>
+	@sgColors()
+	@sgType()
+	@sgPageParts()
+	@sgButtons()
+	@sgIcons()
+	@sgForms()
+	@sgStatus()
+	@sgTable(page, per)
+	@sgStates()
+	@sgMonitorParts()
+	@sgNumbers()
+	@sgEvalParts()
+	@sgModal(csrf)
+	@sgReplace()
 }
 
-var sgArabOpts = []string{"المَكْتَبَةُ", "المَدْرَسَةُ", "البَيْتُ", "المَسْجِدُ"}
-
 var sgSections = [][2]string{
-	{"warna", "Warna"}, {"teks", "Teks"}, {"tombol", "Tombol"}, {"tautan", "Tautan"},
-	{"ikon", "Ikon"}, {"form", "Form"}, {"status", "Badge & alert"}, {"tabel", "Tabel"},
-	{"pantau", "Tab berangka & aksi massal"}, {"sesi", "Status sesi jadwal"}, {"ringkasan", "Ringkasan & progres"}, {"paginasi", "Paginasi"}, {"modal", "Modal"}, {"ganti", "Pola lama"},
+	{"warna", "Warna"}, {"teks", "Teks"}, {"halaman", "Kepala halaman & bagian"}, {"tombol", "Tombol & tautan"},
+	{"ikon", "Ikon"}, {"form", "Form"}, {"status", "Status & pesan"}, {"tabel", "Tabel & paginasi"},
+	{"keadaan", "Kosong, memuat, gagal"}, {"pantau", "Tab berangka & aksi massal"}, {"angka", "Angka & progres"},
+	{"koreksi", "Koreksi"}, {"modal", "Modal & konfirmasi"}, {"ganti", "Pola lama"},
 }
 
 // sgSection membungkus satu bagian acuan: judul, aturan singkat, contoh.
 templ sgSection(id, title, rule string) {
-	<section id={ id } class="card scroll-mt-6 p-6">
-		<h2 class="text-lg font-extrabold text-slate-900">{ title }</h2>
+	<section id={ id } class="mt-9 scroll-mt-4 border-t-2 border-(--tinta) pt-5">
+		<h2 class="sec-title">{ title }</h2>
 		if rule != "" {
-			<p class="mt-1 max-w-3xl text-sm text-slate-600">{ rule }</p>
+			<p class="mt-1 max-w-3xl">{ rule }</p>
 		}
-		<div class="mt-5">
+		<div class="sg-list">
 			{ children... }
 		</div>
 	</section>
 }
 
-templ sgCode(s string) {
-	<code class="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-700">{ s }</code>
+// sgItem adalah satu contoh: komponennya di kiri, kelas dan kegunaannya di kanan.
+templ sgItem(cls, use string) {
+	<div class="sg-item">
+		<div class="min-w-0">{ children... }</div>
+		<div class="min-w-0">
+			<code class="sg-code">{ cls }</code>
+			<p class="mt-1">{ use }</p>
+		</div>
+	</div>
 }
 
-type sgSwatch struct{ Name, Hex, Use string }
+type sgSwatch struct{ Name, Use string }
 
-var sgPalette = []struct {
-	Group  string
-	Colors []sgSwatch
-}{
-	{"Brand", []sgSwatch{
-		{"brand-50", "#eff6ff", "Latar sel terpilih"},
-		{"brand-100", "#dbeafe", "Latar badge info"},
-		{"brand-500", "#3b82f6", "Ring fokus"},
-		{"brand-600", "#1d4ed8", "Tombol utama, tautan"},
-		{"brand-700", "#1e40af", "Hover tombol utama"},
-		{"brand-900", "#1e3a8a", "Awal gradasi header"},
-	}},
-	{"Netral", []sgSwatch{
-		{"page", "#eef2f7", "Latar halaman"},
-		{"white", "#ffffff", "Card, modal"},
-		{"slate-100", "#f1f5f9", "Garis tabel, field nonaktif"},
-		{"slate-300", "#cbd5e1", "Border field & tombol sekunder"},
-		{"slate-500", "#64748b", "Teks keterangan"},
-		{"slate-700", "#334155", "Label form"},
-		{"slate-900", "#0f172a", "Judul, isi utama"},
-	}},
-	{"Status", []sgSwatch{
-		{"success", "#16a34a", "Berhasil, aktif"},
-		{"danger", "#dc2626", "Hapus, galat"},
-		{"warning", "#d97706", "Peringatan, terkunci"},
-		{"info", "#1e40af", "Informasi netral"},
-	}},
+var sgPalette = []sgSwatch{
+	{"--tinta", "Warna dasar: tombol utama, tautan, garis tabel"},
+	{"--tinta-tua", "Tombol utama saat disentuh kursor"},
+	{"--tipis", "Latar kepala tabel, panel keterangan"},
+	{"--garis", "Garis antar baris"},
+	{"--kotak", "Garis kotak isian dan tombol biasa"},
+	{"--di-tinta", "Teks kedua di atas warna dasar"},
+	{"--pensil", "Teks utama, tanda selesai atau terpilih"},
+	{"--abu", "Teks keterangan"},
+	{"--mati", "Isian dan tombol nonaktif"},
+	{"--kuning", "Perlu perhatian, fokus"},
+	{"--kuning-tipis", "Latar baris yang ditandai"},
+	{"--merah", "Galat, hapus, terblokir"},
+	{"--merah-tipis", "Latar pesan galat"},
 }
 
 templ sgColors() {
-	@sgSection("warna", "Warna", "Hanya warna di bawah ini yang dipakai. Jangan menulis kode hex di template; pakai kelas komponen (btn, badge, alert) atau token Tailwind yang tercantum. Merah selalu red, bukan rose.") {
-		<div class="space-y-6">
-			for _, g := range sgPalette {
+	@sgSection("warna", "Warna", "Enam warna pertama dihitung dari Warna utama di Setting, Instansi (theme.go), jadi ikut berubah saat warna diganti. Jangan menulis kode hex di template. Kuning dan merah hanya untuk keadaan, bukan hiasan.") {
+		<div class="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-4 lg:grid-cols-7">
+			for _, c := range sgPalette {
 				<div>
-					<p class="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">{ g.Group }</p>
-					<div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-						for _, c := range g.Colors {
-							<div>
-								<div class="h-14 rounded-xl border border-slate-200" style={ templ.SafeCSS("background:" + c.Hex) }></div>
-								<p class="mt-2 text-sm font-bold text-slate-900">{ c.Name }</p>
-								<p class="font-mono text-xs text-slate-500">{ c.Hex }</p>
-								<p class="mt-0.5 text-xs text-slate-600">{ c.Use }</p>
-							</div>
-						}
-					</div>
+					<div class="h-12 border border-(--garis)" style={ templ.SafeCSS("background:var(" + c.Name + ")") }></div>
+					<code class="sg-code mt-2">{ c.Name }</code>
+					<p class="mt-1 text-sm">{ c.Use }</p>
 				</div>
 			}
 		</div>
 	}
 }
 
+var sgArabOpts = []string{"المَكْتَبَةُ", "المَدْرَسَةُ", "البَيْتُ", "المَسْجِدُ"}
+
 templ sgType() {
-	@sgSection("teks", "Teks", "Font Lexend untuk huruf Latin; huruf Arab otomatis memakai Noto Naskh Arabic. Satu judul halaman per halaman; judul bagian di dalam card memakai ukuran lg.") {
-		<div class="divide-y divide-slate-100">
-			@sgTypeRow("page-title", "Judul halaman (h1)") {
-				<p class="page-title">Peserta</p>
-			}
-			@sgTypeRow("text-lg font-extrabold text-slate-900", "Judul bagian / card (h2)") {
-				<p class="text-lg font-extrabold text-slate-900">Data peserta</p>
-			}
-			@sgTypeRow("label", "Label isian form") {
-				<p class="label mb-0!">Nomor ujian</p>
-			}
-			@sgTypeRow("token-big", "Token ujian di halaman Token (besar, berjarak, mudah disalin ke papan)") {
-				<p class="token-big">K7RX2M</p>
-			}
-			@sgTypeRow("text-sm text-slate-600", "Isi dan deskripsi") {
-				<p class="text-sm text-slate-600">Peserta bisa login setelah jadwal dibuka.</p>
-			}
-			@sgTypeRow("text-xs text-slate-500", "Keterangan kecil, hint") {
-				<p class="text-xs text-slate-500">Kosongkan untuk dibuat otomatis.</p>
-			}
-			@sgTypeRow("text-xs font-bold uppercase tracking-wide text-slate-500", "Label kelompok") {
-				<p class="text-xs font-bold uppercase tracking-wide text-slate-500">Status</p>
-			}
-			@sgTypeRow("font-mono", "Angka & kode di tabel") {
-				<p class="font-mono font-bold text-slate-900">2026-001 · 0123456789</p>
-			}
-		</div>
-		<div class="mt-6 border-t border-slate-100 pt-5">
-			<p class="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">Teks Arab</p>
-			<p class="max-w-3xl text-sm text-slate-600">Soal berbahasa Arab dibungkus <code class="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs">arab</code> (atau atribut dir="rtl" / lang="ar" dari editor): rata kanan, kanan-ke-kiri, baris renggang untuk harakat. Pakai <code class="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs">arab-lg</code> untuk ayat atau teks utama soal.</p>
-			<div class="mt-4 divide-y divide-slate-100">
-				@sgTypeRow("arab arab-lg", "Ayat / teks utama soal") {
-					<p class="arab arab-lg text-slate-900">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</p>
+	@sgSection("teks", "Teks", "Huruf Latin memakai Atkinson Hyperlegible Next, angka dan kode memakai versi Mono, huruf Arab otomatis memakai Noto Naskh Arabic. Ukuran terkecil 14px. Kapital hanya di awal kalimat.") {
+		@sgItem("page-title", "Judul halaman, satu per halaman. Biasanya lewat pageHead.") {
+			<p class="page-title">Peserta</p>
+		}
+		@sgItem("sec-title", "Judul bagian (h2) dan judul panel.") {
+			<p class="sec-title">Data peserta</p>
+		}
+		@sgItem("(tanpa kelas)", "Isi dan keterangan memakai ukuran dasar 16px.") {
+			<p>Peserta bisa login setelah jadwal dibuka.</p>
+		}
+		@sgItem("hint", "Keterangan di bawah isian. Ditulis hanya bila isiannya bisa disalahpahami.") {
+			<p class="hint">Kosongkan untuk memakai nalar123.</p>
+		}
+		@sgItem("font-mono", "Nomor ujian, kode, jam, IP, dan angka yang dibandingkan antar baris.") {
+			<p class="font-mono font-bold">2026-001 08.30</p>
+		}
+		@sgItem("arab arab-lg", "Ayat atau teks utama soal berbahasa Arab: rata kanan, baris renggang untuk harakat.") {
+			<p class="arab arab-lg">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</p>
+		}
+		@sgItem("arab", "Pertanyaan dan pilihan jawaban berbahasa Arab. Kata Arab di tengah kalimat Latin tidak perlu kelas, cukup lang=\"ar\".") {
+			<p class="arab">مَا مَعْنَى كَلِمَةِ «الْمَدْرَسَةِ»؟</p>
+			<p class="arab">
+				for i, o := range sgArabOpts {
+					if i > 0 {
+						{ "، " }
+					}
+					{ o }
 				}
-				@sgTypeRow("arab", "Pertanyaan berbahasa Arab") {
-					<p class="arab text-slate-900">مَا مَعْنَى كَلِمَةِ «الْمَدْرَسَةِ»؟</p>
-				}
-				@sgTypeRow("otomatis", "Campur Latin dan Arab dalam satu kalimat") {
-					<p class="text-sm text-slate-700">Arti kata <span lang="ar" class="inline">كِتَابٌ</span> adalah buku.</p>
-				}
-				@sgTypeRow("arab pada pembungkus opsi", "Pilihan jawaban") {
-					<div class="arab grid grid-cols-1 gap-2 sm:grid-cols-2">
-						for i, o := range sgArabOpts {
-							<div class="flex items-center gap-3 rounded-xl border border-slate-200 px-4 py-2 text-slate-900">
-								<span class="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100 font-sans text-sm font-bold text-slate-700">{ string(rune('A' + i)) }</span>
-								<span>{ o }</span>
-							</div>
-						}
-					</div>
-				}
-			</div>
-		</div>
+			</p>
+		}
 	}
 }
 
-templ sgTypeRow(cls, use string) {
-	<div class="grid grid-cols-1 gap-2 py-3 sm:grid-cols-[1fr_18rem] sm:items-center">
-		<div>{ children... }</div>
-		<div class="space-y-1">
-			<p class="text-xs text-slate-500">{ use }</p>
-			@sgCode(cls)
-		</div>
-	</div>
+templ sgPageParts() {
+	@sgSection("halaman", "Kepala halaman & bagian", "Isi halaman langsung di atas latar putih. Bingkai hanya dipakai bila isinya memang satu benda (panel, kartu token), bukan untuk membungkus setiap bagian.") {
+		@sgItem("pageHead(judul, jumlah, keterangan) { tombol }", "Kepala semua halaman. Jumlah -1 berarti tanpa kotak angka. Tombol utama paling kanan.") {
+			@pageHead("Peserta", 72, "") {
+				<button type="button" class="btn">
+					@templ.Raw(iconSVG("download", "size-5"))
+					Unduh Excel
+				</button>
+				<button type="button" class="btn btn-primary">
+					@templ.Raw(iconSVG("plus", "size-5"))
+					Tambah peserta
+				</button>
+			}
+		}
+		@sgItem("formSection(judul, keterangan) { isian }", "Bagian form panjang: judul di kiri, isian di kanan. Di HP bertumpuk. Bungkus form dengan form-secs bila tepat di bawah tab.") {
+			<div class="form-secs">
+				@formSection("Sekolah", "Dipakai di login siswa dan semua cetakan.") {
+					<label class="label" for="sg-school">Nama sekolah</label>
+					<input id="sg-school" class="field w-full" value="MA Contoh"/>
+				}
+			</div>
+		}
+		@sgItem("panel, panel-danger", "Satu pekerjaan yang berdiri sendiri di halaman, mis. Unduh backup. panel-danger untuk tindakan yang menghapus data.") {
+			<div class="panel panel-danger">
+				<div class="min-w-0 flex-1 basis-60">
+					<h3 class="sec-title">Hapus data transaksi</h3>
+					<p>Menghapus semua jawaban dan nilai.</p>
+				</div>
+				<button type="button" class="btn btn-danger-soft">Hapus data transaksi</button>
+			</div>
+		}
+		@sgItem("card-ink", "Satu informasi terpenting di halaman (token aktif, QR alamat ujian). Paling banyak satu per halaman.") {
+			<div class="card-ink">
+				<h3 class="sec-title">Pindai untuk membuka aplikasi ujian</h3>
+				<p class="mt-2">Teks dan tombol di dalamnya memakai latar warna dasar.</p>
+			</div>
+		}
+		@sgItem("ex-tabs + ex-tab[aria-selected]", "Tab isi halaman (Setting, modal Pratinjau). Untuk menyaring tabel pakai tab berangka.") {
+			<div class="ex-tabs" role="tablist" aria-label="Contoh tab">
+				<button type="button" class="ex-tab" role="tab" aria-selected="true">Umum</button>
+				<button type="button" class="ex-tab" role="tab" aria-selected="false">Shortcut</button>
+				<button type="button" class="ex-tab" role="tab" aria-selected="false">Perangkat</button>
+			</div>
+		}
+	}
 }

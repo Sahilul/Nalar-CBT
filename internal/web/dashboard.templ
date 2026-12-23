@@ -1,6 +1,11 @@
 package web
 
-import "strconv"
+import (
+	"nalar/internal/paths"
+	"strconv"
+	"strings"
+	"time"
+)
 
 // DashShortcut adalah shortcut dashboard milik role.
 type DashShortcut struct {
@@ -17,106 +22,402 @@ type DashGuideStep struct {
 	Done  bool
 }
 
-// DashboardPage adalah halaman beranda admin.
-templ DashboardPage(sess SessionView, groups []NavGroup, can CanFunc, shortcuts []DashShortcut, guide []DashGuideStep) {
-	@AdminLayout("Dashboard", sess, groups, can, dashboardBody(sess, groups, can, shortcuts, guide))
+// DashView adalah isi Beranda. Bagian ber-Show false tidak ditampilkan karena
+// pengguna tidak punya izinnya.
+type DashView struct {
+	Now         time.Time
+	ShowRunning bool
+	Running     []DashRunning
+	MoreRunning int
+	ShowToken   bool
+	Token       string
+	TokenNote   string
+	ShowPending bool
+	Pending     int
+	ShowToday   bool
+	Today       []DashToday
+	ShowBanks   bool
+	Banks       []DashBank
+	Shortcuts   []DashShortcut
+	Guide       []DashGuideStep
 }
 
-templ dashboardBody(sess SessionView, groups []NavGroup, can CanFunc, shortcuts []DashShortcut, guide []DashGuideStep) {
-	<div class="space-y-6">
-		<div class="grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr]">
-			<section class="rounded-[20px] bg-white p-7 shadow-[0_1px_3px_rgba(15,23,42,0.06)]">
-				<div class="flex flex-wrap gap-2 text-[13px] font-semibold">
-					<span class="rounded-full bg-blue-100 px-3 py-[5px] text-blue-900">{ sess.RoleName }</span>
-					<span class="rounded-full bg-slate-100 px-3 py-[5px] text-slate-700">Versi { AppVersion }</span>
+// DashRunning adalah satu jadwal yang sedang berlangsung.
+type DashRunning struct {
+	ID, Name, EventName, SessionName string
+	Run, Idle, Done, Attn            int
+}
+
+// DashToday adalah jadwal hari ini yang belum dibuka.
+type DashToday struct {
+	Time, Name, Note string
+}
+
+// DashBank adalah bank soal milik guru yang masuk.
+type DashBank struct {
+	ID, Code, Name string
+	Locked         bool
+	Filled, Total  int
+}
+
+func (b DashBank) status() string {
+	switch {
+	case b.Locked:
+		return "Terkunci"
+	case b.Filled < b.Total || b.Total == 0:
+		return "Belum lengkap"
+	}
+	return "Lengkap"
+}
+
+func (b DashBank) width() string {
+	if b.Total == 0 {
+		return "0%"
+	}
+	return strconv.Itoa(min(100, b.Filled*100/b.Total)) + "%"
+}
+
+// salam memilih sapaan dari jam server.
+func salam(t time.Time) string {
+	switch h := t.Hour(); {
+	case h < 4 || h >= 18:
+		return "Selamat malam"
+	case h < 11:
+		return "Selamat pagi"
+	case h < 15:
+		return "Selamat siang"
+	}
+	return "Selamat sore"
+}
+
+// panggilan mengambil kata pertama nama, melewati gelar bertitik (mis. "Drs.").
+func panggilan(name string) string {
+	for _, w := range strings.Fields(name) {
+		if !strings.HasSuffix(w, ".") {
+			return strings.TrimSuffix(w, ",")
+		}
+	}
+	return name
+}
+
+const maxDots = 96
+
+// peoplePerDot adalah jumlah peserta per bulatan supaya jadwal besar tetap muat.
+func (r DashRunning) peoplePerDot() int {
+	return max(1, (r.Run+r.Idle+r.Done+r.Attn+maxDots-1)/maxDots)
+}
+
+func (r DashRunning) dots() []string {
+	k := r.peoplePerDot()
+	var out []string
+	for _, g := range []struct {
+		n   int
+		cls string
+	}{{r.Attn, "dot dot-attn"}, {r.Run, "dot dot-run"}, {r.Idle, "dot"}, {r.Done, "dot dot-done"}} {
+		for range (g.n + k - 1) / k {
+			out = append(out, g.cls)
+		}
+	}
+	return out
+}
+
+func joinDot(parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+func doneCount(steps []DashGuideStep) int {
+	n := 0
+	for _, s := range steps {
+		if s.Done {
+			n++
+		}
+	}
+	return n
+}
+
+// DashboardPage adalah halaman beranda admin.
+templ DashboardPage(sess SessionView, groups []NavGroup, can CanFunc, v DashView) {
+	@AdminLayout("Beranda", sess, groups, can, dashboardBody(sess, can, v))
+}
+
+templ dashboardBody(sess SessionView, can CanFunc, v DashView) {
+	<div class="flex flex-col gap-6">
+		<div>
+			<h1 class="text-[2rem] leading-[1.1] font-extrabold tracking-[-0.015em] sm:text-[2.5rem]">{ salam(v.Now) }, { panggilan(sess.Name) }</h1>
+			<p class="mt-1.5 text-lg text-slate-600">{ tanggalID(v.Now) }. Kamu masuk sebagai { sess.RoleName }.</p>
+		</div>
+		<div class="grid gap-5 xl:grid-cols-3">
+			if v.ShowRunning {
+				<div class="flex flex-col gap-5 xl:col-span-2">
+					if len(v.Running) == 0 {
+						@dashNoRunning(can)
+					}
+					if len(v.Running) > 0 {
+						@dashRunningCard(v.Running[0])
+					}
+					if len(v.Running) > 1 {
+						@dashRunningMore(v.Running[1:])
+					}
+					if v.MoreRunning > 0 {
+						<a href={ templ.SafeURL(paths.Admin + "/monitor") } class="link min-h-11">{ strconv.Itoa(v.MoreRunning) } jadwal lain di Monitor</a>
+					}
 				</div>
-				<h1 class="mt-4 text-[28px] leading-tight font-extrabold text-slate-900">Selamat datang, { sess.Name }</h1>
-				<p class="mt-1 text-[15px] text-slate-600">Pantau dan siapkan ujian dari menu di bawah.</p>
-				<div class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl border border-slate-200 bg-slate-50 px-[18px] py-3.5">
-					<span class="flex items-center gap-2 text-[13px] font-semibold text-slate-700">
-						<span class="size-2.5 rounded-full bg-green-600"></span>
-						Jam server
-					</span>
-					<strong class="text-[26px] font-extrabold tabular-nums text-slate-900" data-server-clock={ serverClockISO() }>{ serverClock() }</strong>
-					<span class="text-sm text-slate-600">{ serverDate() }</span>
+			}
+			if v.ShowBanks {
+				<div class={ templ.KV("xl:col-span-2 xl:order-2", !v.ShowRunning) }>
+					@dashBanks(v.Banks, can)
 				</div>
-				if len(shortcuts) > 0 {
-					<div class="mt-4 flex flex-wrap gap-2">
-						for _, s := range shortcuts {
-							<a href={ templ.URL(s.Href) } class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3.5 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-200">
-								@templ.Raw(iconSVG(s.Icon, "size-4"))
-								{ s.Label }
-							</a>
-						}
-					</div>
+			}
+			if v.ShowToken || v.ShowPending || v.ShowToday {
+				<div class="flex flex-col gap-5">
+					if v.ShowToken {
+						@dashToken(v)
+					}
+					if v.ShowPending {
+						@dashPending(v.Pending)
+					}
+					if v.ShowToday && (len(v.Today) > 0 || len(v.Running) > 0) {
+						@dashToday(v.Today, can)
+					}
+				</div>
+			}
+		</div>
+		if len(v.Shortcuts) > 0 {
+			<nav class="flex flex-wrap gap-3" aria-label="Pintasan">
+				for _, s := range v.Shortcuts {
+					<a href={ templ.URL(s.Href) } class="flex min-h-[68px] flex-[1_1_220px] items-center gap-3.5 bg-slate-100 px-4.5 py-2.5 text-lg leading-tight font-bold text-brand-600 hover:bg-brand-100">
+						@templ.Raw(iconSVG(s.Icon, "size-6 shrink-0"))
+						{ s.Label }
+					</a>
 				}
-			</section>
-			<section class="rounded-[20px] bg-white p-7 shadow-[0_1px_3px_rgba(15,23,42,0.06)]">
-				<h2 class="text-[17px] font-extrabold text-slate-900">Mulai dari nol</h2>
-				<ol class="mt-4 space-y-3">
-					for i, st := range guide {
-						<li class="flex items-start gap-3">
-							<span class={ "flex size-7 shrink-0 items-center justify-center rounded-full text-[13px] font-extrabold", templ.KV("bg-green-600 text-white", st.Done), templ.KV(stepTone(i), !st.Done) }>
+			</nav>
+		}
+		if len(v.Guide) > 1 && doneCount(v.Guide) < len(v.Guide) {
+			<section>
+				<h2 class="sec-title">Mulai dari nol</h2>
+				<ol class="steps mt-3.5">
+					for i, st := range v.Guide {
+						<li class={ "step", templ.KV("step-done", st.Done) }>
+							<a href={ templ.SafeURL(st.Href) } title={ st.Desc }>
+								<span class="step-row" aria-hidden="true">
+									<span class="step-num">
+										if st.Done {
+											@templ.Raw(iconSVG("tick", "size-5"))
+										} else {
+											{ strconv.Itoa(i + 1) }
+										}
+									</span>
+									<span class="step-line"></span>
+								</span>
+								<span class="step-name">{ st.Title }</span>
 								if st.Done {
-									@templ.Raw(iconSVG("check", "size-4"))
-								} else {
-									{ strconv.Itoa(i + 1) }
+									<span class="sr-only">, selesai</span>
 								}
-							</span>
-							<div class="min-w-0 flex-1 pt-0.5">
-								if st.Href != "" {
-									<a href={ templ.SafeURL(st.Href) } class={ "text-sm font-semibold hover:underline", templ.KV("text-slate-500 line-through", st.Done), templ.KV("text-slate-900", !st.Done) }>{ st.Title }</a>
-								} else {
-									<p class={ "text-sm font-semibold", templ.KV("text-slate-500 line-through", st.Done), templ.KV("text-slate-900", !st.Done) }>{ st.Title }</p>
-								}
-								if st.Desc != "" {
-									<p class="text-xs text-slate-500">{ st.Desc }</p>
-								}
-							</div>
+							</a>
 						</li>
 					}
 				</ol>
 			</section>
-		</div>
-		<section>
-			<h2 class="mb-4 text-lg font-extrabold text-slate-900">Akses cepat</h2>
-			<div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-				for _, g := range groups {
-					if firstHref(g, can) != "" {
-						<div class="rounded-[20px] bg-white p-[22px] shadow-[0_1px_3px_rgba(15,23,42,0.06)]">
-							<div class="mb-4 flex items-center gap-3">
-								<span class={ "flex size-11 items-center justify-center rounded-xl", groupTone(g.Color).Icon }>
-									@templ.Raw(iconSVG(g.Icon, "size-5"))
-								</span>
-								<h3 class="text-base font-extrabold text-slate-900">{ g.Label }</h3>
-							</div>
-							<div class="flex flex-wrap gap-2">
-								for _, it := range g.Items {
-									if it.Perm == "" || can(it.Perm) {
-										<a href={ templ.SafeURL(it.Href) } class={ "rounded-full px-3.5 py-[9px] text-[13px] font-bold transition", groupTone(g.Color).Pill }>{ it.Label }</a>
-									}
-								}
-							</div>
-						</div>
-					}
-				}
-			</div>
-		</section>
+		}
 	</div>
-	<script>
-		(function () {
-			var el = document.querySelector("[data-server-clock]");
-			if (!el) return;
-			var base = Date.parse(el.getAttribute("data-server-clock"));
-			if (isNaN(base)) return;
-			var start = Date.now();
-			function pad(n) { return n < 10 ? "0" + n : "" + n; }
-			setInterval(function () {
-				var d = new Date(base + (Date.now() - start));
-				el.textContent = pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
-			}, 1000);
-		})();
-	</script>
+}
+
+templ dashRunningCard(r DashRunning) {
+	<section class="card-key px-5 py-6 sm:px-8 sm:py-7">
+		<div class="flex flex-wrap items-start justify-between gap-x-5 gap-y-3">
+			<div class="min-w-0">
+				<p class="font-bold text-brand-600">Sedang berlangsung</p>
+				<h2 class="text-[1.75rem] leading-tight font-extrabold">{ r.Name }</h2>
+				<p class="text-slate-600">{ joinDot(r.EventName, r.SessionName) }</p>
+			</div>
+			<a href={ templ.SafeURL(paths.Admin + "/monitor?schedule_id=" + r.ID) } class="btn btn-primary">Buka Monitor</a>
+		</div>
+		<div class="mt-5 flex flex-wrap items-center gap-x-10 gap-y-5">
+			if len(r.dots()) > 0 {
+				<div class="max-w-[29rem] flex-[1_1_20rem]">
+					<div class="dots dots-lg" aria-hidden="true">
+						for _, cls := range r.dots() {
+							<span class={ cls }></span>
+						}
+					</div>
+					if k := r.peoplePerDot(); k > 1 {
+						<p class="hint">Satu bulatan mewakili { strconv.Itoa(k) } peserta.</p>
+					}
+				</div>
+			}
+			<ul class="flex flex-[1_1_11rem] flex-col gap-2.5">
+				@dashCount(r.Run, "dot dot-run", "mengerjakan")
+				@dashCount(r.Idle, "dot", "belum mulai")
+				@dashCount(r.Done, "dot dot-done", "selesai")
+				@dashCount(r.Attn, "dot dot-attn", "perlu perhatian")
+			</ul>
+		</div>
+	</section>
+}
+
+// dashRunningMore meringkas jadwal lain yang juga berlangsung, satu baris per
+// jadwal.
+templ dashRunningMore(list []DashRunning) {
+	<section>
+		<h2 class="sr-only">Jadwal lain yang berlangsung</h2>
+		<ul class="border-t-2 border-brand-600">
+			for _, r := range list {
+				<li class="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-slate-200 py-3">
+					<a href={ templ.SafeURL(paths.Admin + "/monitor?schedule_id=" + r.ID) } class="min-w-0 flex-[1_1_12rem]">
+						<span class="link">{ r.Name }</span>
+						<span class="block text-slate-600">{ joinDot(r.EventName, r.SessionName) }</span>
+					</a>
+					<ul class="flex flex-wrap gap-x-5 gap-y-1">
+						@dashCountSmall(r.Run, "dot dot-run", "mengerjakan")
+						@dashCountSmall(r.Idle, "dot", "belum mulai")
+						@dashCountSmall(r.Done, "dot dot-done", "selesai")
+						if r.Attn > 0 {
+							@dashCountSmall(r.Attn, "dot dot-attn", "perlu perhatian")
+						}
+					</ul>
+				</li>
+			}
+		</ul>
+	</section>
+}
+
+templ dashCountSmall(n int, cls, label string) {
+	<li class="flex items-center gap-1.5" title={ label }>
+		<span class={ cls } aria-hidden="true"></span>
+		<strong class="font-mono text-lg font-bold">{ strconv.Itoa(n) }</strong>
+		<span class="sr-only">{ label }</span>
+	</li>
+}
+
+templ dashCount(n int, cls, label string) {
+	<li class="flex items-center gap-2.5">
+		<span class={ cls } aria-hidden="true"></span>
+		<strong class="font-mono text-2xl leading-none font-extrabold">{ strconv.Itoa(n) }</strong>
+		<span>{ label }</span>
+	</li>
+}
+
+templ dashNoRunning(can CanFunc) {
+	<section class="card-key flex flex-1 flex-col items-start justify-center gap-3 px-8 py-10">
+		<h2 class="text-[1.75rem] leading-tight font-extrabold">Belum ada ujian yang berlangsung</h2>
+		<p class="max-w-xl text-lg text-slate-600">Peserta baru bisa mengerjakan setelah sesi jadwalnya dibuka.</p>
+		if can("jadwal.view") {
+			<a href={ templ.SafeURL(paths.Admin + "/jadwal") } class="btn btn-primary mt-1">Buka sesi jadwal</a>
+		}
+	</section>
+}
+
+templ dashToken(v DashView) {
+	<section class="flex flex-1 flex-col justify-center bg-brand-600 px-6 py-5.5 text-white">
+		<h2 class="font-bold">Token aktif</h2>
+		if v.Token != "" {
+			<p class="mt-2.5">
+				@letterBoxes(v.Token, "boxes boxes-md boxes-white")
+			</p>
+		} else {
+			<p class="mt-1.5 text-lg">Belum ada token. Jadwal yang memakai token belum bisa dimulai peserta.</p>
+		}
+		<a href={ templ.SafeURL(paths.Admin + "/token") } class="mt-1.5 inline-flex min-h-11 items-center self-start underline underline-offset-4 hover:no-underline">
+			if v.TokenNote != "" {
+				{ v.TokenNote }
+			} else {
+				Buka halaman Token
+			}
+		</a>
+	</section>
+}
+
+templ dashPending(n int) {
+	<section class="flex flex-1 items-center gap-5 border-2 border-brand-600 px-6 py-5.5">
+		if n > 0 {
+			<strong class="font-mono text-[3.75rem] leading-none font-extrabold text-red-600">{ strconv.Itoa(n) }</strong>
+			<div>
+				<p class="text-lg leading-snug font-bold">jawaban menunggu koreksi</p>
+				<a href={ templ.SafeURL(paths.Admin + "/koreksi") } class="link min-h-11">Mulai koreksi</a>
+			</div>
+		} else {
+			<strong class="font-mono text-[3.75rem] leading-none font-extrabold">0</strong>
+			<p class="text-lg leading-snug font-bold">Semua jawaban sudah dikoreksi</p>
+		}
+	</section>
+}
+
+templ dashToday(list []DashToday, can CanFunc) {
+	<section class="border-2 border-brand-600 px-6 py-5.5">
+		<h2 class="text-xl font-extrabold">
+			if can("monitor.view") {
+				Berikutnya hari ini
+			} else {
+				Jadwal hari ini
+			}
+		</h2>
+		if len(list) == 0 {
+			<p class="mt-1.5 text-slate-600">
+				if can("monitor.view") {
+					Tidak ada jadwal lain hari ini.
+				} else {
+					Tidak ada jadwal hari ini.
+				}
+			</p>
+		} else {
+			<ul class="mt-3 border-t border-slate-200">
+				for _, s := range list {
+					<li class="flex items-center gap-5 border-b border-slate-200 py-2.5">
+						<strong class="font-mono text-xl font-bold">{ strings.ReplaceAll(s.Time, ":", ".") }</strong>
+						<span class="min-w-0">
+							<span class="block font-bold">{ s.Name }</span>
+							<span class="block text-slate-600">{ s.Note }</span>
+						</span>
+					</li>
+				}
+			</ul>
+			<a href={ templ.SafeURL(paths.Admin + "/jadwal") } class="link mt-1.5 min-h-11">
+				if can("jadwal.update") {
+					Buka sesi jadwal
+				} else {
+					Lihat semua jadwal
+				}
+			</a>
+		}
+	</section>
+}
+
+templ dashBanks(list []DashBank, can CanFunc) {
+	<section class="h-full border-2 border-brand-600 px-6 py-5.5">
+		<div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-brand-600 pb-3.5">
+			<h2 class="text-xl font-extrabold">Bank soal saya</h2>
+			if can("bank.create") {
+				<a href={ templ.SafeURL(paths.Admin + "/banksoal/baru") } class="btn btn-second btn-sm">
+					@templ.Raw(iconSVG("plus", "size-5"))
+					Tambah bank soal
+				</a>
+			}
+		</div>
+		if len(list) == 0 {
+			<p class="mt-3 text-slate-600">Belum ada bank soal atas namamu.</p>
+		}
+		<ul>
+			for _, b := range list {
+				<li class="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-slate-200 py-3">
+					<span class="min-w-0 flex-[2_1_12rem]">
+						<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + b.ID + "/soal") } class="link">{ b.Name }</a>
+						<span class="block font-mono text-sm text-slate-600">{ b.Code }</span>
+					</span>
+					<span class="flex-[1_1_12rem]">
+						<span class={ "meter block", templ.KV("is-full", b.Total > 0 && b.Filled >= b.Total) } aria-hidden="true"><span style={ "width:" + b.width() }></span></span>
+						<span class="mt-1 block text-sm"><strong class="font-mono">{ strconv.Itoa(b.Filled) }</strong> dari { strconv.Itoa(b.Total) } soal terisi</span>
+					</span>
+					<strong class="w-28">{ b.status() }</strong>
+				</li>
+			}
+		</ul>
+	</section>
 }
 
 // PlaceholderPage adalah halaman sementara untuk modul yang belum dibangun.
@@ -125,20 +426,23 @@ templ PlaceholderPage(title string, sess SessionView, groups []NavGroup, can Can
 }
 
 templ placeholderBody(title string) {
-	<div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-		<h1 class="text-xl font-bold text-slate-800">{ title }</h1>
-		<p class="mt-2 text-sm text-slate-500">Modul ini belum tersedia.</p>
-	</div>
+	<h1 class="page-title">{ title }</h1>
+	<p class="mt-2 text-slate-600">Modul ini belum tersedia.</p>
 }
 
 // ForbiddenAdminPage menampilkan 403 di dalam layout admin.
 templ ForbiddenAdminPage(sess SessionView, groups []NavGroup, can CanFunc, message string) {
-	@AdminLayout("Akses ditolak", sess, groups, can, forbiddenAdminBody(message))
+	@AdminLayout("Akses ditolak", sess, groups, can, forbiddenAdminBody(sess, message))
 }
 
-templ forbiddenAdminBody(message string) {
-	<div class="rounded-xl border border-red-200 bg-red-50 p-6">
-		<h1 class="text-xl font-bold text-red-700">Akses ditolak</h1>
-		<p class="mt-2 text-sm text-red-600">{ message }</p>
+templ forbiddenAdminBody(sess SessionView, message string) {
+	<div class="flex max-w-2xl flex-col items-start gap-3 py-8">
+		<span class="grid size-20 place-items-center rounded-full bg-red-600 text-white">
+			@templ.Raw(iconSVG("lock", "size-9"))
+		</span>
+		<h1 class="page-title mt-2">Halaman ini bukan untuk akunmu</h1>
+		<p class="text-lg">{ capFirst(message) }. Kamu masuk sebagai <strong>{ sess.Name }</strong> dengan role <strong>{ sess.RoleName }</strong>.</p>
+		<p class="text-lg text-slate-600">Bila memang perlu, minta Admin menambah izin di menu Hak akses.</p>
+		<a href={ templ.SafeURL(paths.Admin + "/") } class="btn btn-primary mt-2">Ke Beranda</a>
 	</div>
 }

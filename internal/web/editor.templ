@@ -19,27 +19,27 @@ templ RichTextEditorCompact(name, value, placeholder, mediaURL string) {
 templ richTextEditor(class, name, value, placeholder, mediaURL string) {
 	<div class={ class } data-rte data-media-url={ mediaURL }>
 		<div class="rte-toolbar" role="toolbar" aria-label="Format teks">
-			<button type="button" class="rte-btn" data-cmd="bold" title="Tebal (Ctrl+B)"><b>B</b></button>
-			<button type="button" class="rte-btn" data-cmd="italic" title="Miring (Ctrl+I)"><i>I</i></button>
-			<button type="button" class="rte-btn" data-cmd="underline" title="Garis bawah (Ctrl+U)"><u>U</u></button>
+			<button type="button" class="rte-btn" data-cmd="bold" title="Tebal (Ctrl+B)" aria-label="Tebal"><b>B</b></button>
+			<button type="button" class="rte-btn" data-cmd="italic" title="Miring (Ctrl+I)" aria-label="Miring"><i>I</i></button>
+			<button type="button" class="rte-btn" data-cmd="underline" title="Garis bawah (Ctrl+U)" aria-label="Garis bawah"><u>U</u></button>
 			<span class="rte-sep"></span>
-			<button type="button" class="rte-btn" data-block="h2" title="Judul">H2</button>
-			<button type="button" class="rte-btn" data-block="h3" title="Sub judul">H3</button>
-			<button type="button" class="rte-btn" data-block="p" title="Paragraf">¶</button>
+			<button type="button" class="rte-btn" data-block="h2" title="Judul" aria-label="Judul">H2</button>
+			<button type="button" class="rte-btn" data-block="h3" title="Sub judul" aria-label="Sub judul">H3</button>
+			<button type="button" class="rte-btn" data-block="p" title="Paragraf" aria-label="Paragraf">¶</button>
 			<span class="rte-sep"></span>
-			<button type="button" class="rte-btn" data-cmd="insertUnorderedList" title="Daftar butir">•</button>
-			<button type="button" class="rte-btn" data-cmd="insertOrderedList" title="Daftar nomor">1.</button>
+			<button type="button" class="rte-btn" data-cmd="insertUnorderedList" title="Daftar butir" aria-label="Daftar butir">@templ.Raw(iconSVG("bullets", "size-5"))</button>
+			<button type="button" class="rte-btn" data-cmd="insertOrderedList" title="Daftar nomor" aria-label="Daftar nomor">@templ.Raw(iconSVG("numbers", "size-5"))</button>
 			<span class="rte-sep"></span>
-			<button type="button" class="rte-btn" data-align="left" title="Rata kiri">⇤</button>
-			<button type="button" class="rte-btn" data-align="center" title="Rata tengah">↔</button>
-			<button type="button" class="rte-btn" data-align="right" title="Rata kanan">⇥</button>
+			<button type="button" class="rte-btn" data-align="left" title="Rata kiri" aria-label="Rata kiri">@templ.Raw(iconSVG("alignl", "size-5"))</button>
+			<button type="button" class="rte-btn" data-align="center" title="Rata tengah" aria-label="Rata tengah">@templ.Raw(iconSVG("alignc", "size-5"))</button>
+			<button type="button" class="rte-btn" data-align="right" title="Rata kanan" aria-label="Rata kanan">@templ.Raw(iconSVG("alignr", "size-5"))</button>
 			<span class="rte-sep"></span>
-			<button type="button" class="rte-btn" data-math title="Sisipkan rumus">∑</button>
+			<button type="button" class="rte-btn" data-math title="Sisipkan rumus" aria-label="Sisipkan rumus">@templ.Raw(iconSVG("sigma", "size-5"))</button>
 			if mediaURL != "" {
-				<button type="button" class="rte-btn" data-image title="Sisipkan gambar (unggah atau pilih dari Media)">@templ.Raw(iconSVG("image", "size-4"))</button>
+				<button type="button" class="rte-btn" data-image title="Sisipkan gambar (unggah atau pilih dari Media)" aria-label="Sisipkan gambar">@templ.Raw(iconSVG("image", "size-5"))</button>
 			}
 			<span class="rte-sep"></span>
-			<button type="button" class="rte-btn" data-toggle-preview title="Pratinjau">@templ.Raw(iconSVG("monitor", "size-4"))</button>
+			<button type="button" class="rte-btn" data-toggle-preview title="Pratinjau" aria-label="Pratinjau">@templ.Raw(iconSVG("eye", "size-5"))</button>
 		</div>
 		<div class="rte-editor" contenteditable="true" data-rte-input data-placeholder={ placeholder }>@templ.Raw(safeRich(value))</div>
 		<div class="rte-preview hidden" data-rte-preview></div>
@@ -50,7 +50,7 @@ templ richTextEditor(class, name, value, placeholder, mediaURL string) {
 // MediaField adalah input ID media dengan tombol unggah/pilih dan pratinjau.
 // kind: "image" atau "audio".
 templ MediaField(name, value, kind string) {
-	<div class="media-field flex items-center gap-2" data-media-field data-kind={ kind }>
+	<div class="media-field flex flex-wrap items-center gap-3" data-media-field data-kind={ kind }>
 		<input type="hidden" name={ name } value={ value } data-media-value/>
 		<div class="media-field-preview" data-media-preview>
 			if value != "" {
@@ -60,15 +60,22 @@ templ MediaField(name, value, kind string) {
 					<img src={ templ.SafeURL(paths.Admin + "/media/" + value + "/file") } alt=""/>
 				}
 			} else {
-				<span class="text-xs text-slate-500">Belum ada { mediaKindLabel(kind) }</span>
+				<span class="text-slate-600">Belum ada { mediaKindLabel(kind) }</span>
 			}
 		</div>
-		<button type="button" class="btn btn-secondary btn-sm" data-media-pick>
-			@templ.Raw(iconSVG("upload", "size-4"))
-			Pilih
+		<button type="button" class="btn btn-sm" data-media-pick>
+			@templ.Raw(iconSVG(mediaKindIcon(kind), "size-5"))
+			Pilih { mediaKindLabel(kind) }
 		</button>
-		<button type="button" class="btn btn-link btn-sm" data-media-clear title="Hapus" hidden?={ value == "" }>Hapus</button>
+		<button type="button" class="link-danger min-h-11" data-media-clear hidden?={ value == "" }>Hapus</button>
 	</div>
+}
+
+func mediaKindIcon(kind string) string {
+	if kind == "audio" {
+		return "audio"
+	}
+	return "image"
 }
 
 func mediaKindLabel(kind string) string {

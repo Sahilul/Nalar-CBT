@@ -1,6 +1,9 @@
 package web
 
-import "nalar/internal/paths"
+import (
+	"nalar/internal/paths"
+	"strings"
+)
 
 // PermRowView adalah satu baris matriks hak akses.
 type PermRowView struct {
@@ -19,56 +22,185 @@ type RoleCol struct {
 	Name string
 }
 
+// permSection mengelompokkan modul izin menurut menu.
+type permSection struct {
+	Title   string
+	Modules []permModule
+}
+
+type permModule struct {
+	Name string
+	// Main berurutan Lihat, Tambah, Ubah, Hapus; nil bila modul tidak punya.
+	Main  [4]*PermRowView
+	Extra []PermRowView
+}
+
+var permMain = map[string]int{"view": 0, "create": 1, "update": 2, "delete": 3}
+
+var permMenu = []struct {
+	Title   string
+	Modules [][2]string
+}{
+	{"Master", [][2]string{{"peserta", "Peserta"}, {"group", "Group"}, {"sesi", "Sesi"}, {"jurusan", "Jurusan"}, {"agama", "Agama"}, {"matpel", "Matpel"}, {"user", "Pengguna"}}},
+	{"Pelaksanaan", [][2]string{{"bank", "Bank soal"}, {"soal", "Soal"}, {"media", "Media"}, {"event", "Event"}, {"ruang", "Ruang"}, {"jadwal", "Jadwal"}, {"token", "Token"}, {"monitor", "Monitor"}, {"kartu", "Kartu ujian"}, {"administrasi", "Administrasi"}}},
+	{"Evaluasi", [][2]string{{"koreksi", "Koreksi"}, {"hasil", "Hasil ujian"}, {"summary", "Analisis soal"}, {"ledger", "Ledger nilai"}}},
+	{"Setting", [][2]string{{"setting", "Instansi"}, {"audit", "Audit log"}}},
+}
+
+// permLabels mengganti keterangan izin yang masih memakai istilah teknis.
+var permLabels = map[string]string{
+	"bank.backup": "Backup dan pulihkan", "bank.duplicate": "Duplikat", "bank.import": "Impor soal",
+	"bank.key": "Kunci dan buka kunci", "bank.support": "Kelola referensi", "group.member": "Kelola anggota",
+	"hasil.detail": "Lihat detail", "jadwal.pause": "Jeda dan lanjutkan", "kartu.print": "Cetak",
+	"koreksi.save": "Simpan nilai, AI, nilai ulang", "media.upload": "Unggah",
+	"monitor.finish": "Selesaikan paksa", "monitor.reset": "Buka blokir, tambah waktu, reset",
+	"peserta.export": "Unduh Excel", "peserta.photo": "Unggah foto", "peserta.toggle": "Aktif dan nonaktif", "peserta.upload": "Impor Excel",
+	"setting.ai": "Koreksi AI", "setting.backup": "Backup dan data", "setting.device": "Perangkat",
+	"setting.menu": "Hak akses dan Acuan UI", "setting.shortcut": "Shortcut",
+	"summary.detail": "Lihat detail", "summary.generate": "Hitung analisis", "user.upload": "Impor Excel",
+}
+
+func permLabel(p PermRowView) string {
+	if s := permLabels[p.Code]; s != "" {
+		return s
+	}
+	return p.Description
+}
+
+// permSections menyusun izin per menu. Modul yang belum dikenal masuk Lainnya
+// supaya tidak ada izin yang tersembunyi.
+func permSections(rows []PermRowView) []permSection {
+	byMod := map[string]*permModule{}
+	var order []string
+	for i := range rows {
+		r := rows[i]
+		m := byMod[r.Module]
+		if m == nil {
+			m = &permModule{Name: r.Module}
+			byMod[r.Module] = m
+			order = append(order, r.Module)
+		}
+		if k, ok := permMain[r.Action]; ok {
+			m.Main[k] = &r
+		} else {
+			m.Extra = append(m.Extra, r)
+		}
+	}
+	var out []permSection
+	for _, g := range permMenu {
+		sec := permSection{Title: g.Title}
+		for _, x := range g.Modules {
+			if m := byMod[x[0]]; m != nil {
+				m.Name = x[1]
+				sec.Modules = append(sec.Modules, *m)
+				delete(byMod, x[0])
+			}
+		}
+		if len(sec.Modules) > 0 {
+			out = append(out, sec)
+		}
+	}
+	rest := permSection{Title: "Lainnya"}
+	for _, code := range order {
+		if m := byMod[code]; m != nil {
+			rest.Modules = append(rest.Modules, *m)
+		}
+	}
+	if len(rest.Modules) > 0 {
+		out = append(out, rest)
+	}
+	return out
+}
+
+func roleLetter(name string) string {
+	for _, r := range name {
+		return strings.ToUpper(string(r))
+	}
+	return "?"
+}
+
 // HakAksesPage menampilkan matriks role × izin.
 templ HakAksesPage(sess SessionView, groups []NavGroup, can CanFunc, roles []RoleCol, rows []PermRowView, flash, csrf string) {
-	@AdminLayout("Hak akses", sess, groups, can, hakAksesBody(roles, rows, flash, csrf))
+	@AdminLayout("Hak akses", sess, groups, can, hakAksesBody(editableRoles(roles), rows, flash, csrf))
+}
+
+// editableRoles membuang admin: ia selalu memegang semua izin.
+func editableRoles(roles []RoleCol) []RoleCol {
+	out := make([]RoleCol, 0, len(roles))
+	for _, r := range roles {
+		if r.Code != "admin" {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 templ hakAksesBody(roles []RoleCol, rows []PermRowView, flash, csrf string) {
-	<div>
-		<div class="mb-5">
-			<h1 class="page-title">Hak akses</h1>
-			<p class="mt-1 text-sm text-slate-600">Centang izin untuk tiap role, lalu simpan. Perubahan berlaku pada request berikutnya. Role Admin selalu memegang semua izin.</p>
-		</div>
-		if flash != "" {
-			<div class="alert alert-ok mb-4">{ flash }</div>
+	<form method="post" action={ templ.SafeURL(paths.Admin + "/hak-akses") }>
+		@csrfField(csrf)
+		@pageHead("Hak akses", -1, "") {
+			<button type="reset" class="btn">Batalkan</button>
+			<button type="submit" class="btn btn-primary">Simpan hak akses</button>
 		}
-		<form method="post" action={ templ.SafeURL(paths.Admin + "/hak-akses") } class="card overflow-hidden">
-			@csrfField(csrf)
-			for _, r := range roles {
-				<input type="hidden" name={ "role_" + fmtInt(int(r.ID)) } value="1"/>
+		@flashBox(flash, "")
+		for _, r := range roles {
+			<input type="hidden" name={ "role_" + fmtInt(int(r.ID)) } value="1"/>
+		}
+		<div class="pm-key">
+			for i, r := range roles {
+				<span><span class="pm-b" data-on?={ i == 0 }>{ roleLetter(r.Name) }</span> { r.Name }{ pmState(i) }</span>
 			}
-			<div class="overflow-x-auto">
-				<table class="min-w-full divide-y divide-slate-100 text-left">
-					<thead>
-						<tr>
-							<th>Modul</th>
-							<th>Izin</th>
-							for _, r := range roles {
-								<th class="text-center">{ r.Name }</th>
-							}
-						</tr>
-					</thead>
-					<tbody class="divide-y divide-slate-100">
-						for _, p := range rows {
+			<p>Admin selalu memegang semua izin. Pengampu tetap hanya melihat bank soal miliknya.</p>
+		</div>
+		for _, sec := range permSections(rows) {
+			<section class="mt-7">
+				<h2 class="sec-title mb-3">{ sec.Title }</h2>
+				<table class="pm-table w-full text-left">
+					<thead><tr><th>Menu</th><th>Lihat</th><th>Tambah</th><th>Ubah</th><th>Hapus</th><th>Izin khusus</th></tr></thead>
+					<tbody>
+						for _, m := range sec.Modules {
 							<tr>
-								<td class="text-slate-600">{ p.Module }</td>
-								<td class="font-mono text-xs font-bold text-slate-900">{ p.Code }</td>
-								for _, r := range roles {
-									<td class="text-center">
-										<input type="checkbox" class="chk" name={ "perm_" + fmtInt(int(r.ID)) } value={ fmtInt(int(p.ID)) } checked?={ r.Code == "admin" || hasRole(p.RoleIDs, r.ID) } disabled?={ r.Code == "admin" } aria-label={ r.Name + ": " + p.Code }/>
+								<th scope="row">{ m.Name }</th>
+								for i, x := range m.Main {
+									<td data-label={ []string{"Lihat", "Tambah", "Ubah", "Hapus"}[i] } class={ templ.KV("pm-none", x == nil) }>
+										if x != nil {
+											@permBoxes(roles, *x)
+										}
 									</td>
 								}
+								<td class="pm-extra">
+									for _, x := range m.Extra {
+										<div>
+											<span>{ permLabel(x) }</span>
+											@permBoxes(roles, x)
+										</div>
+									}
+								</td>
 							</tr>
 						}
 					</tbody>
 				</table>
-			</div>
-			<div class="flex justify-end border-t border-slate-100 px-5 py-3.5">
-				<button type="submit" class="btn btn-primary">Simpan</button>
-			</div>
-		</form>
-	</div>
+			</section>
+		}
+	</form>
+}
+
+func pmState(i int) string {
+	if i == 0 {
+		return " boleh"
+	}
+	return " tidak boleh"
+}
+
+templ permBoxes(roles []RoleCol, p PermRowView) {
+	<span class="pm-bs">
+		for _, r := range roles {
+			<label title={ r.Name + ": " + p.Description }>
+				<input type="checkbox" class="sr-only" name={ "perm_" + fmtInt(int(r.ID)) } value={ fmtInt(int(p.ID)) } checked?={ hasRole(p.RoleIDs, r.ID) } aria-label={ r.Name + ": " + p.Description }/>
+				<span class="pm-b" aria-hidden="true">{ roleLetter(r.Name) }</span>
+			</label>
+		}
+	</span>
 }
 
 func hasRole(ids []int16, id int16) bool {

@@ -26,26 +26,17 @@ templ StudentFormPage(sess SessionView, groups []NavGroup, can CanFunc, s *Stude
 }
 
 templ studentFormBody(s *StudentFormView, majors, religions, sessions []SelectOption, errMsg, csrf string) {
-	<div class="mx-auto max-w-2xl">
-		<h1 class="page-title mb-4">
-			if s != nil && s.ID != "" {
-				Ubah peserta
-			} else {
-				Peserta baru
-			}
-		</h1>
-		if errMsg != "" {
-			<div class="alert alert-err mb-4">{ errMsg }</div>
-		}
-		<form method="post" action={ studentFormAction(s) } class="card p-6 space-y-4">
-			@csrfField(csrf)
-			@StudentFields("f", s, majors, religions, sessions)
-			<div class="flex justify-between">
-				<a href={ templ.SafeURL(paths.Admin + "/peserta") } class="btn btn-secondary">Batal</a>
-				<button type="submit" class="btn btn-primary">Simpan</button>
-			</div>
-		</form>
-	</div>
+	@formPage(formTitle(s != nil && s.ID != "", "peserta"), string(studentFormAction(s)), paths.Admin+"/peserta", "", errMsg, csrf) {
+		@StudentFields("f", s, majors, religions, sessions)
+	}
+}
+
+// formTitle adalah judul halaman form: "Ubah peserta" atau "Tambah peserta".
+func formTitle(edit bool, what string) string {
+	if edit {
+		return "Ubah " + what
+	}
+	return "Tambah " + what
 }
 
 func studentFormAction(s *StudentFormView) string {

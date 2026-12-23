@@ -23,13 +23,13 @@ func (a *App) dashboardGuide(ctx context.Context, can web.CanFunc) []web.DashGui
 
 	steps := []web.DashGuideStep{
 		{
-			Title: "Atur identitas sekolah",
+			Title: "Identitas sekolah",
 			Desc:  "Nama, kota, alamat, dan logo dipakai pada kop naskah cetak.",
 			Href:  paths.Admin + "/setting",
 			Done:  a.settingFilled(ctx, "school.name"),
 		},
 		{
-			Title: "Tambah data master",
+			Title: "Data master",
 			Desc:  "Agama, jurusan, dan mata pelajaran sebagai dasar bank soal.",
 			Href:  paths.Admin + "/matpel",
 			Done:  a.masterFilled(ctx),
@@ -41,13 +41,13 @@ func (a *App) dashboardGuide(ctx context.Context, can web.CanFunc) []web.DashGui
 			Done:  students > 0,
 		},
 		{
-			Title: "Buat bank soal",
+			Title: "Bank soal",
 			Desc:  "Kumpulkan soal per mata pelajaran beserta kunci jawabannya.",
 			Href:  paths.Admin + "/banksoal",
 			Done:  banks > 0 && questions > 0,
 		},
 		{
-			Title: "Susun event dan jadwal",
+			Title: "Event dan jadwal",
 			Desc:  "Tentukan ruang, sesi, dan jadwal. Token ujian dibuat sekali di halaman Token untuk semua jadwal.",
 			Href:  paths.Admin + "/jadwal",
 			Done:  events > 0 && schedules > 0,

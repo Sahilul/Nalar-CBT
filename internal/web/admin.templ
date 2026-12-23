@@ -13,11 +13,10 @@ type NavItem struct {
 	Badge int
 }
 
-// NavGroup adalah grup menu di navbar atas.
+// NavGroup adalah grup menu di menu samping.
 type NavGroup struct {
 	Label  string
 	Icon   string
-	Color  string
 	Active bool
 	Items  []NavItem
 	// Badge adalah jumlah yang perlu ditindaklanjuti di grup ini (0 = tidak tampil).
@@ -27,8 +26,37 @@ type NavGroup struct {
 // CanFunc melaporkan apakah pengguna punya izin tertentu.
 type CanFunc func(perm string) bool
 
-// AdminLayout adalah kerangka halaman admin: header navy, navbar grup, subnav.
+// themeHead memuat gaya dan warna dasar sekolah; dipakai semua halaman.
+templ themeHead() {
+	<link rel="stylesheet" href={ Asset("app.css") }/>
+	@templ.Raw(themeFrom(ctx).styleTag())
+}
+
+// schoolLogo adalah logo sekolah, atau huruf N bila belum diunggah.
+templ schoolLogo() {
+	<span class="side-logo" aria-hidden="true">
+		if logo := themeFrom(ctx).Logo; logo != "" {
+			<img src={ logo } alt=""/>
+		} else {
+			N
+		}
+	</span>
+}
+
+// Crumb adalah halaman di antara menu dan halaman ini, mis. bank soal di atas
+// Referensi.
+type Crumb struct {
+	Label string
+	Href  string
+}
+
+// AdminLayout adalah kerangka halaman admin: menu samping, bilah atas, isi.
 templ AdminLayout(title string, sess SessionView, groups []NavGroup, can CanFunc, body templ.Component) {
+	@AdminLayoutAt(title, nil, sess, groups, can, body)
+}
+
+// AdminLayoutAt sama dengan AdminLayout, dengan letak bertingkat di bilah atas.
+templ AdminLayoutAt(title string, trail []Crumb, sess SessionView, groups []NavGroup, can CanFunc, body templ.Component) {
 	<!DOCTYPE html>
 	<html lang="id">
 		<head>
@@ -37,7 +65,7 @@ templ AdminLayout(title string, sess SessionView, groups []NavGroup, can CanFunc
 			<title>{ title } · Nalar CBT</title>
 			<meta name="csrf-token" content={ sess.CSRF }/>
 			<meta name="admin-base" content={ paths.Admin }/>
-			<link rel="stylesheet" href={ Asset("app.css") }/>
+			@themeHead()
 			<link rel="stylesheet" href={ Asset("vendor/katex/katex.min.css") }/>
 			<script src={ Asset("vendor/katex/katex.min.js") } defer></script>
 			<script src={ Asset("vendor/katex/auto-render.min.js") } defer></script>
@@ -49,81 +77,124 @@ templ AdminLayout(title string, sess SessionView, groups []NavGroup, can CanFunc
 			<script src={ Asset("members.js") } defer></script>
 			<script src={ Asset("qimport.js") } defer></script>
 		</head>
-		<body class="min-h-screen bg-page font-sans text-slate-900 antialiased">
-			<header class="adm-hero">
-				<div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 pt-5 pb-[76px] sm:px-8">
-					<div class="flex min-w-0 items-center gap-3">
-						<a href={ templ.SafeURL(paths.Admin + "/") } title="Beranda" aria-label="Beranda" class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white/16 text-white hover:bg-white/25">
-							@templ.Raw(iconSVG("home", "size-5"))
-						</a>
-						<span class="flex size-11 shrink-0 items-center justify-center rounded-full bg-white text-xl font-extrabold text-brand-600">
-							{ initial(instName(sess)) }
-						</span>
-						<div class="min-w-0 leading-tight text-white">
-							<p class="truncate text-lg font-extrabold">{ instName(sess) }</p>
-							<p class="truncate text-[13px] text-blue-100">{ instCity(sess) }</p>
-						</div>
-					</div>
-					<div class="flex items-center gap-2">
-						<a href={ templ.SafeURL(paths.Admin + "/profil") } class="flex items-center gap-2.5 rounded-full bg-white/16 py-1.5 pr-4 pl-1.5 text-white hover:bg-white/25" data-edit-open>
-							<span class="flex size-8 items-center justify-center rounded-full bg-white text-sm font-extrabold text-brand-600">
-								{ initial(sess.Name) }
-							</span>
-							<span class="hidden leading-tight sm:block">
-								<span class="block text-sm font-bold">{ sess.Name }</span>
-								<span class="block text-xs text-blue-100">{ sess.RoleName }</span>
-							</span>
-						</a>
+		<body class="adm font-sans">
+			<a href="#isi" class="skip">Lewati menu</a>
+			<div class="adm-bar">
+				@schoolLogo()
+				<div class="adm-bar-name">
+					<strong>Nalar CBT</strong>
+					<span>{ themeFrom(ctx).school() }</span>
+				</div>
+				<button type="button" class="adm-bar-btn" data-side-open aria-expanded="false" aria-controls="menu-admin">
+					@templ.Raw(iconSVG("menu", ""))
+					Menu
+				</button>
+			</div>
+			@adminMenu(sess, groups, can)
+			<div class="adm-col" data-side-rest>
+				<header class="adm-top">
+					if label, href := crumb(title, groups); href != "" {
+						<nav class="crumbs" aria-label="Letak halaman">
+							<a href={ templ.SafeURL(href) } class="crumb-link">{ label }</a>
+							for _, t := range trail {
+								<span aria-hidden="true">/</span>
+								<a href={ templ.SafeURL(t.Href) } class="crumb-link">{ t.Label }</a>
+							}
+						</nav>
+					} else {
+						<div>{ label }</div>
+					}
+					<div class="adm-top-end">
+						<div class="adm-clock">Jam server <strong data-server-clock={ serverClockISO() }>{ serverClock() }</strong></div>
+						<a href={ templ.SafeURL(paths.Admin + "/profil") } class="adm-top-link" title={ "Profil saya, " + sess.RoleName } data-edit-open>{ sess.Name }</a>
 						<form method="post" action="/logout">
 							@csrfField(sess.CSRF)
-							<button type="submit" title="Keluar" aria-label="Keluar" class="flex size-11 items-center justify-center rounded-xl bg-white/16 text-white hover:bg-red-600">
-								@templ.Raw(iconSVG("logout", "size-5"))
+							<button type="submit" class="adm-top-link">
+								@templ.Raw(iconSVG("logout", ""))
+								Keluar
 							</button>
 						</form>
 					</div>
-				</div>
-			</header>
-			<div class="relative mx-auto -mt-[52px] max-w-7xl px-4 sm:px-8">
-				<nav class="flex items-stretch gap-1 overflow-x-auto rounded-[20px] bg-white p-1.5 shadow-[0_8px_24px_rgba(15,23,42,0.08)] [scrollbar-width:none]">
-					for _, g := range groups {
-						if href := firstHref(g, can); href != "" {
-							<a href={ templ.SafeURL(href) }
-								class={ "flex h-12 min-w-max flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-[15px] px-3 text-sm font-bold transition hover:bg-slate-50", groupTone(g.Color).Nav, templ.KV(groupTone(g.Color).NavOn, g.Active) }>
-								@templ.Raw(iconSVG(g.Icon, "size-[18px]"))
-								{ g.Label }
-								if g.Badge > 0 {
-									<span class="nav-badge" title={ fmtInt(g.Badge) + " perlu ditindaklanjuti" }>{ fmtInt(g.Badge) }</span>
+				</header>
+				<main id="isi" class="adm-main">
+					@body
+				</main>
+			</div>
+		</body>
+	</html>
+}
+
+// adminMenu adalah menu samping. Di HP menjadi layar penuh yang dibuka tombol
+// Menu, lengkap dengan nama pengguna, Profil saya, dan Keluar.
+templ adminMenu(sess SessionView, groups []NavGroup, can CanFunc) {
+	<div class="side" id="menu-admin" data-side>
+		<div class="side-user">
+			<div>
+				<strong>{ sess.Name }</strong>
+				<span>{ sess.RoleName }</span>
+			</div>
+			<button type="button" class="side-close" data-side-close aria-label="Tutup menu">
+				@templ.Raw(iconSVG("x", "size-7"))
+			</button>
+		</div>
+		<nav class="side-scroll" aria-label="Menu utama">
+			<a href={ templ.SafeURL(paths.Admin + "/") } class="side-brand">
+				@schoolLogo()
+				<span>
+					<span class="side-name">Nalar CBT</span>
+					<span class="side-inst">{ themeFrom(ctx).school() }</span>
+				</span>
+			</a>
+			<a
+				href={ templ.SafeURL(paths.Admin + "/") }
+				class="side-link"
+				if sess.Home {
+					aria-current="page"
+				}
+			>
+				@templ.Raw(iconSVG("home", ""))
+				<span>Beranda</span>
+			</a>
+			for _, g := range groups {
+				if items := navItems(g, can); len(items) > 0 {
+					<details class="side-group" open?={ g.Active }>
+						<summary>
+							@templ.Raw(iconSVG(g.Icon, ""))
+							<span>{ g.Label }</span>
+							if g.Badge > 0 {
+								<span class="nav-badge" title={ fmtInt(g.Badge) + " perlu ditindaklanjuti" }>{ fmtInt(g.Badge) }</span>
+							}
+							@templ.Raw(iconSVG("chevron", "side-caret"))
+						</summary>
+						for _, it := range items {
+							<a
+								href={ templ.SafeURL(it.Href) }
+								class="side-link side-sub"
+								if it.Active {
+									aria-current="page"
+								}
+							>
+								<span>{ it.Label }</span>
+								if it.Badge > 0 {
+									<span class="nav-badge" title={ fmtInt(it.Badge) + " perlu ditindaklanjuti" }>{ fmtInt(it.Badge) }</span>
 								}
 							</a>
 						}
-					}
-				</nav>
-				if ag := activeGroup(groups); ag != nil {
-					<div class="mt-3 flex flex-wrap items-center gap-x-1 gap-y-1 px-1.5 text-sm">
-						<span class={ "font-bold", groupTone(ag.Color).Nav }>{ ag.Label }</span>
-						<span class="px-1 text-slate-300">/</span>
-						for _, it := range ag.Items {
-							if it.Perm == "" || can(it.Perm) {
-								<a href={ templ.SafeURL(it.Href) }
-									if it.Active {
-										aria-current="page"
-									}
-									class={ "rounded-full px-3 py-1 font-semibold transition", templ.KV(groupTone(ag.Color).SubOn, it.Active), templ.KV("text-slate-600 hover:bg-white hover:text-slate-900", !it.Active) }>
-									{ it.Label }
-									if it.Badge > 0 {
-										<span class="nav-badge" title={ fmtInt(it.Badge) + " perlu ditindaklanjuti" }>{ fmtInt(it.Badge) }</span>
-									}
-								</a>
-							}
-						}
-					</div>
+					</details>
 				}
-			</div>
-			<main class="adm-main mx-auto max-w-7xl px-4 pt-6 pb-14 sm:px-8">
-				@body
-			</main>
-		</body>
-	</html>
+			}
+		</nav>
+		<div class="side-foot">
+			<a href={ templ.SafeURL(paths.Admin + "/profil") } class="btn btn-second">Profil saya</a>
+			<form method="post" action="/logout">
+				@csrfField(sess.CSRF)
+				<button type="submit" class="btn">
+					@templ.Raw(iconSVG("logout", "size-5"))
+					Keluar
+				</button>
+			</form>
+		</div>
+	</div>
 }
 
 // SessionView adalah data sesi yang ditampilkan di layout.
@@ -132,9 +203,9 @@ type SessionView struct {
 	Username string
 	RoleCode string
 	RoleName string
-	// InstName dan InstCity diisi dari Setting Instansi (F10); kosong = fallback.
-	InstName string
-	InstCity string
+	// Home menandai halaman Beranda, satu-satunya halaman di luar grup menu yang
+	// punya tautan di menu samping.
+	Home bool
 	// CSRF adalah token anti-CSRF sesi; dipasang di <meta> dan form.
 	CSRF string
 }

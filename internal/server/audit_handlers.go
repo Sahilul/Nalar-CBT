@@ -36,7 +36,7 @@ func (a *App) handleAuditList(c *fiber.Ctx) error {
 			Entity:    r.Entity,
 			EntityID:  r.EntityID,
 			IP:        r.IP,
-			CreatedAt: r.CreatedAt,
+			CreatedAt: web.WaktuRingkas(r.CreatedAt) + r.CreatedAt.Local().Format(".05"),
 		})
 	}
 	view := web.SessionView{Name: sess.Name, Username: sess.Username, RoleCode: sess.RoleCode, RoleName: sess.RoleName, CSRF: sess.CSRFToken}

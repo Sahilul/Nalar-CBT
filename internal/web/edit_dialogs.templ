@@ -10,7 +10,7 @@ templ MajorEditDialog(m *MajorFormView, csrf string) {
 }
 
 templ SubjectEditDialog(s *SubjectFormView, religions, majors, gurus []CheckOption, csrf string) {
-	@EditDialog("Ubah mapel", subjectFormAction(s), csrf, SubjectFields("ed", s, religions, majors, gurus))
+	@EditDialog("Ubah mata pelajaran", subjectFormAction(s), csrf, SubjectFields("ed", s, religions, majors, gurus))
 }
 
 templ StudentEditDialog(s *StudentFormView, majors, religions, sessions []SelectOption, csrf string) {

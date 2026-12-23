@@ -1,0 +1,503 @@
+package web
+
+import (
+	"encoding/json"
+	"nalar/internal/paths"
+	"strings"
+)
+
+// SettingExtra adalah setting terdaftar yang belum punya tempat di formulir.
+type SettingExtra struct{ Key, Label, Value, Help string }
+
+// settingKeys adalah setting yang ditulis tangan di settingGeneral. Kunci lain
+// tampil di bagian Lainnya supaya setting baru tidak hilang dari halaman.
+var settingKeys = []string{
+	"school.name", "school.city", "school.address", "school.logo", "school.header",
+	"school.head_name", "school.head_nip", "school.head_title",
+	"exam.theme", "exam.color", "exam.welcome_text", "exam.finish_text",
+	"security.login_once", "security.verify_device", "security.logout_code",
+	"security.token_interval_min", "security.auto_block", "security.max_blur",
+	"security.fullscreen", "security.answer_upload", "security.browser_agents",
+}
+
+// KnownSetting melaporkan apakah key sudah punya tempat di formulir.
+func KnownSetting(key string) bool {
+	for _, k := range settingKeys {
+		if k == key {
+			return true
+		}
+	}
+	return false
+}
+
+// settingColors adalah pilihan cepat warna utama.
+var settingColors = []SelectOption{
+	{Value: "#2140b5", Label: "Biru tinta"},
+	{Value: "#0f6b52", Label: "Hijau"},
+	{Value: "#8a1f5c", Label: "Ungu tua"},
+	{Value: "#94450b", Label: "Cokelat"},
+	{Value: "#1c1d22", Label: "Hitam"},
+}
+
+// shortcutIcons adalah ikon yang bisa dipilih untuk shortcut Beranda.
+var shortcutIcons = []SelectOption{
+	{Value: "monitor", Label: "Layar"}, {Value: "key", Label: "Kunci"}, {Value: "calendar", Label: "Kalender"},
+	{Value: "clipboard", Label: "Papan jalan"}, {Value: "book", Label: "Buku"}, {Value: "pen", Label: "Pena"},
+	{Value: "award", Label: "Piala"}, {Value: "chart", Label: "Grafik"}, {Value: "table", Label: "Tabel"},
+	{Value: "users", Label: "Orang"}, {Value: "printer", Label: "Printer"}, {Value: "cog", Label: "Gir"},
+}
+
+func (p OpsPage) setting(key string) string { return p.Settings[key] }
+
+func (p OpsPage) settingOn(key string) bool { return p.Settings[key] == "true" }
+
+// browserLines mengubah daftar JSON browser menjadi satu nama per baris. Isi
+// yang bukan daftar teks ditampilkan apa adanya.
+func browserLines(raw string) string {
+	var list []string
+	if json.Unmarshal([]byte(raw), &list) != nil {
+		return raw
+	}
+	return strings.Join(list, "\n")
+}
+
+templ settingBody(p OpsPage) {
+	@pageHead(p.Title, -1, "") {
+		if p.can("setting.update") {
+			<button type="submit" form="set-form" class="btn btn-primary" data-for="umum" data-role="set-save">Simpan perubahan</button>
+		}
+		if p.can("setting.shortcut") {
+			<button type="button" class="btn btn-primary hidden" data-for="shortcut" data-modal-open="sc-new">
+				@templ.Raw(iconSVG("plus", "size-5"))
+				Tambah shortcut
+			</button>
+		}
+		if p.can("setting.ai") && p.AI != nil {
+			<button type="submit" form="ai-form" class="btn btn-primary hidden" data-for="ai" data-role="ai-save">Simpan perubahan</button>
+		}
+	}
+	<div class="ex-tabs" role="tablist" aria-label="Bagian setting" data-role="tabs">
+		@settingTab("umum", "Umum", true)
+		if p.can("setting.shortcut") {
+			@settingTab("shortcut", "Shortcut", false)
+		}
+		if p.can("setting.device") {
+			@settingTab("device", "Perangkat", false)
+		}
+		if p.can("setting.backup") {
+			@settingTab("backup", "Backup dan data", false)
+		}
+		if p.can("setting.ai") && p.AI != nil {
+			@settingTab("ai", "Koreksi AI", false)
+		}
+	</div>
+	<section data-pane="umum">
+		@settingGeneral(p)
+	</section>
+	if p.can("setting.shortcut") {
+		<section data-pane="shortcut" class="hidden">
+			@settingShortcuts(p)
+		</section>
+	}
+	if p.can("setting.device") {
+		<section data-pane="device" class="hidden">
+			@settingDevices(p)
+		</section>
+	}
+	if p.can("setting.backup") {
+		<section data-pane="backup" class="hidden">
+			@settingBackup()
+		</section>
+	}
+	if p.can("setting.ai") && p.AI != nil {
+		@settingAIPane(p)
+	}
+}
+
+templ settingTab(key, label string, on bool) {
+	<button type="button" class="ex-tab" role="tab" data-tab={ key } aria-selected={ boolAttr(on) }>{ label }</button>
+}
+
+// settingGeneral: identitas sekolah, tampilan ujian, dan keamanan ujian.
+templ settingGeneral(p OpsPage) {
+	<form id="set-form" data-role="settings" class="form-secs">
+		<fieldset class="contents" disabled?={ !p.can("setting.update") }>
+			@formSection("Sekolah", "Dipakai di login siswa, kartu ujian, dan semua cetakan.") {
+				<div class="space-y-5">
+					<div class="flex flex-wrap items-center gap-4" data-role="logo">
+						<span class="logo-box">
+							if p.setting("school.logo") != "" {
+								<img src={ templ.SafeURL(p.setting("school.logo")) } alt="Logo sekolah"/>
+							} else {
+								<span>Belum ada logo</span>
+							}
+						</span>
+						<input type="hidden" name="school.logo" value={ p.setting("school.logo") }/>
+						if p.can("setting.update") {
+							<div>
+								<div class="flex flex-wrap gap-2">
+									<label class="btn btn-second">
+										@templ.Raw(iconSVG("upload", "size-5"))
+										Ganti logo
+										<input type="file" class="sr-only" accept="image/png,image/jpeg,image/gif,image/webp" data-role="logo-file"/>
+									</label>
+									<button type="button" class="btn" data-act="logo-clear" hidden?={ p.setting("school.logo") == "" }>Hapus logo</button>
+								</div>
+								<p class="hint">PNG atau JPG, paling besar 2 MB.</p>
+							</div>
+						}
+					</div>
+					<div class="grid gap-5 sm:grid-cols-[3fr_2fr]">
+						@settingText(p, "school.name", "Nama sekolah", "")
+						@settingText(p, "school.city", "Kota", "")
+					</div>
+					@settingText(p, "school.address", "Alamat", "")
+					<div>
+						<label class="label" for="set-school.header">Kop cetak</label>
+						<textarea id="set-school.header" name="school.header" rows="3" class="field w-full" aria-describedby="set-header-hint">{ p.setting("school.header") }</textarea>
+						<p class="hint" id="set-header-hint">Satu baris di sini menjadi satu baris kop.</p>
+					</div>
+					<div class="grid gap-5 sm:grid-cols-3">
+						@settingText(p, "school.head_name", "Kepala sekolah", "Penanda tangan kartu. Kosong berarti garis titik-titik.")
+						@settingText(p, "school.head_nip", "NIP", "")
+						@settingText(p, "school.head_title", "Jabatan di kartu", "Misalnya Kepala Madrasah.")
+					</div>
+				</div>
+			}
+			@formSection("Tampilan ujian", "Warna utama juga dipakai di halaman ini. Teksnya dibaca siswa.") {
+				<div class="set-look">
+					<div class="space-y-5">
+						<div>
+							<p class="label" id="set-color-label">Warna utama</p>
+							<div class="flex flex-wrap items-center gap-3" role="group" aria-labelledby="set-color-label">
+								for _, c := range settingColors {
+									<button type="button" class="swatch" data-color={ c.Value } aria-pressed={ boolAttr(strings.EqualFold(p.setting("exam.color"), c.Value)) } aria-label={ c.Label } title={ c.Label } { templ.Attributes{"style": "--c:" + c.Value}... }></button>
+								}
+								<label class="swatch-own">
+									<input type="color" name="exam.color" value={ p.setting("exam.color") }/>
+									Warna lain
+								</label>
+							</div>
+							<p class="hint">Warna yang terlalu terang digelapkan sampai tulisan putih di atasnya terbaca.</p>
+						</div>
+						<fieldset>
+							<legend class="label">Tema</legend>
+							<div class="flex flex-wrap gap-x-6 gap-y-2">
+								@settingRadio("exam.theme", "terang", "Terang", p.setting("exam.theme") != "gelap")
+								@settingRadio("exam.theme", "gelap", "Gelap", p.setting("exam.theme") == "gelap")
+							</div>
+						</fieldset>
+						@settingText(p, "exam.welcome_text", "Sambutan di login", "")
+						<div>
+							<label class="label" for="set-exam.finish_text">Teks di layar selesai</label>
+							<textarea id="set-exam.finish_text" name="exam.finish_text" rows="2" class="field w-full">{ p.setting("exam.finish_text") }</textarea>
+						</div>
+					</div>
+					@settingPhone(p)
+				</div>
+			}
+			@formSection("Keamanan ujian", "") {
+				<div class="space-y-6">
+					<div class="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+						@settingCheck(p, "security.login_once", "Satu akun hanya di satu perangkat", "")
+						@settingCheck(p, "security.verify_device", "Perangkat harus diverifikasi admin", "Disetujui di tab Perangkat.")
+						@settingCheck(p, "security.fullscreen", "Wajib layar penuh", "")
+						@settingCheck(p, "security.answer_upload", "Izinkan foto jawaban uraian", "")
+						@settingCheck(p, "security.auto_block", "Blokir otomatis bila sering keluar layar", "Keluar layar berarti pindah aplikasi atau tab, membuka panel notifikasi, membagi layar, atau keluar dari layar penuh.")
+					</div>
+					<div class="grid gap-5 sm:grid-cols-3">
+						@settingNumber(p, "security.max_blur", "Batas keluar layar", "3 berarti terblokir saat keluar ke-4.")
+						@settingNumber(p, "security.token_interval_min", "Ganti token setiap", "Menit. 0 berarti diganti manual.")
+						@settingText(p, "security.logout_code", "Kode keluar", "Diminta saat siswa keluar. Kosong berarti tanpa kode.")
+					</div>
+					<div>
+						<label class="label" for="set-browser">Browser yang diizinkan</label>
+						<textarea id="set-browser" rows="2" class="field w-full font-mono" spellcheck="false" data-json-lines="security.browser_agents" aria-describedby="set-browser-hint">{ browserLines(p.setting("security.browser_agents")) }</textarea>
+						<p class="hint" id="set-browser-hint">Satu nama per baris, misalnya Chrome. Kosong berarti semua browser boleh.</p>
+					</div>
+				</div>
+			}
+			if len(p.SettingExtra) > 0 {
+				@formSection("Lainnya", "") {
+					<div class="grid gap-5 sm:grid-cols-2">
+						for _, x := range p.SettingExtra {
+							<label class="block">
+								<span class="label">{ x.Label }</span>
+								<input name={ x.Key } value={ x.Value } class="field w-full"/>
+								if x.Help != "" {
+									<span class="hint block">{ x.Help }</span>
+								}
+							</label>
+						}
+					</div>
+				}
+			}
+		</fieldset>
+	</form>
+}
+
+templ settingText(p OpsPage, key, label, hint string) {
+	<label class="block">
+		<span class="label">{ label }</span>
+		<input name={ key } value={ p.setting(key) } class="field w-full" autocomplete="off"/>
+		if hint != "" {
+			<span class="hint block">{ hint }</span>
+		}
+	</label>
+}
+
+templ settingNumber(p OpsPage, key, label, hint string) {
+	<label class="block">
+		<span class="label">{ label }</span>
+		<input type="number" min="0" name={ key } value={ p.setting(key) } class="field w-full font-mono"/>
+		<span class="hint block">{ hint }</span>
+	</label>
+}
+
+// settingCheck: input hidden mengirim "false" bila centangnya dilepas.
+templ settingCheck(p OpsPage, key, label, hint string) {
+	<div>
+		<input type="hidden" name={ key } value="false"/>
+		@checkItem(key, "true", label, hint, p.settingOn(key))
+	</div>
+}
+
+templ settingRadio(name, value, label string, on bool) {
+	<label class="flex min-h-11 items-center gap-2.5 font-bold">
+		<input type="radio" name={ name } value={ value } checked?={ on } class="chk"/>
+		{ label }
+	</label>
+}
+
+// settingPhone adalah contoh halaman login siswa yang ikut berubah saat form
+// diisi (pageSetting di pages.js).
+templ settingPhone(p OpsPage) {
+	<div class={ "phone phone-sm", templ.KV("is-dark", p.setting("exam.theme") == "gelap") } data-role="look" aria-hidden="true">
+		<div class="phone-hero">
+			<span data-look="school.name">{ p.setting("school.name") }</span>
+		</div>
+		<div class="phone-body">
+			<strong>Masuk ke ujian</strong>
+			<p data-look="exam.welcome_text" data-empty="Selamat datang. Kerjakan dengan tenang dan jujur.">{ p.setting("exam.welcome_text") }</p>
+			<span>Nomor ujian</span>
+			<i></i>
+			<span>Password</span>
+			<i></i>
+			<b>Masuk</b>
+		</div>
+	</div>
+}
+
+// settingShortcuts: tautan cepat Beranda per peran.
+templ settingShortcuts(p OpsPage) {
+	<p class="my-5">Tautan cepat di Beranda. Tiap peran punya daftarnya sendiri.</p>
+	<div class="overflow-x-auto">
+		<table class="min-w-full text-left">
+			<thead><tr><th>Peran</th><th>Label</th><th>Alamat</th><th><span class="sr-only">Aksi</span></th></tr></thead>
+			<tbody data-role="shortcuts"></tbody>
+		</table>
+	</div>
+	<div class="list-foot">
+		@pagerBar()
+	</div>
+	<div hidden data-role="icons">
+		for _, ic := range shortcutIcons {
+			<span data-ic={ ic.Value }>
+				@templ.Raw(iconSVG(ic.Value, "size-5"))
+			</span>
+		}
+	</div>
+	<div class="modal imp-wrap hidden" id="sc-new" data-modal>
+		<div class="imp card" role="dialog" aria-modal="true" aria-labelledby="sc-new-title">
+			<div class="imp-head">
+				<h2 id="sc-new-title" class="imp-title">Tambah shortcut</h2>
+				<button type="button" class="imp-x" data-modal-close aria-label="Tutup">
+					@templ.Raw(iconSVG("x", "size-5"))
+				</button>
+			</div>
+			<form class="imp-body space-y-5" data-role="shortcut-form">
+				<label class="block">
+					<span class="label">Untuk peran</span>
+					<select name="role_code" class="field w-full">
+						<option value="admin">Admin</option>
+						<option value="operator">Operator</option>
+						<option value="guru">Pengampu</option>
+					</select>
+				</label>
+				<label class="block">
+					<span class="label">Label</span>
+					<input name="label" class="field w-full" autocomplete="off" required/>
+				</label>
+				<label class="block">
+					<span class="label">Alamat</span>
+					<input name="href" class="field w-full font-mono" list="sc-hrefs" placeholder={ paths.Admin + "/monitor" } autocomplete="off" required/>
+					<span class="hint block">Alamat halaman di aplikasi ini, diawali garis miring.</span>
+				</label>
+				<datalist id="sc-hrefs">
+					for _, g := range p.Menu {
+						for _, it := range g.Items {
+							<option value={ it.Href }>{ it.Label }</option>
+						}
+					}
+				</datalist>
+				<fieldset>
+					<legend class="label">Ikon</legend>
+					<div class="ic-pick">
+						for i, ic := range shortcutIcons {
+							<label title={ ic.Label }>
+								<input type="radio" name="icon" value={ ic.Value } checked?={ i == 0 } class="sr-only" aria-label={ ic.Label }/>
+								<span>
+									@templ.Raw(iconSVG(ic.Value, "size-6"))
+								</span>
+							</label>
+						}
+					</div>
+				</fieldset>
+				<div class="alert alert-err" data-role="sc-err" role="alert" hidden></div>
+				<div class="imp-actions">
+					<button type="button" class="btn" data-modal-close>Batal</button>
+					<button type="submit" class="btn btn-primary">Tambah shortcut</button>
+				</div>
+			</form>
+		</div>
+	</div>
+}
+
+// settingDevices: alamat ujian dan perangkat yang pernah masuk.
+templ settingDevices(p OpsPage) {
+	<div class="card-ink my-5">
+		<img src={ templ.SafeURL(paths.Admin + "/devices/qr") } alt={ "Kode QR " + p.ExamURL } width="160" height="160" class="size-40 bg-white" loading="lazy"/>
+		<div class="min-w-0">
+			<h2 class="text-2xl font-extrabold">Pindai untuk membuka aplikasi ujian</h2>
+			<p class="mt-2 font-mono text-lg font-bold break-all" data-role="exam-url">{ p.ExamURL }</p>
+			<div class="mt-4 flex flex-wrap gap-2.5">
+				<a class="btn" href={ templ.SafeURL(paths.Admin + "/devices/qr/cetak") } target="_blank" rel="noopener">
+					@templ.Raw(iconSVG("printer", "size-5"))
+					Cetak QR
+				</a>
+				<button type="button" class="btn" data-act="copy-url">
+					@templ.Raw(iconSVG("copy", "size-5"))
+					Salin alamat
+				</button>
+			</div>
+		</div>
+	</div>
+	<div class="filters">
+		@rowSearchBox("Cari peserta", "dev-q")
+		<label class="flt">
+			<span>Status</span>
+			<select class="field field-sm" data-role="dev-state">
+				<option value="">Semua</option>
+				<option value="wait">Menunggu</option>
+				<option value="ok">Terverifikasi</option>
+			</select>
+		</label>
+	</div>
+	<div class="overflow-x-auto">
+		<table class="dev-table min-w-full text-left">
+			<thead><tr><th>Peserta</th><th class="col-wide">Perangkat</th><th class="dev-ip">IP</th><th class="dev-ip">Terakhir aktif</th><th>Status</th><th><span class="sr-only">Aksi</span></th></tr></thead>
+			<tbody data-role="devices"></tbody>
+		</table>
+	</div>
+	<div class="list-foot">
+		@pagerBar()
+	</div>
+}
+
+// settingBackup: unduh dan pulihkan backup, serta hapus data transaksi.
+templ settingBackup() {
+	<div class="mt-5 grid gap-5 lg:grid-cols-2">
+		<section class="panel">
+			<h2 class="sec-title">Unduh backup</h2>
+			<p class="mt-2 mb-5">Satu berkas .zip berisi seluruh data, soal, media, dan hasil ujian. Simpan di luar server ini.</p>
+			<a href={ templ.SafeURL(paths.Admin + "/backup/system") } class="btn btn-primary">
+				@templ.Raw(iconSVG("download", "size-5"))
+				Unduh backup sistem
+			</a>
+		</section>
+		<form class="panel" data-role="restore">
+			<h2 class="sec-title">Pulihkan dari backup</h2>
+			<p class="mt-2">Data yang ada sekarang diganti dengan isi berkas.</p>
+			<label class="file-drop my-4">
+				<span class="font-bold">Berkas .zip</span>
+				<input type="file" name="file" accept=".zip" required/>
+			</label>
+			<button type="submit" class="btn btn-second">
+				@templ.Raw(iconSVG("upload", "size-5"))
+				Pulihkan data
+			</button>
+		</form>
+	</div>
+	<section class="panel panel-danger mt-5">
+		<div class="min-w-0 flex-1 basis-72">
+			<h2 class="sec-title">Hapus data transaksi</h2>
+			<p class="mt-1">Menghapus semua jawaban, nilai, koreksi, analisis, dan daftar perangkat. Peserta, bank soal, dan jadwal tetap ada.</p>
+		</div>
+		<button type="button" class="btn btn-danger-soft" data-modal-open="purge">
+			@templ.Raw(iconSVG("trash", "size-5"))
+			Hapus data transaksi
+		</button>
+	</section>
+	<div class="modal imp-wrap hidden" id="purge" data-modal>
+		<div class="imp card" role="dialog" aria-modal="true" aria-labelledby="purge-title">
+			<div class="imp-head">
+				<h2 id="purge-title" class="imp-title">Hapus data transaksi?</h2>
+				<button type="button" class="imp-x" data-modal-close aria-label="Tutup">
+					@templ.Raw(iconSVG("x", "size-5"))
+				</button>
+			</div>
+			<form class="imp-body" data-role="purge">
+				<p>Data ini hilang selamanya. Unduh backup dulu bila ragu.</p>
+				<dl class="sum-list" data-role="purge-counts"></dl>
+				<label class="block">
+					<span class="label">Ketik <span data-role="purge-text">HAPUS DATA</span> untuk melanjutkan</span>
+					<input name="confirm" class="field field-bad w-full" autocomplete="off" autocapitalize="characters" spellcheck="false"/>
+				</label>
+				<div class="imp-actions">
+					<a href={ templ.SafeURL(paths.Admin + "/backup/system") } class="btn">
+						@templ.Raw(iconSVG("download", "size-5"))
+						Unduh backup
+					</a>
+					<button type="button" class="btn" data-modal-close>Batal</button>
+					<button type="submit" class="btn btn-danger" disabled>Hapus semua data transaksi</button>
+				</div>
+			</form>
+		</div>
+	</div>
+}
+
+// ExamQRPage adalah lembar berisi kode QR alamat ujian untuk ditempel.
+templ ExamQRPage(school PrintSchool, examURL string) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<title>Kode QR alamat ujian</title>
+			@printStyles()
+			<style>
+				.qr { text-align: center; padding-top: 12mm; }
+				.qr img { width: 100mm; height: 100mm; }
+				.qr h1 { font-size: 24pt; }
+				.qr p { font: bold 16pt monospace; margin: 4mm 0 0; overflow-wrap: anywhere; }
+			</style>
+		</head>
+		<body>
+			@printToolbar(paths.Admin + "/setting#device")
+			<div class="sheet">
+				@printKop(school)
+				<div class="qr">
+					<h1>Pindai untuk membuka aplikasi ujian</h1>
+					<img src={ templ.SafeURL(paths.Admin + "/devices/qr") } alt=""/>
+					<p>{ examURL }</p>
+				</div>
+			</div>
+		</body>
+	</html>
+}
+
+func boolAttr(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}

@@ -44,7 +44,7 @@ func (a *App) handleSettingLogo(c *fiber.Ctx) error {
 	}
 	val := logoURLPrefix + id.String()
 	if err := a.settings.SaveMany(c.UserContext(), map[string]string{"school.logo": val}, uid); err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", validationMsg(err))
 	}
 	a.audit(c, "setting.logo", id.String(), nil)
 	return apiOK(c, fiber.Map{"summary": "Logo diperbarui.", "url": val})

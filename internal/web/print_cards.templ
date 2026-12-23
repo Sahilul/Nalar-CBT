@@ -52,32 +52,11 @@ templ PrintCardsPage(p PrintCards) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ "Kartu Peserta " + p.EventName }</title>
 			@printStyles()
+			@cardStyles()
 			<style>
 				@page { size: A4; margin: 10mm; }
 				.page { width: 190mm; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 64mm; gap: 4mm; break-after: page; }
 				.page:last-child { break-after: auto; }
-				.kartu { border: 1px dashed #888; padding: 3mm 3.5mm; display: flex; flex-direction: column; overflow: hidden; }
-				.k-head { display: flex; align-items: center; gap: 2.5mm; border-bottom: 1.2px solid #111; padding-bottom: 1.4mm; }
-				.k-logo { width: 9mm; height: 9mm; object-fit: contain; flex: none; }
-				.k-head-text { min-width: 0; line-height: 1.15; }
-				.k-school { font-size: 7.5pt; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-				.k-title { font-size: 9.5pt; font-weight: bold; letter-spacing: 0.05em; }
-				.k-event { font-size: 7pt; color: #333; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-				.k-body { display: flex; gap: 3mm; margin-top: 2mm; }
-				.k-photo { width: 20mm; height: 26mm; flex: none; object-fit: cover; border: 1px solid #555; }
-				.k-photo-empty { display: flex; align-items: center; justify-content: center; text-align: center; font-size: 6.5pt; color: #666; padding: 1mm; box-sizing: border-box; }
-				.k-info { min-width: 0; flex: 1; }
-				.k-label { font-size: 6.5pt; color: #555; }
-				.k-no { font-family: ui-monospace, Consolas, "Liberation Mono", monospace; font-size: 15pt; font-weight: bold; line-height: 1.1; }
-				.k-fields { display: grid; grid-template-columns: 14.5mm 1fr; gap: 0.5mm 1.5mm; margin: 1.2mm 0 0; font-size: 8pt; line-height: 1.2; }
-				.k-fields dt { color: #555; }
-				.k-fields dd { margin: 0; font-weight: bold; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-				.k-pass { font-family: ui-monospace, Consolas, "Liberation Mono", monospace; font-size: 10pt; }
-				.k-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 2mm; font-size: 7pt; line-height: 1.25; }
-				.k-login { color: #333; max-width: 42mm; overflow-wrap: anywhere; }
-				.k-sign { text-align: center; width: 40mm; flex: none; }
-				.k-sign-space { height: 7mm; }
-				.k-sign-name { font-weight: bold; text-decoration: underline; }
 				.empty { font-family: system-ui, sans-serif; text-align: center; color: #475569; margin: 30mm auto; max-width: 120mm; }
 				@media screen {
 					body { background: #e2e8f0; }
@@ -101,8 +80,51 @@ templ PrintCardsPage(p PrintCards) {
 	</html>
 }
 
+// cardStyles dipakai lembar cetak dan pratinjau di halaman Kartu ujian. Ukuran
+// dalam mm supaya pratinjau sama dengan kertasnya.
+templ cardStyles() {
+	<style>
+		@font-face { font-family: "Kartu"; font-weight: 400 800; src: url("/static/vendor/fonts/atkinson-next-latin-wght-normal.woff2") format("woff2"); }
+		@font-face { font-family: "Kartu Mono"; font-weight: 400 800; src: url("/static/vendor/fonts/atkinson-mono-latin-wght-normal.woff2") format("woff2"); }
+		.kartu { position: relative; box-sizing: border-box; border: 0.5mm solid #1c1d22; padding: 3.5mm 5mm 3mm; display: flex; flex-direction: column; overflow: hidden; background: #fff; color: #1c1d22; font-family: "Kartu", system-ui, sans-serif; line-height: 1.25; }
+		.kartu > i { position: absolute; width: 2.2mm; height: 2.2mm; background: #1c1d22; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+		.k-head { display: flex; align-items: center; justify-content: center; gap: 2.5mm; border-bottom: 0.5mm solid #1c1d22; padding: 0 2mm 1.4mm; text-align: center; }
+		.k-logo { width: 9mm; height: 9mm; object-fit: contain; flex: none; }
+		.k-head-text { min-width: 0; line-height: 1.2; }
+		.k-school { font-size: 7.5pt; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		.k-title { font-size: 9.5pt; font-weight: 800; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+		.k-body { display: flex; gap: 3mm; margin-top: 2mm; }
+		.k-photo { width: 19.5mm; height: 26mm; flex: none; object-fit: cover; }
+		.k-photo-empty { display: flex; align-items: center; justify-content: center; text-align: center; font-size: 7pt; color: #565b6b; padding: 1mm; box-sizing: border-box; border: 0.25mm dashed #565b6b; }
+		.k-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1.2mm; }
+		.k-no { display: inline-flex; align-self: flex-start; border: 0.45mm solid #1c1d22; font-family: "Kartu Mono", ui-monospace, monospace; font-size: 11pt; font-weight: 700; line-height: 1; }
+		.k-no span { display: grid; place-items: center; width: 4.7mm; height: 6mm; }
+		.k-no span + span { border-left: 0.2mm solid #9aa0ad; }
+		.k-no-long { padding: 1mm 1.5mm; }
+		.k-fields { display: flex; flex-wrap: wrap; gap: 0.6mm 4mm; margin: 0; }
+		.k-fields div { min-width: 0; }
+		.k-fields .k-wide { flex: 1 1 100%; }
+		.k-fields dt { font-size: 6.5pt; line-height: 1.15; color: #565b6b; }
+		.k-fields dd { margin: 0; font-size: 8.5pt; font-weight: 700; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+		.k-fields dd.k-pass { font-family: "Kartu Mono", ui-monospace, monospace; font-size: 10pt; }
+		.k-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 2mm; border-top: 0.2mm solid #9aa0ad; padding-top: 1mm; font-size: 6.5pt; line-height: 1.2; }
+		.k-login { max-width: 42mm; overflow-wrap: anywhere; }
+		.k-login dl { margin: 0 0 0.6mm; }
+		.k-sign { text-align: center; width: 38mm; flex: none; }
+		.k-sign-space { height: 5mm; }
+		.k-sign-name { font-weight: 700; text-decoration: underline; }
+	</style>
+}
+
+// examNoBoxed: nomor panjang tidak muat satu huruf per kotak di samping foto.
+func examNoBoxed(no string) bool { return len([]rune(no)) <= 11 }
+
 templ printCard(p PrintCards, c PrintCard) {
 	<div class="kartu">
+		<i style="left:1.4mm;top:1.4mm"></i>
+		<i style="right:1.4mm;top:1.4mm"></i>
+		<i style="left:1.4mm;bottom:1.4mm"></i>
+		<i style="right:1.4mm;bottom:1.4mm"></i>
 		<div class="k-head">
 			if p.School.Logo != "" {
 				<img class="k-logo" src={ templ.SafeURL(p.School.Logo) } alt=""/>
@@ -111,8 +133,7 @@ templ printCard(p PrintCards, c PrintCard) {
 				if p.School.Name != "" {
 					<div class="k-school">{ p.School.Name }</div>
 				}
-				<div class="k-title">KARTU PESERTA</div>
-				<div class="k-event">{ p.EventName }</div>
+				<div class="k-title">Kartu peserta { p.EventName }</div>
 			</div>
 		</div>
 		<div class="k-body">
@@ -122,31 +143,49 @@ templ printCard(p PrintCards, c PrintCard) {
 				<div class="k-photo k-photo-empty">Tempel foto 3×4</div>
 			}
 			<div class="k-info">
-				<div class="k-label">Nomor ujian</div>
-				<div class="k-no">{ c.ExamNo }</div>
-				<dl class="k-fields">
-					<dt>Nama</dt>
-					<dd>{ c.StudentName }</dd>
-					if c.MajorName != "" {
-						<dt>Jurusan</dt>
-						<dd>{ c.MajorName }</dd>
-					}
-					<dt>Ruang</dt>
-					<dd>
-						{ c.RoomName }
-						if c.SessionName != "" {
-							{ " · " + c.SessionName }
+				if examNoBoxed(c.ExamNo) {
+					<div class="k-no" aria-label={ "Nomor ujian " + c.ExamNo }>
+						for _, r := range c.ExamNo {
+							<span>{ string(r) }</span>
 						}
-					</dd>
-					<dt>Password</dt>
-					<dd class="k-pass">{ orDots(c.Password, "............") }</dd>
+					</div>
+				} else {
+					<div class="k-no k-no-long">{ c.ExamNo }</div>
+				}
+				<dl class="k-fields">
+					<div class="k-wide">
+						<dt>Nama</dt>
+						<dd>{ c.StudentName }</dd>
+					</div>
+					<div>
+						<dt>Ruang</dt>
+						<dd>{ c.RoomName }</dd>
+					</div>
+					if c.SessionName != "" {
+						<div>
+							<dt>Sesi</dt>
+							<dd>{ c.SessionName }</dd>
+						</div>
+					}
+					if c.MajorName != "" {
+						<div>
+							<dt>Jurusan</dt>
+							<dd>{ c.MajorName }</dd>
+						</div>
+					}
 				</dl>
 			</div>
 		</div>
 		<div class="k-foot">
 			<div class="k-login">
+				<dl class="k-fields">
+					<div class="k-wide">
+						<dt>Password</dt>
+						<dd class="k-pass">{ orDots(c.Password, "............") }</dd>
+					</div>
+				</dl>
 				if p.LoginHost != "" {
-					Login di { p.LoginHost }
+					Masuk di { p.LoginHost }
 				}
 			</div>
 			<div class="k-sign">

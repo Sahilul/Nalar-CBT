@@ -18,29 +18,9 @@ type MajorFormView struct {
 }
 
 templ majorFormBody(m *MajorFormView, errMsg, flash, csrf string) {
-	<div class="mx-auto max-w-lg">
-		<h1 class="page-title mb-4">
-			if m != nil && m.ID != "" {
-				Edit jurusan
-			} else {
-				Jurusan baru
-			}
-		</h1>
-		if flash != "" {
-			<div class="alert alert-ok mb-4">{ flash }</div>
-		}
-		if errMsg != "" {
-			<div class="alert alert-err mb-4">{ errMsg }</div>
-		}
-		<form method="post" action={ majorFormAction(m) } class="card p-6 space-y-4">
-			@csrfField(csrf)
-			@MajorFields("f", m)
-			<div class="flex justify-between">
-				<a href={ templ.SafeURL(paths.Admin + "/jurusan") } class="btn btn-secondary">Batal</a>
-				<button type="submit" class="btn btn-primary">Simpan</button>
-			</div>
-		</form>
-	</div>
+	@formPage(formTitle(m != nil && m.ID != "", "jurusan"), majorFormAction(m), paths.Admin+"/jurusan", flash, errMsg, csrf) {
+		@MajorFields("f", m)
+	}
 }
 
 func majorFormAction(m *MajorFormView) string {
@@ -86,26 +66,9 @@ templ SubjectFormPage(sess SessionView, groups []NavGroup, can CanFunc, s *Subje
 }
 
 templ subjectFormBody(s *SubjectFormView, religions []CheckOption, majors []CheckOption, gurus []CheckOption, errMsg, csrf string) {
-	<div class="mx-auto max-w-3xl">
-		<h1 class="page-title mb-4">
-			if s != nil && s.ID != "" {
-				Edit mapel
-			} else {
-				Mapel baru
-			}
-		</h1>
-		if errMsg != "" {
-			<div class="alert alert-err mb-4">{ errMsg }</div>
-		}
-		<form method="post" action={ subjectFormAction(s) } class="card p-6 space-y-5">
-			@csrfField(csrf)
-			@SubjectFields("f", s, religions, majors, gurus)
-			<div class="flex justify-between">
-				<a href={ templ.SafeURL(paths.Admin + "/matpel") } class="btn btn-secondary">Batal</a>
-				<button type="submit" class="btn btn-primary">Simpan</button>
-			</div>
-		</form>
-	</div>
+	@formPage(formTitle(s != nil && s.ID != "", "mata pelajaran"), subjectFormAction(s), paths.Admin+"/matpel", "", errMsg, csrf) {
+		@SubjectFields("f", s, religions, majors, gurus)
+	}
 }
 
 func subjectFormAction(s *SubjectFormView) string {

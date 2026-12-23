@@ -19,7 +19,7 @@ func (a *App) registerStyleguideRoutes(admin fiber.Router) {
 // handleStyleguideDemo selalu menolak agar contoh galat di modal terlihat;
 // tidak ada data yang disimpan.
 func (a *App) handleStyleguideDemo(c *fiber.Ctx) error {
-	msg := "Contoh galat: kode " + c.FormValue("code") + " sudah dipakai. Tidak ada data yang disimpan."
+	msg := "Kode " + c.FormValue("code") + " sudah dipakai."
 	if fromModal(c) {
 		return modalFail(c, msg)
 	}

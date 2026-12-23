@@ -3,7 +3,6 @@ package web
 import (
 	"nalar/internal/paths"
 	"strconv"
-	"strings"
 )
 
 // TokenLogRow adalah satu baris riwayat token.
@@ -35,67 +34,84 @@ templ TokenPage(sess SessionView, groups []NavGroup, can CanFunc, d TokenPageDat
 }
 
 templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
-	<div class="space-y-4">
-		<div>
-			<h1 class="page-title">Token ujian</h1>
-			<p class="mt-1 text-sm text-slate-600">Satu token untuk semua jadwal yang wajib token. Interval ganti diatur di Setting &gt; Keamanan.</p>
-		</div>
-		if flash != "" {
-			<div class="alert alert-ok">{ flash }</div>
+	@pageHead("Token", -1, "Satu token untuk semua jadwal yang wajib token. Jeda gantinya diatur di Setting, Keamanan.") {
+		if d.Active != "" {
+			<button type="button" class="btn btn-second" data-proj-open>
+				@templ.Raw(iconSVG("expand", "size-5"))
+				Tampilkan di proyektor
+			</button>
 		}
-		if errMsg != "" {
-			<div class="alert alert-err">{ errMsg }</div>
-		}
-		<div class="card p-6" data-token-live data-src={ paths.Admin + "/token/aktif.json" } data-active={ d.Active }>
-			<div class="flex flex-wrap items-start justify-between gap-6">
+	}
+	@flashBox(flash, errMsg)
+	<div data-token-live data-src={ paths.Admin + "/token/aktif.json" } data-active={ d.Active }>
+		if d.Active != "" {
+			<section class="card-ink">
 				<div class="min-w-0">
-					if d.Active != "" {
-						<p class="text-xs font-bold uppercase tracking-wide text-slate-500">Token saat ini</p>
-						<p class="token-big mt-1" data-token-value>{ d.Active }</p>
-						if d.IntervalMin > 0 {
-							<p class="mt-2 text-sm text-slate-600">
-								Berganti otomatis tiap { strconv.Itoa(d.IntervalMin) } menit. Berikutnya pukul
-								<span class="font-semibold text-slate-900" data-token-next-text>{ d.NextAtText }</span>
-								(<span class="font-mono font-semibold text-slate-900 tabular-nums" data-token-countdown data-next={ d.NextAtISO }>-</span>)
-							</p>
-						} else {
-							<p class="mt-2 text-sm text-slate-600">Berganti manual: token ini berlaku sampai dibuat token baru atau dicabut.</p>
-						}
-						if d.Previous != "" {
-							<p class="mt-1 text-sm text-slate-600" data-token-prev>
-								Token sebelumnya <span class="font-mono font-bold tracking-widest text-slate-900">{ d.Previous }</span> masih diterima sampai pukul { d.GraceText }.
-							</p>
-						}
+					<h2 class="mb-2 font-bold">Token sekarang</h2>
+					<div data-token-value>
+						@letterBoxes(d.Active, "boxes boxes-lg boxes-white")
+					</div>
+				</div>
+				<div class="flex max-w-sm flex-col gap-1">
+					if d.IntervalMin > 0 {
+						<p>Berganti otomatis dalam</p>
+						<p class="font-mono text-5xl leading-none font-extrabold" data-token-countdown data-next={ d.NextAtISO }>-</p>
+						<p>Pukul <span class="font-bold" data-token-next-text>{ d.NextAtText }</span>, lalu tiap { strconv.Itoa(d.IntervalMin) } menit.</p>
 					} else {
-						<p class="text-lg font-extrabold text-slate-900">Belum ada token aktif</p>
-						<p class="mt-1 max-w-xl text-sm text-slate-600">Jadwal yang wajib token belum bisa dimulai peserta. Buat token, lalu umumkan ke peserta di ruang ujian. Peserta yang sudah mulai tetap bisa melanjutkan.</p>
+						<p class="text-lg font-bold">Tidak berganti otomatis</p>
+						<p>Berlaku sampai token baru dibuat atau token ini dicabut.</p>
+					}
+					if d.Previous != "" {
+						<p class="mt-2" data-token-prev>
+							Token sebelumnya, <strong class="font-mono" data-token-prev-value>{ d.Previous }</strong>, masih diterima sampai <strong class="font-mono" data-token-prev-until>{ d.GraceText }</strong>.
+						</p>
 					}
 				</div>
-				<div class="flex flex-wrap gap-2">
-					if can("token.create") {
-						<form method="post" action={ templ.SafeURL(paths.Admin + "/token/baru") }>
-							@csrfField(csrf)
-							<button type="submit" class="btn btn-primary">
-								@templ.Raw(iconSVG("key", "size-[18px]"))
-								Buat token baru sekarang
-							</button>
-						</form>
-					}
-					if can("token.delete") && d.Active != "" {
-						<form method="post" action={ templ.SafeURL(paths.Admin + "/token/cabut") } data-confirm="Cabut token sekarang? Token saat ini dan token sebelumnya langsung tidak berlaku, dan pergantian otomatis berhenti sampai token baru dibuat. Peserta yang sudah mulai tetap bisa melanjutkan.">
-							@csrfField(csrf)
-							<button type="submit" class="btn btn-danger-soft">Cabut token</button>
-						</form>
-					}
+			</section>
+			<div class="proj" data-proj role="dialog" aria-modal="true" aria-label="Token untuk proyektor" hidden>
+				<button type="button" class="proj-close" data-proj-close>
+					@templ.Raw(iconSVG("x", "size-7"))
+					Tutup layar
+				</button>
+				<p class="proj-title">Token ujian</p>
+				<div data-token-value>
+					@letterBoxes(d.Active, "boxes boxes-proj boxes-white")
 				</div>
+				if d.IntervalMin > 0 {
+					<p class="proj-note">Berganti dalam <strong class="font-mono" data-token-countdown data-next={ d.NextAtISO }>-</strong></p>
+				}
 			</div>
-		</div>
-		<div class="card overflow-hidden" data-client-rows>
-			<div class="border-b border-slate-100 px-5 py-4">
-				<h2 class="text-lg font-extrabold text-slate-900">Riwayat token</h2>
-			</div>
+		} else {
+			@emptyPanel("Belum ada token aktif", "Jadwal yang wajib token belum bisa dimulai peserta. Buat token, lalu umumkan di ruang ujian. Peserta yang sudah mulai tetap bisa melanjutkan.")
+		}
+	</div>
+	<div class="mt-5 flex flex-wrap gap-2.5">
+		if can("token.create") {
+			<form method="post" action={ templ.SafeURL(paths.Admin + "/token/baru") }>
+				@csrfField(csrf)
+				<button type="submit" class="btn btn-primary">
+					@templ.Raw(iconSVG("rotate", "size-5"))
+					Buat token baru sekarang
+				</button>
+			</form>
+		}
+		if can("token.delete") && d.Active != "" {
+			<form method="post" action={ templ.SafeURL(paths.Admin + "/token/cabut") } data-confirm="Cabut token sekarang? Token ini dan token sebelumnya langsung tidak berlaku, dan pergantian otomatis berhenti sampai token baru dibuat. Peserta yang sudah mulai tetap bisa melanjutkan." data-confirm-ok="Ya, cabut">
+				@csrfField(csrf)
+				<button type="submit" class="btn btn-danger-soft">
+					@templ.Raw(iconSVG("x", "size-5"))
+					Cabut token
+				</button>
+			</form>
+		}
+	</div>
+	<h2 class="sec-title mt-8 mb-3">Riwayat token</h2>
+	if len(d.Logs) == 0 {
+		<p class="border-t-2 border-brand-600 pt-4 text-slate-600">Belum ada riwayat. Token pertama muncul di sini setelah dibuat.</p>
+	} else {
+		<div class="card card-flat" data-client-rows>
 			<div class="overflow-x-auto">
-				<table class="min-w-full divide-y divide-slate-100 text-left">
+				<table class="min-w-full text-left">
 					<thead>
 						<tr>
 							<th>Token</th>
@@ -106,15 +122,12 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 							<th class="text-right">Dipakai</th>
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-slate-100">
-						if len(d.Logs) == 0 {
-							<tr><td colspan="6" class="py-6 text-center text-slate-500">Belum ada riwayat. Token pertama muncul di sini setelah dibuat.</td></tr>
-						}
+					<tbody>
 						for _, l := range d.Logs {
 							<tr data-row>
-								<td class="font-mono font-bold tracking-widest text-slate-900">{ l.Token }</td>
-								<td class="whitespace-nowrap">{ l.StartsAt }</td>
-								<td class="whitespace-nowrap">{ l.EndsAt }</td>
+								<td class="font-mono text-lg font-bold tracking-wider">{ l.Token }</td>
+								<td class="whitespace-nowrap font-mono">{ l.StartsAt }</td>
+								<td class="whitespace-nowrap font-mono">{ l.EndsAt }</td>
 								<td>{ l.CreatedBy }</td>
 								<td>
 									switch l.Status {
@@ -128,17 +141,17 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 											<span class="badge badge-off">Habis</span>
 									}
 								</td>
-								<td class="text-right">{ strconv.Itoa(int(l.UsedCount)) }</td>
+								<td class="whitespace-nowrap text-right"><strong class="font-mono">{ strconv.Itoa(int(l.UsedCount)) }</strong> kali</td>
 							</tr>
 						}
 					</tbody>
 				</table>
 			</div>
-			<div class="border-t border-slate-100 px-5 py-3.5">
+			<div class="list-foot">
 				@pagerBar()
 			</div>
 		</div>
-	</div>
+	}
 }
 
 
@@ -156,6 +169,12 @@ type OpsPage struct {
 	Perms     map[string]bool
 	// AI diisi untuk tab Koreksi AI di Setting (izin setting.ai).
 	AI *AIView
+	// Isi halaman Setting: nilai tersimpan, setting tanpa tempat di formulir,
+	// alamat ujian untuk QR, dan menu untuk saran alamat shortcut.
+	Settings     map[string]string
+	SettingExtra []SettingExtra
+	ExamURL      string
+	Menu         []NavGroup
 }
 
 func (p OpsPage) can(perm string) bool { return p.Perms[perm] }
@@ -178,49 +197,35 @@ templ OpsAdminPage(sess SessionView, groups []NavGroup, can CanFunc, p OpsPage) 
 	@AdminLayout(p.Title, sess, groups, can, opsBody(p))
 }
 
-templ schedulePicker(p OpsPage) {
-	<div class="min-w-64">
-		<label class="label" for="ops-schedule">Jadwal</label>
-		<select id="ops-schedule" class="field w-full" data-role="schedule">
-			<option value="">Pilih jadwal...</option>
-			for _, o := range p.Schedules {
-				<option value={ o.Value }>{ o.Label }</option>
-			}
-		</select>
-	</div>
-}
-
 // studentFilters merender filter peserta (jurusan, grup, ruang) yang dibaca pages.js via data-sf.
 templ studentFilters(p OpsPage) {
 	@sfSelect("major_id", "Jurusan", p.Majors)
-	@sfSelect("group_id", "Grup", p.Groups)
-	if len(p.Rooms) > 0 {
-		@sfSelect("room_id", "Ruang", p.Rooms)
-	}
+	@sfSelect("group_id", "Group", p.Groups)
+	@sfSelect("room_id", "Ruang", p.Rooms)
 }
 
 templ sfSelect(name, label string, opts []SelectOption) {
-	<div class="min-w-40">
-		<label class="label" for={ "sf-" + name }>{ label }</label>
-		<select id={ "sf-" + name } class="field w-full" data-sf={ name }>
-			<option value="">Semua { strings.ToLower(label) }</option>
-			for _, o := range opts {
-				<option value={ o.Value }>{ o.Label }</option>
-			}
-		</select>
-	</div>
+	if len(opts) > 0 {
+		<label class="flt">
+			<span>{ label }</span>
+			<select id={ "sf-" + name } class="field field-sm" data-sf={ name }>
+				<option value="">Semua</option>
+				for _, o := range opts {
+					<option value={ o.Value }>{ o.Label }</option>
+				}
+			</select>
+		</label>
+	}
 }
 
 templ opsBody(p OpsPage) {
-	<div class="space-y-4" data-page={ p.Kind } data-csrf={ p.CSRF } data-perms={ p.permList() }>
-		<div>
-			<h1 class="page-title">{ p.Title }</h1>
-			if p.Subtitle != "" {
-				<p class="mt-1 text-sm text-slate-500">{ p.Subtitle }</p>
-			}
+	<div data-page={ p.Kind } data-csrf={ p.CSRF } data-perms={ p.permList() }>
+		<div class="toast" role="status">
+			<div class="alert alert-ok hidden" data-role="ok"></div>
 		</div>
-		<div class="alert alert-ok hidden" data-role="ok"></div>
-		<div class="alert alert-err hidden" data-role="err"></div>
+		<div class="toast" role="alert">
+			<div class="alert alert-err hidden" data-role="err"></div>
+		</div>
 		switch p.Kind {
 			case "monitor":
 				@monitorBody(p)
@@ -236,14 +241,14 @@ templ opsBody(p OpsPage) {
 				@settingBody(p)
 		}
 		<div class="modal hidden" data-role="modal">
-			<div class="modal-card card">
-				<div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
-					<h2 class="text-lg font-extrabold text-slate-900" data-role="modal-title"></h2>
-					<button type="button" class="btn btn-secondary btn-icon btn-sm" data-act="modal-close" aria-label="Tutup" title="Tutup">
+			<div class="imp imp-lg card" role="dialog" aria-modal="true" aria-labelledby="ops-modal-title">
+				<div class="imp-head">
+					<h2 id="ops-modal-title" class="imp-title" data-role="modal-title"></h2>
+					<button type="button" class="imp-x" data-act="modal-close" aria-label="Tutup">
 						@templ.Raw(iconSVG("x", "size-5"))
 					</button>
 				</div>
-				<div class="max-h-[70vh] overflow-y-auto p-5" data-role="modal-body"></div>
+				<div class="imp-body" data-role="modal-body"></div>
 			</div>
 		</div>
 	</div>
@@ -253,13 +258,13 @@ templ opsBody(p OpsPage) {
 // DataTable di Desain UI: toolbar (cari + aksi), tabel, footer (info + halaman).
 // searchPH kosong berarti tanpa kolom cari; extra boleh nil.
 templ opsTableCard(searchPH string, extra templ.Component) {
-	<div class="card overflow-hidden">
+	<div class="card card-flat">
 		if searchPH != "" || extra != nil {
 			<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
 				if searchPH != "" {
 					<label class="relative block w-full max-w-md">
 						<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
-							@templ.Raw(iconSVG("search", "size-[18px]"))
+							@templ.Raw(iconSVG("search", "size-5"))
 						</span>
 						<input id="ops-q" type="search" class="field w-full pl-10" data-role="q" placeholder={ searchPH } aria-label={ searchPH } autocomplete="off"/>
 					</label>
@@ -284,19 +289,19 @@ templ opsTableCard(searchPH string, extra templ.Component) {
 // NalarUI.renderPager (ui.js) lewat pages.js atau tabel [data-client-rows].
 // Pilihan baris dan nomor halaman tampil selama ada data.
 templ pagerBar() {
-	<div class="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600" data-pager-bar>
+	<div class="pager" data-pager-bar>
+		<span data-role="info" aria-live="polite"></span>
 		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
 			<label class="flex items-center gap-2" data-role="per-wrap" hidden>
-				<span>Tampilkan</span>
-				<select class="field field-sm w-28" aria-label="Baris per halaman" data-role="per">
+				<span>Per halaman</span>
+				<select class="field field-sm w-24" aria-label="Baris per halaman" data-role="per">
 					for _, n := range PerPageOptions {
 						<option value={ perValue(n) }>{ perLabel(n) }</option>
 					}
 				</select>
 			</label>
-			<span data-role="info" aria-live="polite"></span>
+			<nav class="flex flex-wrap items-center gap-1.5" data-role="pager" aria-label="Halaman"></nav>
 		</div>
-		<nav class="flex flex-wrap items-center gap-1.5" data-role="pager" aria-label="Halaman"></nav>
 	</div>
 }
 
@@ -304,173 +309,135 @@ templ pagerBar() {
 // lalu satu kartu tabel berisi tab berangka, cari/ruang/filter, bilah aksi
 // massal, dan tabel peserta. Isi tabel digambar pageMonitor (pages.js).
 templ monitorBody(p OpsPage) {
-	<div class="card p-4 sm:p-5">
-		<div class="flex flex-wrap items-end gap-3">
-			<div class="min-w-0 flex-1 basis-72">
-				<label class="label" for="ops-schedule">Jadwal</label>
-				<select id="ops-schedule" class="field w-full" data-role="schedule">
-					<option value="all">Semua jadwal berlangsung</option>
-					for _, o := range p.Schedules {
-						<option value={ o.Value }>{ o.Label }</option>
-					}
-				</select>
-			</div>
-			<div class="mon-head-acts">
-				<span class="mon-live" data-role="live" data-state="off" aria-live="polite">
-					<span class="mon-live-dot" aria-hidden="true"></span>
-					<span data-role="live-text">Belum tersambung</span>
-				</span>
-				if p.can("jadwal.pause") {
-					<button type="button" class="btn btn-secondary" data-act="pause" disabled>
-						@templ.Raw(iconSVG("pause", "size-[18px]"))
-						Jeda jadwal
-					</button>
-				}
+	<div class="page-head">
+		<div class="page-head-main">
+			<h1 class="page-title">{ p.Title }</h1>
+			<span class="mon-live" data-role="live" data-state="off" aria-live="polite">
+				<span class="mon-live-dot" aria-hidden="true"></span>
+				<span data-role="live-text">Belum tersambung</span>
+			</span>
+		</div>
+		<div class="page-acts">
+			<button type="button" class="btn btn-second" data-act="msg-open" data-modal-open="mon-msg">
+				@templ.Raw(iconSVG("message", "size-5"))
+				Kirim pesan
+			</button>
+			if p.can("jadwal.update") {
+				<details class="menu" data-menu data-role="open-wrap" hidden>
+					<summary class="btn btn-second">
+						@templ.Raw(iconSVG("clock", "size-5"))
+						Buka sesi hari ini
+						@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
+					</summary>
+					<div class="menu-panel" data-role="open-menu"></div>
+				</details>
+			}
+			if p.can("monitor.reset") {
 				<details class="menu" data-menu>
-					<summary class="btn btn-secondary">
+					<summary class="btn">
 						Lainnya
 						@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
 					</summary>
 					<div class="menu-panel">
-						if p.can("jadwal.update") {
-							<div data-role="open-menu"></div>
-						}
-						<button type="button" class="menu-item" data-act="msg-open" data-modal-open="mon-msg">
-							@templ.Raw(iconSVG("send", ""))
-							Kirim pesan ke peserta
+						<button type="button" class="menu-item" data-act="reset-login-all">
+							@templ.Raw(iconSVG("logout", ""))
+							Reset login semua peserta
 						</button>
-						if p.can("monitor.reset") {
-							<button type="button" class="menu-item" data-act="reset-login-all">
-								@templ.Raw(iconSVG("logout", ""))
-								Reset login semua peserta
-							</button>
-						}
 					</div>
 				</details>
-			</div>
-		</div>
-	</div>
-	<div class="alert alert-warn hidden" data-role="paused">
-		<div class="flex w-full flex-wrap items-center justify-between gap-3">
-			<p data-role="paused-text"></p>
-			if p.can("jadwal.pause") {
-				<button type="button" class="btn btn-primary btn-sm" data-act="resume">
-					@templ.Raw(iconSVG("play", "size-4"))
-					Lanjutkan jadwal
-				</button>
 			}
 		</div>
+	</div>
+	<div class="alert alert-warn mb-5 hidden" data-role="paused">
+		<p data-role="paused-text"></p>
 	</div>
 	<div class="sched-cards" data-role="sched-cards" hidden></div>
-	<div class="card overflow-hidden">
-		<div class="tabs-count" role="tablist" aria-label="Saring status peserta" data-role="tabs">
-			@monTab("all", "Semua", true)
-			@monTab("attention", "Perlu perhatian", false)
-			@monTab("running", "Mengerjakan", false)
-			@monTab("waiting", "Belum mulai", false)
-			@monTab("done", "Selesai", false)
-		</div>
-		<div class="mon-tools">
-			<label class="mon-search relative block min-w-0">
-				<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
-					@templ.Raw(iconSVG("search", "size-[18px]"))
-				</span>
-				<input type="search" class="field w-full pl-10" data-role="q" placeholder="Cari nama atau nomor ujian" aria-label="Cari nama atau nomor ujian" autocomplete="off"/>
-			</label>
-			<select class="field w-full sm:w-40" data-role="room" aria-label="Ruang">
-				<option value="">Semua ruang</option>
-			</select>
-			<select class="field w-full sm:w-44" data-role="sess" aria-label="Sesi peserta">
-				<option value="open">Sesi yang dibuka</option>
-				<option value="">Semua sesi</option>
-			</select>
-			if len(p.Majors) > 0 || len(p.Groups) > 0 {
-				<details class="menu" data-menu data-role="filter-menu">
-					<summary class="btn btn-secondary">
-						@templ.Raw(iconSVG("filter", "size-[18px]"))
-						Filter
-						<span class="tab-count hidden" data-role="filter-count">0</span>
-					</summary>
-					<div class="menu-panel space-y-3 p-3">
-						@sfSelect("major_id", "Jurusan", p.Majors)
-						@sfSelect("group_id", "Grup", p.Groups)
-						<button type="button" class="link" data-act="filter-clear">Hapus filter</button>
-					</div>
-				</details>
-			}
-		</div>
-		<div class="flex flex-wrap gap-2 border-b border-slate-100 px-4 py-2.5 sm:px-5" data-role="chips" hidden></div>
-		<div class="bulk-bar" data-role="bulk" hidden>
-			<span class="bulk-count"><span data-role="bulk-n">0</span> dipilih</span>
-			<div class="flex flex-wrap items-center gap-2">
-				if p.can("monitor.reset") {
-					<button type="button" class="btn btn-secondary btn-sm" data-bulk="extend">
-						@templ.Raw(iconSVG("clock", "size-4"))
-						Tambah waktu
-					</button>
-					<button type="button" class="btn btn-secondary btn-sm" data-bulk="reset-login">
-						@templ.Raw(iconSVG("logout", "size-4"))
-						Reset login
-					</button>
+	<div class="tabs-count" role="tablist" aria-label="Saring status peserta" data-role="tabs">
+		@monTab("all", "Semua", true)
+		@monTab("attention", "Perlu perhatian", false)
+		@monTab("running", "Mengerjakan", false)
+		@monTab("waiting", "Belum mulai", false)
+		@monTab("done", "Selesai", false)
+	</div>
+	<div class="filters mt-4">
+		@opsSearch("Cari nama atau nomor")
+		<label class="flt">
+			<span>Jadwal</span>
+			<select id="ops-schedule" class="field field-sm" data-role="schedule">
+				<option value="all">Semua berlangsung</option>
+				for _, o := range p.Schedules {
+					<option value={ o.Value }>{ o.Label }</option>
 				}
-				if p.can("monitor.reset") || p.can("monitor.finish") {
-					<details class="menu" data-menu>
-						<summary class="btn btn-secondary btn-sm btn-icon" aria-label="Aksi lain" title="Aksi lain">
-							@templ.Raw(iconSVG("more", "size-5"))
-						</summary>
-						<div class="menu-panel">
-							if p.can("monitor.finish") {
-								<button type="button" class="menu-item" data-bulk="finish">
-									@templ.Raw(iconSVG("filecheck", ""))
-									Selesaikan
-								</button>
-							}
-							if p.can("monitor.reset") {
-								<button type="button" class="menu-item text-red-700" data-bulk="reset">
-									@templ.Raw(iconSVG("rotate", ""))
-									Reset ujian
-								</button>
-							}
-						</div>
-					</details>
-				}
-				<button type="button" class="link" data-act="bulk-clear">Batal pilih</button>
-			</div>
-		</div>
-		<div class="overflow-x-auto">
-			<table class="mon-table min-w-full text-left">
-				<thead>
-					<tr>
-						if p.can("monitor.reset") || p.can("monitor.finish") {
-							<th class="mon-check"><input type="checkbox" class="chk" data-role="check-all" aria-label="Pilih semua di halaman ini"/></th>
-						}
-						<th>Peserta</th>
-						<th class="mon-c-sched">Jadwal</th>
-						<th class="mon-c-room">Ruang</th>
-						<th>Status</th>
-						<th class="mon-c-part">Bagian</th>
-						<th>Keluar layar</th>
-						<th>Sisa waktu</th>
-						<th class="relative text-right"><span class="sr-only">Aksi</span></th>
-					</tr>
-				</thead>
-				<tbody class="divide-y divide-slate-100" data-role="rows">
-					<tr><td colspan="8" class="py-8 text-center text-slate-500">Pilih jadwal untuk memantau.</td></tr>
-				</tbody>
-			</table>
-		</div>
-		<div class="border-t border-slate-100 px-5 py-3.5">
-			@pagerBar()
-		</div>
+			</select>
+		</label>
+		<label class="flt">
+			<span>Ruang</span>
+			<select class="field field-sm" data-role="room">
+				<option value="">Semua</option>
+			</select>
+		</label>
+		<label class="flt">
+			<span>Sesi</span>
+			<select class="field field-sm" data-role="sess">
+				<option value="open">Dibuka</option>
+				<option value="">Semua</option>
+			</select>
+		</label>
+		@studentFilters(p)
+	</div>
+	<div class="bulk-bar" data-role="bulk" role="status" hidden>
+		<span class="bulk-count"><span data-role="bulk-n">0</span> peserta dipilih</span>
+		if p.can("monitor.reset") {
+			<button type="button" class="btn" data-bulk="extend">Tambah waktu</button>
+			<button type="button" class="btn" data-bulk="reset-login">Reset login</button>
+		}
+		if p.can("monitor.finish") {
+			<button type="button" class="btn" data-bulk="finish">Selesaikan</button>
+		}
+		if p.can("monitor.reset") {
+			<button type="button" class="btn btn-danger-soft" data-bulk="reset">Reset ujian</button>
+		}
+		<button type="button" class="btn" data-act="bulk-clear">Batal pilih</button>
+	</div>
+	<div class="overflow-x-auto">
+		<table class="mon-table min-w-full text-left">
+			<thead>
+				<tr>
+					if p.can("monitor.reset") || p.can("monitor.finish") {
+						<th class="mon-check"><input type="checkbox" class="chk" data-role="check-all" aria-label="Pilih semua di halaman ini"/></th>
+					}
+					<th>Peserta</th>
+					<th>Ruang</th>
+					<th>Status</th>
+					<th>Keluar layar</th>
+					<th>Sisa waktu</th>
+					<th><span class="sr-only">Aksi</span></th>
+				</tr>
+			</thead>
+			<tbody data-role="rows">
+				<tr><td colspan="7" class="mon-c-empty py-8! text-center text-slate-600">Memuat peserta...</td></tr>
+			</tbody>
+		</table>
+	</div>
+	<div class="list-foot">
+		@pagerBar()
 	</div>
 	<div class="menu-panel menu-float" data-role="row-menu" role="menu" hidden></div>
 	@monitorMessageModal()
 }
 
+// opsSearch adalah kotak cari halaman operasional (dibaca pages.js).
+templ opsSearch(placeholder string) {
+	<label class="search">
+		<span class="sr-only">{ placeholder }</span>
+		@templ.Raw(iconSVG("search", ""))
+		<input id="ops-q" type="search" class="field field-sm" data-role="q" placeholder={ placeholder } autocomplete="off"/>
+	</label>
+}
+
 templ monTab(key, label string, selected bool) {
 	<button type="button" class="tab-c" role="tab" data-tab={ key } aria-selected={ boolAttr(selected) }>
-		{ label }
-		<span class="tab-count" data-count={ key }>0</span>
+		{ label } <span class="tab-count" data-count={ key }>0</span>
 	</button>
 }
 
@@ -479,181 +446,184 @@ templ monitorMessageModal() {
 	<div class="modal imp-wrap hidden" id="mon-msg" data-modal>
 		<div class="imp card" role="dialog" aria-modal="true" aria-labelledby="mon-msg-title">
 			<div class="imp-head">
-				<div>
-					<h2 id="mon-msg-title" class="imp-title">Kirim pesan ke peserta</h2>
-					<p class="text-sm text-slate-500" data-role="msg-sched"></p>
-				</div>
+				<h2 id="mon-msg-title" class="imp-title">Kirim pesan</h2>
 				<button type="button" class="imp-x" data-modal-close aria-label="Tutup">
 					@templ.Raw(iconSVG("x", "size-5"))
 				</button>
 			</div>
-			<div class="imp-body space-y-4">
-				<form class="space-y-3" data-role="broadcast">
-					<div data-role="msg-target-wrap" hidden>
+			<form class="imp-body" data-role="broadcast">
+				<div class="space-y-5">
+					<div data-role="msg-target-wrap">
 						<label class="label" for="mon-msg-target">Kirim ke</label>
 						<select id="mon-msg-target" class="field w-full" data-role="msg-target"></select>
 					</div>
 					<div>
 						<label class="label" for="mon-msg-text">Pesan</label>
-						<textarea id="mon-msg-text" name="message" class="field w-full" rows="3" maxlength="500" placeholder="Contoh: Waktu tinggal 10 menit." required></textarea>
-						<div class="mt-1 flex flex-wrap items-center justify-between gap-2">
-							<div class="flex flex-wrap gap-1.5">
-								<button type="button" class="chip" data-quick="Waktu tinggal 10 menit.">Waktu tinggal 10 menit</button>
-								<button type="button" class="chip" data-quick="Periksa kembali jawaban sebelum mengumpulkan.">Periksa kembali jawaban</button>
-							</div>
-							<span class="text-xs text-slate-500"><span data-role="msg-len">0</span>/500</span>
+						<textarea id="mon-msg-text" name="message" class="field w-full" rows="3" maxlength="500" aria-describedby="mon-msg-len" required></textarea>
+						<p id="mon-msg-len" class="hint"><span data-role="msg-len">0</span> dari 500 karakter</p>
+					</div>
+					<div>
+						<p class="label">Contoh cepat</p>
+						<div class="flex flex-wrap gap-2">
+							for _, m := range []string{"Waktu ditambah 10 menit.", "Waktu tinggal 10 menit.", "Periksa jawaban sebelum mengumpulkan."} {
+								<button type="button" class="chip" data-quick={ m }>{ m }</button>
+							}
 						</div>
 					</div>
-					<div class="flex flex-wrap items-center gap-3">
-						<button type="submit" class="btn btn-primary">
-							@templ.Raw(iconSVG("send", "size-[18px]"))
-							Kirim
-						</button>
-						<span class="text-sm font-semibold text-emerald-700" data-role="msg-status" aria-live="polite"></span>
+					<div class="border-t border-slate-200 pt-4">
+						<h3 class="label">Pesan terkirim</h3>
+						<ul class="gm-scroll max-h-48! border-0!" data-role="msg-history">
+							<li class="py-1 text-slate-600">Belum ada pesan.</li>
+						</ul>
 					</div>
-				</form>
-				<div class="border-t border-slate-100 pt-4">
-					<h3 class="mb-2 text-sm font-bold text-slate-900">Riwayat pesan</h3>
-					<ul class="divide-y divide-slate-100 text-sm" data-role="msg-history">
-						<li class="py-2 text-slate-500">Belum ada pesan.</li>
-					</ul>
 				</div>
-			</div>
+				<div class="imp-actions">
+					<span class="mr-auto font-bold" data-role="msg-status" role="status"></span>
+					<button type="button" class="btn" data-modal-close>Tutup</button>
+					<button type="submit" class="btn btn-primary">
+						@templ.Raw(iconSVG("message", "size-5"))
+						<span data-role="msg-send">Kirim</span>
+					</button>
+				</div>
+			</form>
 		</div>
 	</div>
 }
 
-// koreksiBody: pilih jadwal (dengan sisa koreksi), cara koreksi (per soal /
-// per peserta), progres, lalu daftar jawaban dengan isian nilai 0-100.
-// Diisi pageKoreksi (pages.js).
+// koreksiBody: pilih jadwal, progres, cara koreksi (per soal / per peserta),
+// lalu daftar jawaban dengan kotak nilai. Diisi pageKoreksi (pages.js).
 templ koreksiBody(p OpsPage) {
+	@pageHead(p.Title, -1, "") {
+		if p.can("koreksi.save") {
+			<button type="button" class="btn" data-act="ai-queue" data-ai-mode="ulangi" hidden>
+				@templ.Raw(iconSVG("rotate", "size-5"))
+				<span data-role="ai-retry">Ulangi yang gagal</span>
+			</button>
+			<button type="button" class="btn btn-second" data-act="ai-queue" data-ai-mode="antre" hidden>
+				@templ.Raw(iconSVG("spark", "size-5"))
+				Koreksi dengan AI
+			</button>
+		}
+	}
 	<div data-role="ai-halt-wrap" hidden>
 		@AIHaltBanner("", "", p.can("setting.ai"))
 	</div>
-	<div class="card p-4 sm:p-5">
-		<div class="flex flex-wrap items-end gap-3">
-			<div class="min-w-0 flex-1 basis-72">
-				<label class="label" for="ops-ksched">Jadwal</label>
-				<select id="ops-ksched" class="field w-full" data-role="ksched">
-					<option value="">Memuat...</option>
-				</select>
+	<div class="k-top">
+		<label class="k-sched">
+			<span class="label">Jadwal</span>
+			<select id="ops-ksched" class="field w-full" data-role="ksched">
+				<option value="">Memuat...</option>
+			</select>
+		</label>
+		<div class="k-prog" data-role="progress" hidden>
+			<p><strong class="font-mono text-lg" data-role="prog-done">0</strong> dari <span data-role="prog-total">0</span> jawaban sudah dinilai</p>
+			<div class="meter mt-1" role="progressbar" aria-label="Progres koreksi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-role="meter"><span></span></div>
+		</div>
+		<div class="btn-group" role="group" aria-label="Cara koreksi" data-role="kmode" hidden>
+			<button type="button" class="btn" data-mode="question" aria-pressed="true">Per soal</button>
+			<button type="button" class="btn" data-mode="student" aria-pressed="false">Per peserta</button>
+		</div>
+	</div>
+	<p class="mt-3 text-slate-600" data-role="ai-jobs" aria-live="polite" hidden></p>
+	<div data-role="pick-question" hidden>
+		<div class="k-qs" data-role="qnums"></div>
+		<div class="kq" data-role="qhead"></div>
+	</div>
+	<div class="k-body" data-role="list" hidden>
+		<div class="k-people" data-role="pick-student" hidden>
+			<div class="k-people-q">
+				@rowSearchBox("Cari peserta", "kfind")
 			</div>
-			<div class="btn-group" role="group" aria-label="Cara koreksi">
-				<button type="button" class="btn btn-secondary" data-mode="question" aria-pressed="true">Per soal</button>
-				<button type="button" class="btn btn-secondary" data-mode="student" aria-pressed="false">Per peserta</button>
+			<div class="k-people-list" data-role="kstudents"></div>
+		</div>
+		<div class="min-w-0">
+			<div class="k-who" data-role="kwho" hidden>
+				<h2 class="sec-title" data-role="kname"></h2>
+				<button type="button" class="btn" data-act="next-student">
+					Berikutnya yang belum
+					@templ.Raw(iconSVG("chevron", "size-5"))
+				</button>
+			</div>
+			<div class="tabs-count" role="tablist" aria-label="Saring keadaan koreksi" data-role="ktabs">
+				<button type="button" class="tab-c" role="tab" data-state="pending" aria-selected="true">Belum dikoreksi <span class="tab-count" data-kcount="pending">0</span></button>
+				<button type="button" class="tab-c" role="tab" data-state="done" aria-selected="false">Sudah <span class="tab-count" data-kcount="done">0</span></button>
+				<button type="button" class="tab-c" role="tab" data-state="" aria-selected="false">Semua <span class="tab-count" data-kcount="all">0</span></button>
+				<button type="button" class="tab-c" role="tab" data-state="ai" aria-selected="false" hidden>Dinilai AI <span class="tab-count" data-kcount="ai">0</span></button>
+				<button type="button" class="tab-c" role="tab" data-state="check" aria-selected="false" hidden>Perlu dicek <span class="tab-count" data-kcount="check">0</span></button>
+				<button type="button" class="tab-c" role="tab" data-state="ai_failed" aria-selected="false" hidden>Gagal AI <span class="tab-count" data-kcount="ai_failed">0</span></button>
 			</div>
 			if p.can("koreksi.save") {
-				<details class="menu" data-menu data-role="ai-menu" hidden>
-					<summary class="btn btn-secondary">
-						Koreksi AI
-						@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
-					</summary>
-					<div class="menu-panel">
-						<button type="button" class="menu-item" data-act="ai-queue" data-ai-mode="antre">Koreksi dengan AI</button>
-						<button type="button" class="menu-item" data-act="ai-queue" data-ai-mode="ulangi">Ulangi yang gagal</button>
-					</div>
-				</details>
+				<p class="mt-3 text-slate-600">Ketik nilai lalu tekan Enter. Nilai tersimpan dan kursor pindah ke jawaban berikutnya.</p>
 			}
-		</div>
-		<p class="mt-3 text-sm text-slate-600" data-role="ai-jobs" aria-live="polite" hidden></p>
-		<div class="mt-4" data-role="progress" hidden>
-			<div class="mb-1.5 flex flex-wrap justify-between gap-2 text-sm text-slate-600">
-				<span><strong class="text-slate-900" data-role="prog-done">0</strong> dari <span data-role="prog-total">0</span> jawaban dikoreksi</span>
-				<span class="font-semibold" data-role="prog-pct">0%</span>
+			<div class="k-items" data-role="items"></div>
+			<div class="list-foot">
+				@pagerBar()
 			</div>
-			<div class="meter" role="progressbar" aria-label="Progres koreksi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-role="meter"><span></span></div>
 		</div>
 	</div>
-	<div class="card p-4 sm:p-5" data-role="picker" hidden>
-		<div data-role="pick-question">
-			<p class="label">Soal</p>
-			<div class="flex flex-wrap gap-1.5" data-role="qnums"></div>
-		</div>
-		<div class="flex flex-wrap items-end gap-2" data-role="pick-student" hidden>
-			<div class="min-w-0 flex-1 basis-64">
-				<label class="label" for="ops-kstudent">Peserta</label>
-				<select id="ops-kstudent" class="field w-full" data-role="kstudent"></select>
-			</div>
-			<button type="button" class="btn btn-secondary" data-act="next-student">Peserta berikutnya yang belum</button>
-		</div>
-		<div class="kq mt-4" data-role="qhead" hidden></div>
-	</div>
-	<div class="card overflow-hidden" data-role="list" hidden>
-		<div class="tabs-count" role="tablist" aria-label="Saring keadaan koreksi" data-role="ktabs">
-			<button type="button" class="tab-c" role="tab" data-state="pending" aria-selected="true">Belum dikoreksi <span class="tab-count" data-kcount="pending">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-state="done" aria-selected="false">Sudah <span class="tab-count" data-kcount="done">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-state="" aria-selected="false">Semua <span class="tab-count" data-kcount="all">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-state="ai" aria-selected="false" hidden>Dinilai AI <span class="tab-count" data-kcount="ai">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-state="check" aria-selected="false" hidden>Perlu dicek <span class="tab-count" data-kcount="check">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-state="ai_failed" aria-selected="false" hidden>Gagal AI <span class="tab-count" data-kcount="ai_failed">0</span></button>
-		</div>
-		<div class="divide-y divide-slate-100" data-role="items"></div>
-		<div class="border-t border-slate-100 px-5 py-3.5">
-			@pagerBar()
-		</div>
-	</div>
-	<div class="card p-8 text-center text-slate-500" data-role="empty" hidden></div>
+	@opsEmpty()
 }
 
-// hasilBody: pilih jadwal + unduh, ringkasan jadwal, lalu tabel peserta
-// dengan tab keadaan (Selesai, Menunggu koreksi, Belum ikut). Diisi pageHasil.
-templ hasilBody(p OpsPage) {
-	<div class="card p-4 sm:p-5">
-		<div class="flex flex-wrap items-end gap-3">
-			<div class="min-w-0 flex-1 basis-72">
-				<label class="label" for="ops-schedule">Jadwal</label>
-				<select id="ops-schedule" class="field w-full" data-role="schedule">
-					<option value="">Pilih jadwal...</option>
-					for _, o := range p.Schedules {
-						<option value={ o.Value }>{ o.Label }</option>
-					}
-				</select>
-			</div>
-			<a class="btn btn-secondary" data-role="export" href="#" hidden>
-				@templ.Raw(iconSVG("download", "size-[18px]"))
-				Unduh Excel
-			</a>
-			if p.can("koreksi.save") {
-				@FormDialog("Nilai ulang", "rotate", "Nilai ulang jadwal", paths.Admin+"/hasil/nilai-ulang", p.CSRF, regradeFields(p))
-			}
-		</div>
+// opsEmpty adalah keadaan kosong yang teksnya diisi pages.js (showEmpty).
+templ opsEmpty() {
+	<div class="card-key empty mt-5" data-role="empty" hidden>
+		<div class="empty-dots" aria-hidden="true"></div>
+		<h2 class="empty-title" data-role="empty-title"></h2>
+		<p data-role="empty-hint"></p>
 	</div>
-	<div class="card stat-strip" data-role="summary" hidden></div>
-	<div class="card overflow-hidden">
-		<div class="tabs-count" role="tablist" aria-label="Saring hasil peserta" data-role="tabs">
-			<button type="button" class="tab-c" role="tab" data-tab="" aria-selected="true">Semua <span class="tab-count" data-count="all">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-tab="done" aria-selected="false">Selesai <span class="tab-count" data-count="done">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-tab="pending" aria-selected="false">Menunggu koreksi <span class="tab-count" data-count="pending">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-tab="running" aria-selected="false" hidden>Sedang mengerjakan <span class="tab-count" data-count="running">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-tab="absent" aria-selected="false">Belum ikut <span class="tab-count" data-count="absent">0</span></button>
-		</div>
-		<div class="mon-tools">
-			<label class="mon-search relative block min-w-0">
-				<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
-					@templ.Raw(iconSVG("search", "size-[18px]"))
-				</span>
-				<input type="search" class="field w-full pl-10" data-role="q" placeholder="Cari nama atau nomor ujian" aria-label="Cari nama atau nomor ujian" autocomplete="off"/>
-			</label>
-			<select class="field w-full sm:w-40" data-role="room" aria-label="Ruang">
-				<option value="">Semua ruang</option>
+}
+
+// rowSearchBox adalah kolom cari kecil yang dibaca pages.js lewat data-role.
+templ rowSearchBox(placeholder, role string) {
+	<label class="search">
+		<span class="sr-only">{ placeholder }</span>
+		@templ.Raw(iconSVG("search", ""))
+		<input type="search" class="field field-sm" data-role={ role } placeholder={ placeholder } autocomplete="off"/>
+	</label>
+}
+
+// hasilBody: saringan, ringkasan jadwal dengan sebaran nilai, lalu tabel
+// peserta dengan tab keadaan. Diisi pageHasil (pages.js).
+templ hasilBody(p OpsPage) {
+	@pageHead(p.Title, -1, "") {
+		if p.can("koreksi.save") {
+			@FormDialog("Nilai ulang", "rotate", "Nilai ulang", paths.Admin+"/hasil/nilai-ulang", p.CSRF, regradeFields(p))
+		}
+		<a class="btn btn-second" data-role="export" href="#" hidden>
+			@templ.Raw(iconSVG("download", "size-5"))
+			Unduh Excel
+		</a>
+	}
+	<div class="filters">
+		<label class="flt">
+			<span>Jadwal</span>
+			<select id="ops-schedule" class="field field-sm" data-role="schedule">
+				<option value="">Pilih jadwal</option>
+				for _, o := range p.Schedules {
+					<option value={ o.Value }>{ o.Label }</option>
+				}
 			</select>
-			if len(p.Majors) > 0 || len(p.Groups) > 0 {
-				<details class="menu" data-menu>
-					<summary class="btn btn-secondary">
-						@templ.Raw(iconSVG("filter", "size-[18px]"))
-						Filter
-						<span class="tab-count hidden" data-role="filter-count">0</span>
-					</summary>
-					<div class="menu-panel space-y-3 p-3">
-						@sfSelect("major_id", "Jurusan", p.Majors)
-						@sfSelect("group_id", "Grup", p.Groups)
-						<button type="button" class="link" data-act="filter-clear">Hapus filter</button>
-					</div>
-				</details>
-			}
+		</label>
+		@opsSearch("Cari nama atau nomor")
+		<label class="flt">
+			<span>Ruang</span>
+			<select class="field field-sm" data-role="room">
+				<option value="">Semua</option>
+			</select>
+		</label>
+		@sfSelect("major_id", "Jurusan", p.Majors)
+		@sfSelect("group_id", "Group", p.Groups)
+	</div>
+	<div class="stat-strip" data-role="summary" hidden></div>
+	<div data-role="body" hidden>
+		<div class="tabs-count" role="tablist" aria-label="Saring hasil peserta" data-role="tabs">
+			@monTab("all", "Semua", true)
+			@monTab("done", "Selesai", false)
+			@monTab("pending", "Menunggu koreksi", false)
+			@monTab("running", "Mengerjakan", false)
+			@monTab("absent", "Belum ikut", false)
 		</div>
-		<div class="flex flex-wrap gap-2 border-b border-slate-100 px-4 py-2.5 sm:px-5" data-role="chips" hidden></div>
-		<div class="overflow-x-auto">
+		<div class="overflow-x-auto mt-3">
 			<table class="res-table min-w-full text-left">
 				<thead>
 					<tr>
@@ -663,252 +633,138 @@ templ hasilBody(p OpsPage) {
 						<th>Status</th>
 						<th class="res-c-blur">Keluar layar</th>
 						<th class="res-c-time">Selesai</th>
-						<th class="res-c-try text-right">Percobaan</th>
+						<th class="res-c-try">Percobaan</th>
 						<th class="text-right">Nilai</th>
-						<th class="relative text-right"><span class="sr-only">Aksi</span></th>
 					</tr>
 				</thead>
-				<tbody class="divide-y divide-slate-100" data-role="rows">
-					<tr><td colspan="9" class="py-8 text-center text-slate-500">Pilih jadwal.</td></tr>
-				</tbody>
+				<tbody data-role="rows"></tbody>
 			</table>
 		</div>
-		<div class="border-t border-slate-100 px-5 py-3.5">
+		<div class="list-foot">
 			@pagerBar()
 		</div>
 	</div>
+	@opsEmpty()
 }
 
 // regradeFields: isi modal Nilai ulang (pilih jadwal + penjelasan akibatnya).
 templ regradeFields(p OpsPage) {
-	<p class="text-sm text-slate-600">Nilai semua peserta yang sudah mengumpulkan dihitung ulang dengan kunci jawaban terbaru. Pakai ini setelah membetulkan kunci. Soal yang ditambahkan setelah peserta mengumpulkan tidak ikut dinilai, dan nilai koreksi uraian tetap dipakai.</p>
-	<div>
-		<label class="label" for="regrade-schedule">Jadwal</label>
-		<select id="regrade-schedule" name="schedule_id" class="field w-full" required>
-			<option value="">Pilih jadwal...</option>
+	<p>Nilai peserta yang sudah mengumpulkan dihitung lagi dengan kunci jawaban sekarang. Pakai ini setelah kamu membetulkan kunci. Nilai koreksi uraian tidak berubah, dan soal yang ditambahkan setelah peserta mengumpulkan tidak ikut dihitung.</p>
+	<label class="block">
+		<span class="label">Jadwal</span>
+		<select name="schedule_id" class="field w-full" required>
+			<option value="">Pilih jadwal</option>
 			for _, o := range p.Schedules {
 				<option value={ o.Value }>{ o.Label }</option>
 			}
 		</select>
-	</div>
+	</label>
 }
 
-// summaryBody (Analisis soal): pilih bank, hitung ulang, keterangan sumber
-// dan hasil baru, ringkasan angka, lalu tabel butir dengan tab Perlu revisi.
-// Diisi pageSummary (pages.js).
+// summaryBody (Analisis soal): pilih bank, angka ringkasan, peta soal, lalu
+// tabel butir. Diisi pageSummary (pages.js).
 templ summaryBody(p OpsPage) {
-	<div class="card p-4 sm:p-5">
-		<div class="flex flex-wrap items-end gap-3">
-			<div class="min-w-0 flex-1 basis-72">
-				<label class="label" for="ops-bank">Bank soal</label>
-				<select id="ops-bank" class="field w-full" data-role="bank">
-					<option value="">Memuat...</option>
-				</select>
-			</div>
-			if p.can("summary.generate") {
-				<button type="button" class="btn btn-primary" data-act="generate" disabled>Hitung analisis</button>
-			}
-			<a class="btn btn-secondary" data-role="export" href="#" hidden>
-				@templ.Raw(iconSVG("download", "size-[18px]"))
-				Unduh Excel
-			</a>
-		</div>
-		<div class="mt-3 space-y-1 text-sm text-slate-600" data-role="meta" hidden></div>
+	@pageHead(p.Title, -1, "") {
+		<a class="btn btn-second" data-role="export" href="#" hidden>
+			@templ.Raw(iconSVG("download", "size-5"))
+			Unduh Excel
+		</a>
+		if p.can("summary.generate") {
+			<button type="button" class="btn btn-primary" data-act="generate" disabled>
+				@templ.Raw(iconSVG("rotate", "size-5"))
+				<span data-role="gen-label">Hitung analisis</span>
+			</button>
+		}
+	}
+	<div class="filters">
+		<label class="flt">
+			<span>Bank soal</span>
+			<select id="ops-bank" class="field field-sm" data-role="bank">
+				<option value="">Memuat...</option>
+			</select>
+		</label>
+		<p class="text-slate-600" data-role="when" hidden></p>
 	</div>
-	<div class="card stat-strip" data-role="stats" hidden></div>
-	<div class="card overflow-hidden">
-		<div class="tabs-count" role="tablist" aria-label="Saring butir soal" data-role="tabs">
-			<button type="button" class="tab-c" role="tab" data-tab="all" aria-selected="true">Semua <span class="tab-count" data-count="all">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-tab="revise" aria-selected="false">Perlu revisi <span class="tab-count" data-count="revise">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-tab="hard" aria-selected="false">Sukar <span class="tab-count" data-count="hard">0</span></button>
-			<button type="button" class="tab-c" role="tab" data-tab="easy" aria-selected="false">Mudah <span class="tab-count" data-count="easy">0</span></button>
+	<div class="alert mb-4" data-role="fresh" role="status" hidden></div>
+	<div class="stat-strip" data-role="stats" hidden></div>
+	<div data-role="body" hidden>
+		<div class="qmap-wrap">
+			<section>
+				<h2 class="sec-title">Peta soal</h2>
+				<p class="mt-1 text-slate-600">Makin ke kanan makin banyak yang benar. Makin ke atas makin membedakan siswa yang paham.</p>
+				<div class="qmap" data-role="map" role="img"></div>
+			</section>
+			<section data-role="revise">
+				<h2 class="text-lg font-extrabold">Perlu revisi</h2>
+				<ul class="qmap-list" data-role="revise-list"></ul>
+			</section>
 		</div>
-		<div class="overflow-x-auto">
+		<div class="tabs-count" role="tablist" aria-label="Saring butir soal" data-role="tabs">
+			@monTab("all", "Semua", true)
+			@monTab("revise", "Perlu revisi", false)
+			@monTab("hard", "Sukar", false)
+			@monTab("easy", "Mudah", false)
+		</div>
+		<div class="overflow-x-auto mt-3">
 			<table class="ana-table min-w-full text-left">
 				<thead>
 					<tr>
-						<th>No</th>
+						<th class="text-right">No</th>
 						<th>Soal</th>
-						<th class="text-right">Kesukaran (p)</th>
-						<th class="text-right">Daya beda</th>
+						<th>Kesukaran (p)</th>
+						<th>Daya beda</th>
 						<th class="ana-c-dist">Pengecoh</th>
-						<th class="relative text-right"><span class="sr-only">Aksi</span></th>
+						<th><span class="sr-only">Aksi</span></th>
 					</tr>
 				</thead>
-				<tbody class="divide-y divide-slate-100" data-role="rows">
-					<tr><td colspan="6" class="py-8 text-center text-slate-500">Pilih bank soal.</td></tr>
-				</tbody>
+				<tbody data-role="rows"></tbody>
 			</table>
 		</div>
-		<div class="border-t border-slate-100 px-5 py-3.5">
+		<div class="list-foot">
 			@pagerBar()
 		</div>
+		<p class="mt-4 max-w-3xl text-slate-600">Kesukaran (p) adalah bagian peserta yang menjawab benar: di bawah 0,3 sukar, di atas 0,7 mudah. Daya beda di bawah 0,2 berarti siswa yang paham dan yang tidak menjawab hampir sama.</p>
 	</div>
+	@opsEmpty()
 }
 
+// ledgerBody: rekap nilai satu event. Diisi pageLedger (pages.js).
 templ ledgerBody(p OpsPage) {
-	<div class="card flex flex-wrap items-end gap-3 p-5">
-		<div class="min-w-72">
-			<label class="label" for="ops-event">Kegiatan</label>
-			<select id="ops-event" class="field w-full" data-role="event">
-				<option value="">Pilih kegiatan...</option>
+	@pageHead(p.Title, -1, p.Subtitle) {
+		<a class="btn" data-role="print" href="#" target="_blank" rel="noopener" hidden>
+			@templ.Raw(iconSVG("printer", "size-5"))
+			Cetak
+		</a>
+		<a class="btn btn-second" data-role="export" href="#" hidden>
+			@templ.Raw(iconSVG("download", "size-5"))
+			Unduh Excel
+		</a>
+	}
+	<div class="filters">
+		<label class="flt">
+			<span>Event</span>
+			<select id="ops-event" class="field field-sm" data-role="event">
+				<option value="">Pilih event</option>
 				for _, o := range p.Events {
 					<option value={ o.Value }>{ o.Label }</option>
 				}
 			</select>
-		</div>
+		</label>
 		@studentFilters(p)
-		<details class="menu" data-menu data-role="unduh" hidden>
-			<summary class="btn btn-secondary">
-				@templ.Raw(iconSVG("download", "size-[18px]"))
-				Unduh
-				@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
-			</summary>
-			<div class="menu-panel">
-				<a class="menu-item" data-role="export" href="#">
-					@templ.Raw(iconSVG("table", ""))
-					Excel
-				</a>
-				<a class="menu-item" data-role="print" href="#" target="_blank">
-					@templ.Raw(iconSVG("printer", ""))
-					Cetak ledger
-				</a>
-			</div>
-		</details>
+		<label class="flt">
+			<span>Urutkan</span>
+			<select class="field field-sm" data-role="sort">
+				<option value="rank">Peringkat</option>
+				<option value="exam_no">Nomor ujian</option>
+			</select>
+		</label>
 	</div>
-	<div class="card overflow-hidden">
-		<div class="overflow-x-auto" data-role="table">
-			<p class="p-8 text-center text-slate-500">Pilih kegiatan.</p>
-		</div>
-		<div class="border-t border-slate-100 px-5 py-3.5">
+	<div data-role="body" hidden>
+		<div class="overflow-x-auto" data-role="table"></div>
+		<div class="list-foot">
 			@pagerBar()
 		</div>
+		<p class="mt-4 max-w-3xl text-slate-600">Tanda - berarti peserta tidak ikut jadwal itu. Menunggu berarti jawabannya belum selesai dikoreksi. Peringkat memakai rata-rata.</p>
 	</div>
-}
-
-templ settingBody(p OpsPage) {
-	<div class="flex flex-wrap gap-2" data-role="tabs">
-		<button type="button" class="pg pg-on" data-tab="umum">Umum</button>
-		if p.can("setting.shortcut") {
-			<button type="button" class="pg" data-tab="shortcut">Shortcut</button>
-		}
-		if p.can("setting.device") {
-			<button type="button" class="pg" data-tab="device">Perangkat</button>
-		}
-		if p.can("setting.backup") {
-			<button type="button" class="pg" data-tab="backup">Backup &amp; Data</button>
-		}
-		if p.can("setting.ai") && p.AI != nil {
-			<button type="button" class="pg" data-tab="ai">Koreksi AI</button>
-		}
-	</div>
-	if p.can("setting.ai") && p.AI != nil {
-		@settingAIPane(p)
-	}
-	<section data-pane="umum">
-		<form class="space-y-4" data-role="settings" data-editable={ boolAttr(p.can("setting.update")) }>
-			<div class="card p-6 text-slate-500">Memuat...</div>
-		</form>
-	</section>
-	if p.can("setting.shortcut") {
-		<section data-pane="shortcut" class="hidden space-y-4">
-			<div class="card p-5">
-				<h2 class="mb-3 text-lg font-extrabold text-slate-900">Tambah shortcut dashboard</h2>
-				<form data-role="shortcut-form" class="grid grid-cols-1 gap-3 sm:grid-cols-5">
-					<div>
-						<label class="label" for="ops-f-role_code">Role</label>
-						<select id="ops-f-role_code" name="role_code" class="field w-full">
-							<option value="admin">Admin</option>
-							<option value="operator">Operator</option>
-							<option value="guru">Pengampu</option>
-						</select>
-					</div>
-					<div>
-						<label class="label" for="ops-f-label">Label</label>
-						<input id="ops-f-label" name="label" class="field w-full" required/>
-					</div>
-					<div>
-						<label class="label" for="ops-f-href">Tautan</label>
-						<input id="ops-f-href" name="href" class="field w-full" placeholder={ paths.Admin + "/monitor" } required/>
-					</div>
-					<div>
-						<label class="label" for="ops-f-icon">Ikon</label>
-						<select id="ops-f-icon" name="icon" class="field w-full">
-							for _, ic := range []string{"monitor", "key", "chart", "users", "book", "calendar", "clipboard", "award", "table", "cog"} {
-								<option value={ ic }>{ ic }</option>
-							}
-						</select>
-					</div>
-					<div class="flex items-end"><button type="submit" class="btn btn-primary w-full">Tambah</button></div>
-				</form>
-			</div>
-			<div class="card overflow-hidden">
-				<div class="border-b border-slate-100 px-5 py-4">
-					<h2 class="text-lg font-extrabold text-slate-900">Daftar shortcut</h2>
-				</div>
-				<div class="overflow-x-auto">
-				<table class="min-w-full divide-y divide-slate-100 text-left">
-					<thead><tr><th class="text-left">Role</th><th class="text-left">Label</th><th class="text-left">Tautan</th><th class="text-left">Ikon</th><th class="text-right">Aksi</th></tr></thead>
-					<tbody class="divide-y divide-slate-100" data-role="shortcuts"></tbody>
-				</table>
-				</div>
-				<div class="border-t border-slate-100 px-5 py-3.5">
-					@pagerBar()
-				</div>
-			</div>
-		</section>
-	}
-	if p.can("setting.device") {
-		<section data-pane="device" class="hidden space-y-4">
-			<div class="card flex flex-wrap items-center gap-4 p-5">
-				<img src={ templ.SafeURL(paths.Admin + "/devices/qr") } alt="QR pendaftaran perangkat" width="128" height="128" class="size-32 rounded-xl border border-slate-200" loading="lazy"/>
-				<p class="max-w-md text-sm text-slate-600">Pindai QR ini dari perangkat peserta untuk membuka aplikasi ujian. Perangkat yang login tercatat di bawah dan bisa diverifikasi bila setting verifikasi perangkat aktif.</p>
-			</div>
-			<div class="card overflow-hidden">
-				<div class="border-b border-slate-100 px-5 py-4">
-					<h2 class="text-lg font-extrabold text-slate-900">Perangkat tercatat</h2>
-				</div>
-				<div class="overflow-x-auto">
-				<table class="min-w-full divide-y divide-slate-100 text-left">
-					<thead><tr><th class="text-left">Peserta</th><th class="text-left">Perangkat</th><th class="text-left">IP</th><th class="text-left">Terakhir aktif</th><th class="text-left">Status</th><th class="text-right">Aksi</th></tr></thead>
-					<tbody class="divide-y divide-slate-100" data-role="devices"></tbody>
-				</table>
-				</div>
-				<div class="border-t border-slate-100 px-5 py-3.5">
-					@pagerBar()
-				</div>
-			</div>
-		</section>
-	}
-	if p.can("setting.backup") {
-		<section data-pane="backup" class="hidden grid grid-cols-1 gap-4 lg:grid-cols-2">
-			<div class="card space-y-3 p-5">
-				<h2 class="text-lg font-extrabold text-slate-900">Backup sistem</h2>
-				<p class="text-sm text-slate-600">Unduh arsip zip berisi seluruh data master, bank soal, dan setting.</p>
-				<a href={ templ.SafeURL(paths.Admin + "/backup/system") } class="btn btn-primary">Unduh backup</a>
-				<form data-role="restore" class="space-y-3 border-t border-slate-200 pt-3">
-					<label class="label" for="ops-f-file">Restore dari arsip</label>
-					<input id="ops-f-file" type="file" name="file" accept=".zip" class="field w-full" required/>
-					<button type="submit" class="btn btn-danger-soft">Restore</button>
-				</form>
-			</div>
-			<div class="card space-y-3 p-5">
-				<h2 class="text-lg font-extrabold text-red-700">Hapus data transaksi</h2>
-				<p class="text-sm text-slate-600">Menghapus attempt, jawaban, dan hasil ujian. Data master dan bank soal tetap ada.</p>
-				<div class="text-sm" data-role="purge-counts">Memuat...</div>
-				<form data-role="purge" class="space-y-3">
-					<label class="label" for="ops-f-confirm">Ketik <b data-role="purge-text">HAPUS DATA</b> untuk konfirmasi</label>
-					<input id="ops-f-confirm" name="confirm" class="field w-full" autocomplete="off" required/>
-					<button type="submit" class="btn btn-danger">Hapus data transaksi</button>
-				</form>
-			</div>
-		</section>
-	}
-}
-
-func boolAttr(b bool) string {
-	if b {
-		return "true"
-	}
-	return "false"
+	@opsEmpty()
 }

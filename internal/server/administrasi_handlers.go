@@ -2,7 +2,6 @@ package server
 
 import (
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -64,15 +63,14 @@ func (a *App) handleAdministrasiList(c *fiber.Ctx) error {
 	perPage := web.ParsePerPage(c.Query("per"), 100)
 	cfg := web.TableConfig{
 		Title:    "Administrasi",
+		Subtitle: "Berita acara dan daftar hadir, satu baris untuk satu ruang.",
 		BasePath: paths.Admin + "/administrasi",
 		Columns: []web.TableColumn{
-			{Key: "date", Label: "Tanggal", Nowrap: true},
 			{Key: "time", Label: "Jam", Nowrap: true},
 			{Key: "schedule", Label: "Jadwal"},
-			{Key: "room", Label: "Ruang", Nowrap: true},
-			{Key: "session", Label: "Sesi", Nowrap: true},
-			{Key: "total", Label: "Peserta", Align: "right"},
-			{Key: "present", Label: "Hadir", Align: "right"},
+			{Key: "room", Label: "Ruang"},
+			{Key: "session", Label: "Sesi", Nowrap: true, Wide: true},
+			{Key: "present", Label: "Hadir", Nowrap: true, Wide: true},
 			{Key: "print", Label: "Cetak", Align: "right"},
 		},
 		Selectable:        true,
@@ -86,7 +84,7 @@ func (a *App) handleAdministrasiList(c *fiber.Ctx) error {
 	}
 	ev := pickEvent(c, events)
 	if ev == nil {
-		cfg.EmptyText = "Belum ada event. Buat event dan jadwalnya lewat menu Pelaksanaan > Event."
+		cfg.EmptyText, cfg.EmptyHint = "Belum ada event", "Buat event dan jadwalnya dulu di menu Pelaksanaan."
 		return renderHTML(c, web.AdministrasiPage(view, groups, can, cfg))
 	}
 	rooms, err := a.events.ListRooms(ctx, ev.ID)
@@ -127,13 +125,9 @@ func (a *App) handleAdministrasiList(c *fiber.Ctx) error {
 		{Name: "room_id", Label: "ruang", Value: uuidString(roomID), Options: roomOpts(rooms)},
 		{Name: "session_id", Label: "sesi", Value: uuidString(sessionID), Options: a.sessionFilterOpts(c)},
 	}
-	switch {
-	case len(dates) == 0 && len(sheets) == 0:
-		cfg.EmptyText = "Event ini belum punya jadwal ujian. Tambahkan jadwal lewat menu Pelaksanaan > Jadwal."
-	case date != nil && roomID == uuid.Nil && sessionID == uuid.Nil && c.Query("q") == "":
-		cfg.EmptyText = "Tidak ada jadwal berpeserta pada tanggal ini. Pilih tanggal lain atau Semua tanggal."
-	default:
-		cfg.EmptyText = "Tidak ada jadwal berpeserta yang cocok dengan saringan."
+	cfg.EmptyText, cfg.EmptyHint = "Belum ada jadwal berpeserta di event ini", "Tambahkan jadwal di menu Pelaksanaan, Jadwal, lalu isi group pesertanya."
+	if date == nil {
+		cfg.Columns[0].Label = "Waktu"
 	}
 	cfg.Total = int64(len(sheets))
 	start := min((page-1)*perPage, len(sheets))
@@ -141,10 +135,6 @@ func (a *App) handleAdministrasiList(c *fiber.Ctx) error {
 	base := paths.Admin + "/administrasi"
 	for _, sh := range sheets[start:end] {
 		key := sh.Key().String()
-		dateText := "-"
-		if sh.ExamDate != nil {
-			dateText = web.TanggalID(*sh.ExamDate)
-		}
 		room := sh.RoomName
 		if sh.RoomID == uuid.Nil {
 			room = "Tanpa ruang"
@@ -153,38 +143,34 @@ func (a *App) handleAdministrasiList(c *fiber.Ctx) error {
 		if sh.SessionID == uuid.Nil {
 			session = "-"
 		}
-		present := "-"
-		if sh.Started() {
-			present = strconv.Itoa(sh.PresentCount())
-		}
+		clock := orDash(strings.ReplaceAll(sh.StartTime, ":", "."))
 		row := web.TableRow{
 			ID: key,
 			Cells: map[string]string{
-				"date": dateText, "time": orDash(sh.StartTime), "schedule": sh.ScheduleName,
-				"room": room, "session": session,
-				"total": strconv.Itoa(len(sh.Roster)), "present": present,
+				"time": clock, "schedule": sh.ScheduleName, "room": room, "session": session,
 			},
 			Comps: map[string]templ.Component{
-				"print": web.RowMenu("Cetak", "printer", []web.TableMenuItem{
-					{Label: "Berita acara", Icon: "filecheck", Href: base + "/berita-acara?rows=" + url.QueryEscape(key), NewTab: true},
-					{Label: "Berita acara kosong", Icon: "pen", Href: base + "/berita-acara?kosong=1&rows=" + url.QueryEscape(key), NewTab: true},
-					{Label: "Daftar hadir", Icon: "users", Href: base + "/daftar-hadir?rows=" + url.QueryEscape(key), NewTab: true},
+				"schedule": web.StrongCell(sh.ScheduleName),
+				"present":  web.PresentCell(sh.Started(), sh.PresentCount(), len(sh.Roster)),
+				"print": web.PrintLinks([]web.TableMenuItem{
+					{Label: "Berita acara", Href: base + "/berita-acara?rows=" + url.QueryEscape(key)},
+					{Label: "Daftar hadir", Href: base + "/daftar-hadir?rows=" + url.QueryEscape(key)},
 				}),
 			},
 		}
+		if date == nil && sh.ExamDate != nil {
+			row.Comps["time"] = web.ScheduleWhenCell(scheduleDate(service.Schedule{ExamDate: sh.ExamDate}), clock)
+		}
 		if sh.RoomID == uuid.Nil {
-			row.Badge = map[string]string{"room": "badge-warn"}
+			row.Comps["room"] = web.MissingText(room)
 		}
 		cfg.Rows = append(cfg.Rows, row)
 	}
-	cfg.Menus = []web.TableMenu{{
-		Label: "Cetak terpilih", Icon: "printer",
-		Items: []web.TableMenuItem{
-			{Label: "Berita acara", Icon: "filecheck", Href: base + "/berita-acara", Selected: true, NewTab: true},
-			{Label: "Berita acara kosong", Icon: "pen", Href: base + "/berita-acara?kosong=1", Selected: true, NewTab: true},
-			{Label: "Daftar hadir", Icon: "users", Href: base + "/daftar-hadir", Selected: true, NewTab: true},
-		},
-	}}
+	cfg.BulkExtra = web.PrintBulk([]web.TableMenuItem{
+		{Label: "Cetak berita acara", Href: base + "/berita-acara"},
+		{Label: "Cetak daftar hadir", Href: base + "/daftar-hadir"},
+		{Label: "Berita acara kosong", Href: base + "/berita-acara?kosong=1"},
+	})
 	return renderHTML(c, web.AdministrasiPage(view, groups, can, cfg))
 }
 

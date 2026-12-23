@@ -6,6 +6,7 @@ import (
 	"nalar/internal/paths"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -94,7 +95,7 @@ func (a *App) handleUserList(c *fiber.Ctx) error {
 	for _, r := range rows {
 		out = append(out, web.UserRow{
 			ID: r.ID.String(), Username: r.Username, Email: r.Email, Name: r.Name,
-			RoleCode: r.RoleCode, RoleName: r.RoleName, IsActive: r.IsActive, LastLoginAt: r.LastLoginAt,
+			RoleCode: r.RoleCode, RoleName: r.RoleName, IsActive: r.IsActive, LastLoginAt: lastLoginText(r.LastLoginAt),
 		})
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
@@ -378,7 +379,7 @@ func userErrMsg(err error) string {
 	case errors.Is(err, service.ErrUsernameTaken):
 		return "Username atau email sudah dipakai"
 	case errors.Is(err, service.ErrValidation):
-		return err.Error()
+		return validationMsg(err)
 	case errors.Is(err, service.ErrAdminOnly):
 		return "Hanya admin yang boleh memberi role admin atau mengubah akun admin"
 	case errors.Is(err, service.ErrSelfAccount):
@@ -390,4 +391,14 @@ func userErrMsg(err error) string {
 	default:
 		return "Gagal menyimpan: " + err.Error()
 	}
+}
+
+// lastLoginText mengubah waktu dari UserService ("2006-01-02 15:04" atau "-")
+// menjadi teks tabel.
+func lastLoginText(v string) string {
+	t, err := time.ParseInLocation("2006-01-02 15:04", v, time.Local)
+	if err != nil {
+		return "Belum pernah"
+	}
+	return web.WaktuRingkas(t)
 }

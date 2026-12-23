@@ -117,6 +117,24 @@ func TestTemplateRoundTrip(t *testing.T) {
 	}
 }
 
+// Editor juga menerima penanda [1]; kuncinya harus ikut di templat.
+func TestTemplateClozeBrackets(t *testing.T) {
+	q := question.Question{Type: question.TypeCloze,
+		Payload:   question.Payload{ClozeText: "Ibu kota [1] adalah [2].", Blanks: []question.Blank{{Index: 1, Text: "Indonesia"}, {Index: 2, Text: "Jakarta"}}},
+		AnswerKey: question.AnswerKey{Blanks: []string{"Indonesia", "Jakarta"}}}
+	data, err := BuildWordTemplate(TemplateInput{BankName: "Uji", BankCode: "U", Slots: []TemplateSlot{{Number: 1, Type: q.Type, Question: &q}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := ParseWord(data)
+	if len(s.Questions) != 1 || len(s.Questions[0].Errors) > 0 {
+		t.Fatalf("soal tidak terbaca: %+v", s)
+	}
+	if got := s.Questions[0].Question.AnswerKey.Blanks; strings.Join(got, ",") != "Indonesia,Jakarta" {
+		t.Fatalf("kunci berubah: %v", got)
+	}
+}
+
 func TestTemplateReplacedImageIsNew(t *testing.T) {
 	ref, same := mediaRefFromDesc(mediaDescPrefix+testMediaID+":00000000", []byte("gambar lain"))
 	if ref != testMediaID || same {

@@ -37,12 +37,12 @@ func (a *App) registerOpsPages(admin fiber.Router) {
 		schedules, events            bool
 		perms                        []string
 	}{
-		{"/monitor", "monitor.view", "monitor", "Monitor ujian", "", true, false, []string{"monitor.reset", "monitor.finish", "jadwal.pause", "jadwal.update"}},
-		{"/koreksi", "koreksi.view", "koreksi", "Koreksi uraian", "Beri nilai jawaban uraian dan isian yang dinilai manual.", true, false, []string{"koreksi.save", "setting.ai"}},
-		{"/hasil", "hasil.view", "hasil", "Hasil ujian", "", true, false, []string{"hasil.detail", "koreksi.save"}},
-		{"/summary", "summary.view", "summary", "Analisis soal", "Tingkat kesukaran, daya beda, dan pengecoh tiap butir dari hasil ujian.", false, false, []string{"summary.generate"}},
-		{"/ledger", "ledger.view", "ledger", "Ledger nilai", "Rekap nilai peserta untuk semua jadwal dalam satu kegiatan.", false, true, nil},
-		{"/setting", "setting.view", "setting", "Setting", "", false, false, []string{"setting.update", "setting.shortcut", "setting.device", "setting.backup", "setting.ai"}},
+		{"/monitor", "monitor.view", "monitor", "Monitor peserta", "", true, false, []string{"monitor.reset", "monitor.finish", "jadwal.pause", "jadwal.update"}},
+		{"/koreksi", "koreksi.view", "koreksi", "Koreksi", "", true, false, []string{"koreksi.save", "setting.ai"}},
+		{"/hasil", "hasil.view", "hasil", "Hasil ujian", "", true, false, []string{"hasil.detail", "koreksi.view", "koreksi.save"}},
+		{"/summary", "summary.view", "summary", "Analisis soal", "", false, false, []string{"summary.generate"}},
+		{"/ledger", "ledger.view", "ledger", "Ledger nilai", "Rekap nilai peserta di semua jadwal dalam satu event.", false, true, nil},
+		{"/setting", "setting.view", "setting", "Instansi", "", false, false, []string{"setting.update", "setting.shortcut", "setting.device", "setting.backup", "setting.ai"}},
 	}
 	for _, p := range pages {
 		p := p
@@ -52,6 +52,19 @@ func (a *App) registerOpsPages(admin fiber.Router) {
 				op.Perms[perm] = can(perm)
 			}
 			ctx := c.UserContext()
+			if p.kind == "setting" {
+				items, err := a.settings.All(ctx)
+				if err != nil {
+					return err
+				}
+				op.Settings, op.ExamURL, op.Menu = map[string]string{}, examURL(c), groups
+				for _, it := range items {
+					op.Settings[it.Key] = it.Value
+					if !web.KnownSetting(it.Key) {
+						op.SettingExtra = append(op.SettingExtra, web.SettingExtra{Key: it.Key, Label: it.Label, Value: it.Value, Help: it.Help})
+					}
+				}
+			}
 			if p.kind == "setting" && op.Perms["setting.ai"] {
 				v, err := a.aiView(c)
 				if err != nil {
@@ -67,10 +80,10 @@ func (a *App) registerOpsPages(admin fiber.Router) {
 				for _, s := range list {
 					label := s.Name
 					if s.EventName != "" {
-						label += " · " + s.EventName
+						label += ", " + s.EventName
 					}
 					if s.SessionName != "" {
-						label += " · " + s.SessionName
+						label += ", " + s.SessionName
 					}
 					op.Schedules = append(op.Schedules, web.SelectOption{Value: s.ID.String(), Label: label})
 				}
@@ -129,7 +142,7 @@ func (a *App) tokenPageData(ctx context.Context) (web.TokenPageData, error) {
 	}
 	for _, l := range logs {
 		row := web.TokenLogRow{Token: l.Value, Kind: l.Kind, CreatedBy: l.CreatedByName, Status: l.Status, UsedCount: l.UsedCount,
-			StartsAt: l.StartsAt.Local().Format("02/01/2006 15.04"), EndsAt: "-"}
+			StartsAt: web.WaktuRingkas(l.StartsAt), EndsAt: "-"}
 		if row.CreatedBy == "" {
 			row.CreatedBy = "Sistem"
 			if l.Kind == "auto" {
@@ -138,13 +151,13 @@ func (a *App) tokenPageData(ctx context.Context) (web.TokenPageData, error) {
 		}
 		switch {
 		case l.Status == "aktif" && st.NextAt != nil:
-			row.EndsAt = st.NextAt.Local().Format("02/01/2006 15.04")
+			row.EndsAt = web.WaktuRingkas(*st.NextAt)
 		case l.RevokedAt != nil:
-			row.EndsAt = l.RevokedAt.Local().Format("02/01/2006 15.04")
+			row.EndsAt = web.WaktuRingkas(*l.RevokedAt)
 		case l.ReplacedAt != nil:
-			row.EndsAt = l.ReplacedAt.Local().Format("02/01/2006 15.04")
+			row.EndsAt = web.WaktuRingkas(*l.ReplacedAt)
 		case l.EndsAt != nil:
-			row.EndsAt = l.EndsAt.Local().Format("02/01/2006 15.04")
+			row.EndsAt = web.WaktuRingkas(*l.EndsAt)
 		}
 		d.Logs = append(d.Logs, row)
 	}

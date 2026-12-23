@@ -52,7 +52,10 @@ func (a *App) registerAdminRoutes(admin fiber.Router) {
 				shortcuts = append(shortcuts, web.DashShortcut{Label: s.Label, Href: s.Href, Icon: icon})
 			}
 		}
-		return renderHTML(c, web.DashboardPage(sess, groups, can, shortcuts, a.dashboardGuide(ctx, can)))
+		sess.Home = true
+		v := a.dashboardView(c, can)
+		v.Shortcuts, v.Guide = shortcuts, a.dashboardGuide(ctx, can)
+		return renderHTML(c, web.DashboardPage(sess, groups, can, v))
 	}))
 
 	a.registerOpsPages(admin)

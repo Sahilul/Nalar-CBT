@@ -55,7 +55,7 @@ func (a *App) handleSettingSave(c *fiber.Ctx) error {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Tidak ada setting yang dikirim")
 	}
 	if err := a.settings.SaveMany(c.UserContext(), values, by); err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", validationMsg(err))
 	}
 	a.audit(c, "setting.save", "", nil)
 	return apiOK(c, fiber.Map{"saved": len(values)})
@@ -76,7 +76,7 @@ func (a *App) handleShortcutCreate(c *fiber.Ctx) error {
 		c.FormValue("role_code"), c.FormValue("label"), c.FormValue("href"),
 		c.FormValue("icon"), service.ClampInt32(c.QueryInt("position", 0)))
 	if err != nil {
-		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", validationMsg(err))
 	}
 	a.audit(c, "setting.shortcut.create", id.String(), nil)
 	return apiOK(c, fiber.Map{"id": id})

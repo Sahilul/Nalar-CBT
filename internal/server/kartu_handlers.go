@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/a-h/templ"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
@@ -161,12 +162,11 @@ func (a *App) handleKartuList(c *fiber.Ctx) error {
 		Title:    "Kartu ujian",
 		BasePath: paths.Admin + "/kartu",
 		Columns: []web.TableColumn{
-			{Key: "exam_no", Label: "No ujian", Mono: true, Nowrap: true},
 			{Key: "name", Label: "Nama"},
-			{Key: "major", Label: "Jurusan"},
+			{Key: "major", Label: "Jurusan", Wide: true},
 			{Key: "room", Label: "Ruang", Nowrap: true},
-			{Key: "session", Label: "Sesi", Nowrap: true},
-			{Key: "photo", Label: "Foto", Align: "center"},
+			{Key: "session", Label: "Sesi", Nowrap: true, Wide: true},
+			{Key: "photo", Label: "Foto", Nowrap: true},
 		},
 		Selectable:        true,
 		Query:             c.Query("q"),
@@ -174,11 +174,11 @@ func (a *App) handleKartuList(c *fiber.Ctx) error {
 		PerPage:           perPage,
 		PerPageChoice:     true,
 		CSRF:              csrf,
-		SearchPlaceholder: "Cari no ujian atau nama",
+		SearchPlaceholder: "Cari nama atau nomor",
 		Error:             c.Query("err"),
 	}
 	if f.Event == nil {
-		cfg.EmptyText = "Belum ada event. Buat event dan ruangnya lewat menu Pelaksanaan > Event."
+		cfg.EmptyText, cfg.EmptyHint = "Belum ada event", "Buat event dan ruangnya dulu di menu Pelaksanaan, Event."
 		return renderHTML(c, web.KartuPage(view, groups, can, cfg))
 	}
 	parts, err := a.kartuParticipants(c, f)
@@ -193,11 +193,7 @@ func (a *App) handleKartuList(c *fiber.Ctx) error {
 		{Name: "major_id", Label: "jurusan", Value: uuidQuery(c, "major_id"), Options: a.majorFilterOpts(c)},
 		{Name: "group_id", Label: "group", Value: uuidQuery(c, "group_id"), Options: a.groupFilterOpts(c)},
 	}
-	if len(f.Rooms) == 0 {
-		cfg.EmptyText = "Event ini belum punya ruang. Tambahkan ruang dan pesertanya di detail event."
-	} else {
-		cfg.EmptyText = "Tidak ada peserta yang cocok dengan saringan."
-	}
+	cfg.EmptyText, cfg.EmptyHint = "Belum ada peserta di ruang event ini", "Tambahkan ruang dan pesertanya di detail event."
 	cfg.Total = int64(len(parts))
 	noPhoto, noPass := 0, 0
 	for _, p := range parts {
@@ -211,27 +207,31 @@ func (a *App) handleKartuList(c *fiber.Ctx) error {
 	start := min((page-1)*perPage, len(parts))
 	end := min(start+perPage, len(parts))
 	for _, p := range parts[start:end] {
-		photo := "Ada"
-		if p.PhotoPath == "" {
-			photo = "Belum"
-		}
-		cfg.Rows = append(cfg.Rows, web.TableRow{
+		row := web.TableRow{
 			ID: p.StudentID.String(),
 			Cells: map[string]string{
-				"exam_no": p.ExamNo, "name": p.StudentName, "major": p.MajorName,
-				"room": p.RoomName, "session": p.SessionName, "photo": photo,
+				"name": p.StudentName, "major": p.MajorName,
+				"room": p.RoomName, "session": p.SessionName, "photo": "Ada",
 			},
-			Badge: map[string]string{"photo": photoBadge(p.PhotoPath)},
-		})
+			Comps: map[string]templ.Component{"name": web.NameNoCell(p.StudentName, p.ExamNo)},
+		}
+		if p.PhotoPath == "" {
+			row.Comps["photo"] = web.MissingText("Belum ada")
+		}
+		cfg.Rows = append(cfg.Rows, row)
 	}
 	printURL := paths.Admin + "/kartu/cetak"
-	cfg.Menus = []web.TableMenu{{
-		Label: "Cetak kartu", Icon: "printer", Perm: "kartu.print",
-		Items: []web.TableMenuItem{
-			{Label: "Semua hasil saringan", Icon: "users", Href: printURL + "?" + f.query(c).Encode(), NewTab: true},
-			{Label: "Peserta terpilih", Icon: "check", Href: printURL + "?event_id=" + eventID, Selected: true, NewTab: true},
-		},
-	}}
+	if can("kartu.print") && len(parts) > 0 {
+		cfg.HeadExtra = web.KartuPrintAll(printURL+"?"+f.query(c).Encode(), len(parts))
+		cfg.BulkExtra = web.PrintBulk([]web.TableMenuItem{{Label: "Cetak kartu", Href: printURL + "?event_id=" + eventID}})
+	}
+	if start < end {
+		sample := printCard(parts[start])
+		if sample.Password != "" {
+			sample.Password = "\u2022\u2022\u2022\u2022\u2022\u2022"
+		}
+		cfg.Aside = web.KartuPreview(a.kartuSheet(c, f.Event), sample)
+	}
 	withoutRoom, err := a.events.CountStudentsWithoutRoom(c.UserContext(), f.Event.ID)
 	if err != nil {
 		return err
@@ -331,11 +331,4 @@ func (a *App) selectedParticipants(c *fiber.Ctx, eventID uuid.UUID, ids []uuid.U
 		}
 	}
 	return out, nil
-}
-
-func photoBadge(path string) string {
-	if path == "" {
-		return "badge-off"
-	}
-	return "badge-ok"
 }

@@ -41,10 +41,13 @@ type RoomMemberView struct {
 
 // EventDetailView adalah data halaman detail event.
 type EventDetailView struct {
-	Event    EventFormView
-	Rooms    []RoomFormView
-	Sessions []SessionFormView
-	Flash    string
+	Event     EventFormView
+	Period    string
+	Schedules int64
+	Rooms     []RoomFormView
+	// WithoutRoom adalah jumlah peserta jadwal event ini yang belum punya ruang.
+	WithoutRoom int64
+	Flash       string
 }
 
 templ EventListPage(sess SessionView, groups []NavGroup, can CanFunc, cfg TableConfig) {
@@ -70,26 +73,9 @@ func eventFormAction(e *EventFormView) string {
 }
 
 templ eventFormBody(e *EventFormView, errMsg string, csrf string) {
-	<div class="mx-auto max-w-3xl">
-		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-			<h1 class="page-title">{ eventFormTitle(e) }</h1>
-			<a href={ templ.SafeURL(paths.Admin + "/event") } class="btn btn-secondary">
-				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
-				Kembali
-			</a>
-		</div>
-		if errMsg != "" {
-			<div class="alert alert-err mb-4">{ errMsg }</div>
-		}
-		<form method="post" action={ templ.SafeURL(eventFormAction(e)) } class="card p-6 space-y-4">
-			@csrfField(csrf)
-			@EventFields("f", e)
-			<div class="flex justify-between">
-				<a href={ templ.SafeURL(paths.Admin + "/event") } class="btn btn-secondary">Batal</a>
-				<button type="submit" class="btn btn-primary">Simpan</button>
-			</div>
-		</form>
-	</div>
+	@formPage(eventFormTitle(e), eventFormAction(e), paths.Admin+"/event", "", errMsg, csrf) {
+		@EventFields("f", e)
+	}
 }
 
 templ EventDetailPage(sess SessionView, groups []NavGroup, can CanFunc, v EventDetailView, errMsg string, csrf string) {
@@ -97,115 +83,135 @@ templ EventDetailPage(sess SessionView, groups []NavGroup, can CanFunc, v EventD
 }
 
 templ eventDetailBody(v EventDetailView, can CanFunc, errMsg string, csrf string) {
-	<div class="space-y-6">
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<div>
-				<h1 class="page-title">{ v.Event.Name }</h1>
-				<p class="mt-1 font-mono text-sm text-slate-500">{ v.Event.Code }</p>
-			</div>
-			<div class="flex flex-wrap items-center gap-2">
-				if can("kartu.view") {
-					<a href={ templ.SafeURL(paths.Admin + "/kartu?event_id=" + v.Event.ID) } class="btn btn-secondary">
-						@templ.Raw(iconSVG("idcard", "size-[18px]"))
-						Kartu ujian
-					</a>
-				}
-				if can("administrasi.view") {
-					<a href={ templ.SafeURL(paths.Admin + "/administrasi?event_id=" + v.Event.ID) } class="btn btn-secondary">
-						@templ.Raw(iconSVG("clipboard", "size-[18px]"))
-						Administrasi
-					</a>
-				}
-				<a href={ templ.SafeURL(paths.Admin + "/event/" + v.Event.ID + "/edit") } class="btn btn-secondary" data-edit-open>Ubah</a>
-				<a href={ templ.SafeURL(paths.Admin + "/event") } class="btn btn-secondary">
-					@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
-					Kembali
+	@pageHead(v.Event.Name, -1, eventSummary(v)) {
+		if can("kartu.view") {
+			<a href={ templ.SafeURL(paths.Admin + "/kartu?event_id=" + v.Event.ID) } class="btn">
+				@templ.Raw(iconSVG("printer", "size-5"))
+				Kartu ujian
+			</a>
+		}
+		if can("administrasi.view") {
+			<a href={ templ.SafeURL(paths.Admin + "/administrasi?event_id=" + v.Event.ID) } class="btn">
+				@templ.Raw(iconSVG("clipboard", "size-5"))
+				Administrasi
+			</a>
+		}
+		if can("event.update") {
+			<a href={ templ.SafeURL(paths.Admin + "/event/" + v.Event.ID + "/edit") } class="btn" data-edit-open>
+				@templ.Raw(iconSVG("pen", "size-5"))
+				Ubah event
+			</a>
+			@CreateDialog("Tambah ruang", paths.Admin+"/event/"+v.Event.ID+"/ruang", csrf, roomFields())
+		}
+	}
+	@flashBox(v.Flash, errMsg)
+	if v.WithoutRoom > 0 && len(v.Rooms) > 0 {
+		<div class="alert alert-warn mb-5">
+			<span><strong>{ fmtInt(int(v.WithoutRoom)) } peserta belum punya ruang.</strong> Buka peserta di salah satu ruang, lalu tambahkan nomor ujiannya.</span>
+		</div>
+	}
+	if len(v.Rooms) == 0 {
+		@emptyPanel("Belum ada ruang", "Tambah ruang dulu, lalu isi pesertanya. Ruang dipakai di kartu ujian, daftar hadir, dan berita acara.")
+	} else {
+		<div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+			for _, r := range v.Rooms {
+				@roomCard(r, can, csrf)
+			}
+		</div>
+	}
+}
+
+// roomCard adalah satu ruang: bulatan kursi terisi dan kosong, lalu tombol
+// untuk membuka daftar pesertanya.
+templ roomCard(r RoomFormView, can CanFunc, csrf string) {
+	<section class="card-key flex flex-col gap-3 p-5">
+		<div class="flex items-start justify-between gap-3">
+			<h2 class="sec-title pt-2">{ r.Name }</h2>
+			if can("event.update") {
+				<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + r.ID + "/hapus") } data-confirm={ "Hapus ruang " + r.Name + "? Peserta di ruang ini ikut dilepas." }>
+					@csrfField(csrf)
+					<button type="submit" class="row-act row-act-ic row-act-danger" aria-label={ "Hapus " + r.Name } title="Hapus">
+						@templ.Raw(iconSVG("trash", ""))
+					</button>
+				</form>
+			}
+		</div>
+		if r.Location != "" {
+			<p class="text-slate-600">{ r.Location }</p>
+		}
+		@seatDots(int(r.MemberCount), int(r.Capacity))
+		<p>
+			<strong class="font-mono text-lg">{ fmtInt(int(r.MemberCount)) }</strong> peserta
+			if r.Capacity > 0 {
+				dari <strong class="font-mono text-lg">{ fmtInt(int(r.Capacity)) }</strong> kursi
+			}
+		</p>
+		if r.Capacity > 0 && r.MemberCount > int64(r.Capacity) {
+			<p><strong class="text-red-600">Melebihi jumlah kursi</strong></p>
+		}
+		if can("event.update") {
+			<div class="mt-auto pt-1">
+				<a href={ templ.SafeURL(paths.Admin + "/event/ruang/" + r.ID + "/anggota") } class="btn btn-second" data-edit-open>
+					if r.MemberCount == 0 {
+						@templ.Raw(iconSVG("plus", "size-5"))
+						Isi peserta
+					} else {
+						@templ.Raw(iconSVG("users", "size-5"))
+						Atur peserta
+					}
 				</a>
 			</div>
+		}
+	</section>
+}
+
+// seatDotsMax membatasi jumlah bulatan; ruang yang lebih besar memakai bilah.
+const seatDotsMax = 60
+
+// seatDots menggambar kursi terisi dan kosong satu ruang.
+templ seatDots(filled, capacity int) {
+	if n := max(filled, capacity); n > 0 && n <= seatDotsMax {
+		<div class="dots dots-seat" aria-hidden="true">
+			for i := range n {
+				<span class={ "dot", templ.KV("dot-done", i < filled) }></span>
+			}
 		</div>
-		if v.Flash != "" {
-			<div class="alert alert-ok">{ v.Flash }</div>
-		}
-		if errMsg != "" {
-			<div class="alert alert-err">{ errMsg }</div>
-		}
-		<div class="grid grid-cols-1 gap-6">
-			<section class="card p-6">
-				<h2 class="mb-3 text-lg font-extrabold text-slate-900">Ruang</h2>
-				<form method="post" action={ templ.SafeURL(paths.Admin + "/event/" + v.Event.ID + "/ruang") } class="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-4">
-					@csrfField(csrf)
-					<input name="name" placeholder="Nama ruang" aria-label="Nama ruang" required class="field sm:col-span-2"/>
-					<input name="capacity" type="number" min="0" value="0" placeholder="Kapasitas" aria-label="Kapasitas" class="field"/>
-					<input name="location" placeholder="Lokasi" aria-label="Lokasi" class="field"/>
-					<button type="submit" class="btn btn-primary sm:col-span-4">Tambah ruang</button>
-				</form>
-				if len(v.Rooms) == 0 {
-					<p class="text-sm text-slate-500">Belum ada ruang. Tambahkan ruang lewat form di atas, lalu isi pesertanya.</p>
-				} else {
-					<div class="-mx-6 overflow-x-auto">
-						<table class="min-w-full text-left">
-							<thead>
-								<tr>
-									<th>Nama</th>
-									<th>Lokasi</th>
-									<th class="text-right">Kapasitas</th>
-									<th class="text-right">Peserta</th>
-									<th class="text-right">Aksi</th>
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-slate-100">
-								for _, r := range v.Rooms {
-									<tr>
-										<td class="font-bold text-slate-900">{ r.Name }</td>
-										<td class="text-slate-600">{ r.Location }</td>
-										<td class="text-right font-mono">{ fmtInt(int(r.Capacity)) }</td>
-										<td class="text-right font-mono">{ fmtInt(int(r.MemberCount)) }</td>
-										<td class="whitespace-nowrap text-right">
-											<div class="row-acts">
-												if can("event.update") {
-													<a href={ templ.SafeURL(paths.Admin + "/event/ruang/" + r.ID + "/anggota") } class="row-act row-act-primary" data-edit-open>
-														@templ.Raw(iconSVG("users", ""))
-														Peserta
-													</a>
-												}
-												<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + r.ID + "/hapus") } class="contents" data-confirm={ "Hapus ruang " + r.Name + "? Peserta di ruang ini ikut dilepas." }>
-													@csrfField(csrf)
-													<button type="submit" class="row-act row-act-danger">
-														@templ.Raw(iconSVG("trash", ""))
-														Hapus
-													</button>
-												</form>
-											</div>
-										</td>
-									</tr>
-									<tr>
-										<td colspan="5" class="pt-0">
-											<div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
-												<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + r.ID + "/anggota") } class="mb-2 flex flex-wrap items-end gap-2">
-													@csrfField(csrf)
-													<input name="exam_nos" placeholder="Nomor ujian, pisahkan koma" aria-label={ "Nomor ujian untuk " + r.Name } class="field field-sm min-w-48 flex-1"/>
-													<button type="submit" class="btn btn-secondary btn-sm">Tambah peserta</button>
-												</form>
-												<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + r.ID + "/unggah") } enctype="multipart/form-data" class="flex flex-wrap items-end gap-2">
-													@csrfField(csrf)
-													<input type="file" name="file" accept=".txt,.csv" required aria-label={ "Berkas daftar peserta " + r.Name } class="field field-sm flex-1"/>
-													<button type="submit" class="btn btn-secondary btn-sm">Unggah daftar</button>
-												</form>
-											</div>
-										</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-				}
-			</section>
+	} else if n > 0 {
+		<div class="meter" aria-hidden="true"><span style={ meterWidth(filled, n) }></span></div>
+	}
+}
+
+func meterWidth(n, of int) string {
+	if of <= 0 {
+		return "width:0%"
+	}
+	return "width:" + fmtInt(min(100, n*100/of)) + "%"
+}
+
+func eventSummary(v EventDetailView) string {
+	return v.Period + ", " + fmtInt(int(v.Schedules)) + " jadwal"
+}
+
+templ roomFields() {
+	<div>
+		<label for="new-room-name" class="label">Nama ruang</label>
+		<input id="new-room-name" name="name" required class="field w-full" placeholder="mis. Ruang 1"/>
+	</div>
+	<div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
+		<div>
+			<label for="new-room-cap" class="label">Jumlah kursi</label>
+			<input id="new-room-cap" name="capacity" type="number" min="0" value="0" class="field w-full font-mono" aria-describedby="new-room-cap-h"/>
+			<p id="new-room-cap-h" class="hint">Isi 0 bila tidak dibatasi.</p>
+		</div>
+		<div>
+			<label for="new-room-loc" class="label">Lokasi</label>
+			<input id="new-room-loc" name="location" class="field w-full" placeholder="mis. Lantai 1, Lab Komputer"/>
 		</div>
 	</div>
 }
 
-// RoomMembersDialog adalah isi modal daftar peserta satu ruang; peserta
-// tercentang dikeluarkan lewat alur simpan modal (ui.js data-create-form).
+// RoomMembersDialog adalah isi modal peserta satu ruang: tambah lewat nomor
+// ujian atau berkas, dan keluarkan yang tercentang (ui.js data-create-form).
 templ RoomMembersDialog(roomName, roomID string, members []RoomMemberView, csrf string) {
 	<div class="imp imp-lg card" role="dialog" aria-modal="true" aria-labelledby="room-members-title">
 		<div class="imp-head">
@@ -214,49 +220,69 @@ templ RoomMembersDialog(roomName, roomID string, members []RoomMemberView, csrf 
 				@templ.Raw(iconSVG("x", "size-5"))
 			</button>
 		</div>
-		<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + roomID + "/anggota/hapus") } class="imp-body" data-create-form>
-			@csrfField(csrf)
-			<div class="alert alert-err mb-4" data-create-err role="alert" hidden></div>
-			if len(members) == 0 {
-				<p class="text-sm text-slate-500">Belum ada peserta di ruang ini. Tambahkan lewat isian nomor ujian atau unggah daftar di baris ruangnya.</p>
-			} else {
-				<input type="search" class="field mb-3 w-full" placeholder="Cari peserta" aria-label="Cari peserta" autocomplete="off" data-row-filter/>
-				<div class="gm-scroll mb-3">
-					<table class="min-w-full divide-y divide-slate-100 text-left">
-						<thead>
-							<tr>
-								<th class="w-10"><input type="checkbox" class="chk" aria-label="Pilih semua peserta" data-select-all/></th>
-								<th>No ujian</th>
-								<th>Nama</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-slate-100">
-							<tr data-row-empty hidden><td colspan="3" class="py-10 text-center text-slate-500">Tidak ada peserta yang cocok dengan pencarian.</td></tr>
-							for _, m := range members {
-								<tr data-row>
-									<td><input type="checkbox" class="chk" name="ids" value={ m.StudentID } aria-label={ "Pilih " + m.StudentName }/></td>
-									<td class="whitespace-nowrap font-mono font-bold text-slate-900">{ m.ExamNo }</td>
-									<td class="text-slate-900">
-										{ m.StudentName }
-										if m.MajorName != "" {
-											<span class="block text-xs text-slate-500">{ m.MajorName }</span>
-										}
-									</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-				@pagerBar()
-			}
-			<div class="imp-actions">
-				<button type="button" class="btn btn-secondary" data-create-close>Tutup</button>
-				if len(members) > 0 {
-					<button type="submit" class="btn btn-danger-soft" data-create-submit data-needs-selection disabled>
-						<span>Keluarkan (<span data-selcount>0</span>)</span>
-					</button>
-				}
+		<div class="imp-body">
+			<div class="mb-6 flex flex-wrap items-end gap-2.5">
+				<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + roomID + "/anggota") } class="flex min-w-0 flex-1 basis-80 items-end gap-2.5">
+					@csrfField(csrf)
+					<div class="min-w-0 flex-1">
+						<label for="room-nos" class="label">Tambah lewat nomor ujian</label>
+						<input id="room-nos" name="exam_nos" class="field w-full font-mono" placeholder="2026-007, 2026-008" autocomplete="off" aria-describedby="room-nos-h"/>
+					</div>
+					<button type="submit" class="btn btn-primary">Tambahkan</button>
+				</form>
+				<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + roomID + "/unggah") } enctype="multipart/form-data">
+					@csrfField(csrf)
+					<label class="btn">
+						@templ.Raw(iconSVG("upload", "size-5"))
+						Unggah .txt atau .csv
+						<input type="file" name="file" accept=".txt,.csv" class="sr-only" data-auto-submit/>
+					</label>
+				</form>
+				<p id="room-nos-h" class="hint mt-0! w-full">Pisahkan nomor dengan koma. Peserta yang sudah di ruang lain pada event ini ikut pindah.</p>
 			</div>
-		</form>
+			<form id="room-remove" method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + roomID + "/anggota/hapus") } data-create-form>
+				@csrfField(csrf)
+				<div class="alert alert-err mb-4" data-create-err role="alert" hidden></div>
+				if len(members) == 0 {
+					<p class="border-t border-slate-200 pt-5 text-slate-600">Belum ada peserta di ruang ini.</p>
+				} else {
+					<div class="filters">
+						@rowSearch("Cari peserta")
+					</div>
+					<div class="gm-scroll mb-3">
+						<table class="min-w-full text-left">
+							<thead>
+								<tr>
+									<th class="w-10"><input type="checkbox" class="chk" aria-label="Pilih semua peserta" data-select-all/></th>
+									<th>No ujian</th>
+									<th>Nama</th>
+									<th>Jurusan</th>
+								</tr>
+							</thead>
+							<tbody>
+								@noRowsMatch(4, "Tidak ada peserta yang cocok dengan pencarian.")
+								for _, m := range members {
+									<tr data-row>
+										<td><input type="checkbox" class="chk" name="ids" value={ m.StudentID } aria-label={ "Pilih " + m.StudentName }/></td>
+										<td class="whitespace-nowrap font-mono">{ m.ExamNo }</td>
+										<td class="font-bold">{ m.StudentName }</td>
+										<td>{ m.MajorName }</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					@pagerBar()
+				}
+				<div class="imp-actions">
+					if len(members) > 0 {
+						<button type="submit" class="btn btn-danger-soft" data-create-submit data-needs-selection disabled>
+							<span>Keluarkan (<span data-selcount>0</span>)</span>
+						</button>
+					}
+					<button type="button" class="btn btn-primary" data-create-close>Selesai</button>
+				</div>
+			</form>
+		</div>
 	</div>
 }

@@ -146,7 +146,7 @@ func (s *StudentService) Get(ctx context.Context, id uuid.UUID) (Student, error)
 func (s *StudentService) Create(ctx context.Context, in StudentInput) (uuid.UUID, string, error) {
 	in.ExamNo, in.Name = NormalizeExamNo(in.ExamNo), strings.TrimSpace(in.Name)
 	if in.ExamNo == "" || in.Name == "" {
-		return uuid.Nil, "", fmt.Errorf("%w: no ujian dan nama wajib", ErrValidation)
+		return uuid.Nil, "", fmt.Errorf("%w: nomor ujian dan nama wajib", ErrValidation)
 	}
 	plain := strings.TrimSpace(in.Password)
 	if plain == "" {
@@ -180,7 +180,7 @@ func (s *StudentService) Create(ctx context.Context, in StudentInput) (uuid.UUID
 	})
 	if err != nil {
 		if IsUniqueViolation(err) {
-			return uuid.Nil, "", fmt.Errorf("%w: no ujian sudah dipakai", ErrValidation)
+			return uuid.Nil, "", fmt.Errorf("%w: nomor ujian sudah dipakai", ErrValidation)
 		}
 		if isForeignKeyViolation(err) {
 			return uuid.Nil, "", fmt.Errorf("%w: sesi tidak ditemukan", ErrValidation)
@@ -194,7 +194,7 @@ func (s *StudentService) Create(ctx context.Context, in StudentInput) (uuid.UUID
 func (s *StudentService) Update(ctx context.Context, id uuid.UUID, in StudentInput) error {
 	in.ExamNo, in.Name = NormalizeExamNo(in.ExamNo), strings.TrimSpace(in.Name)
 	if in.ExamNo == "" || in.Name == "" {
-		return fmt.Errorf("%w: no ujian dan nama wajib", ErrValidation)
+		return fmt.Errorf("%w: nomor ujian dan nama wajib", ErrValidation)
 	}
 	mid, err := nullableUUID(in.MajorID)
 	if err != nil {
@@ -229,7 +229,7 @@ func (s *StudentService) Update(ctx context.Context, id uuid.UUID, in StudentInp
 		PasswordHash: hash,
 	})
 	if err != nil && IsUniqueViolation(err) {
-		return fmt.Errorf("%w: no ujian sudah dipakai", ErrValidation)
+		return fmt.Errorf("%w: nomor ujian sudah dipakai", ErrValidation)
 	}
 	if err != nil && isForeignKeyViolation(err) {
 		return fmt.Errorf("%w: sesi tidak ditemukan", ErrValidation)

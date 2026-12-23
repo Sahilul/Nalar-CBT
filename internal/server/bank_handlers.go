@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/a-h/templ"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
@@ -65,20 +66,23 @@ func (a *App) handleBankList(c *fiber.Ctx) error {
 				"status":  status,
 			},
 			Badge: map[string]string{"status": status},
+			Comps: map[string]templ.Component{"name": web.NameSubCell(b.Name, b.SubjectName)},
 		})
 	}
 	total := len(rows)
 	rows, page, per := pageTableRows(c, rows)
 	cfg := web.TableConfig{
-		Title:             "Bank soal",
+		Title:             "Banksoal",
 		BasePath:          paths.Admin + "/banksoal",
 		CreateURL:         paths.Admin + "/banksoal/baru",
 		CreatePerm:        "bank.create",
+		CreateTitle:       "Tambah bank soal",
+		Note:              "Bank yang dipakai jadwal tidak bisa dihapus. Bank terkunci masih bisa dilihat, tetapi soalnya tidak bisa diubah.",
 		Columns:           bankColumns(),
 		Rows:              rows,
 		Actions:           bankActions(),
 		Selectable:        can("bank.delete"),
-		BulkActions:       []web.TableAction{{Label: "Hapus terpilih", Method: "POST", Perm: "bank.delete", Danger: true}},
+		BulkActions:       []web.TableAction{{Label: "Hapus", Method: "POST", Perm: "bank.delete", Danger: true}},
 		Query:             q,
 		Page:              page,
 		PerPage:           per,
@@ -88,9 +92,10 @@ func (a *App) handleBankList(c *fiber.Ctx) error {
 		Error:             c.Query("err"),
 		CSRF:              csrf,
 		EmptyText:         "Belum ada bank soal",
-		SearchPlaceholder: "Cari kode atau nama bank soal",
+		EmptyHint:         "Buat bank soal, tentukan jumlah soal per tipe, lalu isi soalnya satu per satu atau lewat Word.",
+		SearchPlaceholder: "Cari kode atau nama",
 		Uploads: []web.TableUpload{
-			{Label: "Restore backup", URL: paths.Admin + "/backup/bank/restore", Perm: "bank.backup", Accept: ".zip", Redirect: paths.Admin + "/banksoal/{bank_id}/soal"},
+			{Label: "Pulihkan backup", URL: paths.Admin + "/backup/bank/restore", Perm: "bank.backup", Accept: ".zip", Redirect: paths.Admin + "/banksoal/{bank_id}/soal"},
 		},
 		Filters: []web.TableFilter{
 			{Name: "subject_id", Label: "matpel", Value: f.SubjectID, Options: a.subjectFilterOpts(c)},
@@ -106,10 +111,9 @@ func bankColumns() []web.TableColumn {
 	return []web.TableColumn{
 		{Key: "code", Label: "Kode", Mono: true, Nowrap: true},
 		{Key: "name", Label: "Nama"},
-		{Key: "subject", Label: "Mapel"},
-		{Key: "author", Label: "Pembuat"},
-		{Key: "limits", Label: "Tipe", Align: "right"},
-		{Key: "status", Label: "Status"},
+		{Key: "author", Label: "Pembuat", Wide: true},
+		{Key: "limits", Label: "Tipe soal", Align: "right", Wide: true},
+		{Key: "status", Label: "Status", Wide: true},
 	}
 }
 
@@ -117,7 +121,8 @@ func bankActions() []web.TableAction {
 	return []web.TableAction{
 		{Label: "Soal", Href: paths.Admin + "/banksoal/{id}/soal", Perm: "soal.view"},
 		{Label: "Ubah", Href: paths.Admin + "/banksoal/{id}/edit", Perm: "bank.update"},
-		{Label: "Kunci", Href: paths.Admin + "/banksoal/{id}/kunci", Method: "POST", Perm: "bank.key"},
+		{Label: "Kunci", Href: paths.Admin + "/banksoal/{id}/kunci", Method: "POST", Perm: "bank.key", When: func(r web.TableRow) bool { return r.Cells["status"] == "Terbuka" }},
+		{Label: "Buka kunci", Href: paths.Admin + "/banksoal/{id}/kunci", Method: "POST", Perm: "bank.key", When: func(r web.TableRow) bool { return r.Cells["status"] == "Terkunci" }},
 		{Label: "Duplikat", Href: paths.Admin + "/banksoal/{id}/duplikat", Method: "POST", Perm: "bank.duplicate"},
 	}
 }

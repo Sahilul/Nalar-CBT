@@ -1,8 +1,9 @@
 # Dokumentasi Nalar CBT untuk pembuat frontend baru
 
 Dokumen ini berisi semua menu, peran, izin, fungsi, dan API Nalar CBT, dibaca
-langsung dari kode per 22 Desember 2026. Isinya dipakai sebagai acuan saat
-tampilan (frontend) dibangun ulang.
+langsung dari kode per 23 Desember 2026. Tampilan siswa dan admin sudah dibangun ulang
+di stack yang sama; dokumen ini tetap menjadi acuan bila tampilannya diubah lagi.
+Aturan tampilan admin ada di halaman Acuan UI (`/dapur/acuan-ui`).
 
 Nalar CBT adalah aplikasi ujian sekolah berbasis web. Ada dua aplikasi dalam satu server:
 
@@ -330,12 +331,13 @@ Alamatnya di luar `/dapur`: `/setup` (GET dan POST) dan `/setup/selesai` (GET).
 - Salah password berulang menunda percobaan berikutnya selama beberapa menit; pesannya perlu tampil jelas.
 - Sesi login bertahan 12 jam dan diperpanjang selama dipakai.
 
-### 5.3 Dashboard
+### 5.3 Beranda
 
-- Sapaan nama, peran, versi aplikasi, dan **jam server** yang berjalan.
-- **Shortcut** sesuai peran, diatur di Setting > Shortcut.
-- **Mulai dari nol**: enam langkah panduan dengan tanda selesai (identitas sekolah, data master, impor peserta, bank soal, event dan jadwal, pantau dan koreksi).
-- **Akses cepat**: semua menu yang diizinkan, dikelompokkan.
+- Tanggal hari ini dan **jam server** yang berjalan (jam server tampil di semua halaman).
+- **Sedang berlangsung**: jadwal yang sesinya dibuka, dengan bulatan per peserta (mengerjakan, belum mulai, selesai, perlu perhatian).
+- **Token aktif**, sisa koreksi, dan jadwal terdekat, sesuai izin.
+- **Shortcut** sesuai peran, diatur di Instansi, tab Shortcut.
+- **Mulai dari nol**: langkah panduan dengan tanda selesai. Hilang setelah semuanya selesai.
 
 ### 5.4 Profil
 
@@ -353,6 +355,8 @@ diubah: `name`, `email`, `new_password` (minimal 8 karakter, kosong berarti tida
 - Centang baris lalu pakai aksi massal. Jumlah terpilih selalu terlihat.
 - Aksi berbahaya selalu meminta konfirmasi dengan kalimat yang menyebut akibatnya.
 - Tabel kosong menjelaskan langkah berikutnya, bukan hanya "Tidak ada data".
+- Daftar yang gagal dimuat menampilkan sebabnya dan tombol Coba lagi.
+- Isian modal yang ditolak ditandai di bawah kolomnya.
 - Tambah dan ubah data pendek dibuka sebagai modal di halaman yang sama.
 
 ---
@@ -841,6 +845,7 @@ mengulang, server menolak dengan `STALE_ATTEMPT` dan halaman perlu dimuat ulang.
 - **Kolom**: Peserta, Jurusan, Ruang, Status, Keluar layar, Selesai, Percobaan, Nilai.
 - **Detail** (modal): jawaban per soal dengan kunci dan putusan (Benar, Salah, Sebagian 50%, Menunggu koreksi), saringan Salah saja dan Ragu, nilai per bagian, riwayat percobaan, serta cetak tanpa atau dengan kunci.
 - **Nilai ulang**: menghitung ulang nilai satu jadwal dengan kunci terbaru.
+- **Sebaran nilai**: jumlah peserta per puluhan (0 sampai 100) di sebelah ringkasan.
 - **Unduh Excel** sesuai saringan.
 
 | Metode | Alamat | Izin | Keterangan |
@@ -853,7 +858,7 @@ mengulang, server menolak dengan `STALE_ATTEMPT` dan halaman perlu dimuat ulang.
 | POST | `/hasil/nilai-ulang` | koreksi.save | `schedule_id` → `notice` |
 
 - `state`: `done`, `pending`, `running`, `absent`
-- `summary`: `registered`, `finished`, `pending`, `running`, `absent`, `average`, `highest`, `lowest`
+- `summary`: `registered`, `finished`, `pending`, `running`, `absent`, `average`, `highest`, `lowest`, `bins[10]` (jumlah peserta per puluhan nilai)
 - `items` memetakan ID soal ke skor 0 sampai 1; angka negatif berarti menunggu koreksi
 
 ### 8.3 Analisis soal
@@ -861,7 +866,8 @@ mengulang, server menolak dengan `STALE_ATTEMPT` dan halaman perlu dimuat ulang.
 Statistik butir per bank soal.
 
 - Waktu terakhir dihitung dan jumlah hasil baru sejak itu. Tombol **Hitung analisis**.
-- Ringkasan: rata-rata (dengan terendah dan tertinggi), simpangan baku, reliabilitas, dan sebaran soal sukar, sedang, mudah.
+- Ringkasan: rata-rata (dengan terendah dan tertinggi), simpangan baku, reliabilitas, dan jumlah soal yang perlu revisi.
+- **Peta soal**: tiap soal satu bulatan, mendatar menurut kesukaran dan tegak menurut daya beda. Soal yang perlu revisi berwarna merah.
 - **Tab**: Semua, Perlu revisi, Sukar, Mudah.
 - **Kolom**: No, Soal, Kesukaran (p), Daya beda, Pengecoh, tombol Buka soal.
 - Bisa dibuka langsung: `/dapur/summary?bank=ID`.
@@ -915,7 +921,7 @@ Rekap nilai semua jadwal dalam satu event.
 | `school.head_nip` | NIP kepala sekolah | teks |
 | `school.head_title` | Jabatan penanda tangan kartu | teks |
 | `exam.theme` | Tema ujian: `terang` atau `gelap` | pilihan |
-| `exam.color` | Warna utama aplikasi ujian | warna |
+| `exam.color` | Warna utama aplikasi ujian dan admin | warna |
 | `exam.welcome_text` | Teks sambutan di login siswa | teks |
 | `exam.finish_text` | Teks di layar selesai | teks |
 | `security.login_once` | Satu akun hanya bisa login di satu perangkat | ya/tidak |
@@ -926,18 +932,19 @@ Rekap nilai semua jadwal dalam satu event.
 | `security.max_blur` | Batas keluar layar. 3 berarti terblokir pada keluar ke-4 | angka |
 | `security.fullscreen` | Wajib layar penuh | ya/tidak |
 | `security.answer_upload` | Izinkan unggah gambar jawaban uraian | ya/tidak |
-| `security.browser_agents` | Browser yang diizinkan | JSON |
+| `security.browser_agents` | Browser yang diizinkan, kosong berarti semua. Di layar satu nama per baris | JSON (daftar teks) |
 
 `exam.theme` dikirim ke aplikasi ujian, tetapi tampilan sekarang hanya memakai
-`exam.color`. Warna itu menjadi warna dasar semua layar siswa; warna tua, tipis, dan
-garisnya dihitung `applyColor` di `exam.js`. Warna yang terlalu terang untuk teks putih
+`exam.color`. Warna itu menjadi warna dasar semua layar siswa dan semua halaman admin; warna tua, tipis,
+dan garisnya dihitung `applyColor` di `exam.js` untuk siswa dan `Theme.CSS` di
+`internal/web/theme.go` untuk admin, dengan rumus yang sama. Warna yang terlalu terang untuk teks putih
 digelapkan secukupnya. Merah, kuning, dan hitam tidak ikut berubah.
 
 ### 9.2 Tab lain
 
 - **Shortcut**: tautan cepat dashboard per peran. Isian `role_code`, `label`, `href`, `icon`.
-- **Perangkat**: QR untuk membuka aplikasi ujian dan daftar perangkat siswa (peserta, perangkat, IP, terakhir aktif, status) dengan aksi verifikasi dan hapus.
-- **Backup & Data**: unduh backup sistem, restore dari `.zip`, dan hapus data transaksi dengan mengetik `HAPUS DATA`.
+- **Perangkat**: QR berisi alamat aplikasi ujian (bisa dicetak) dan daftar perangkat siswa (peserta, perangkat, IP, terakhir aktif, status) dengan aksi verifikasi dan hapus.
+- **Backup dan data**: unduh backup sistem, restore dari `.zip`, dan hapus data transaksi dengan mengetik `HAPUS DATA`.
 - **Koreksi AI**: aktif atau tidak, format API (Anthropic atau Kompatibel OpenAI), model, alamat API, kunci API, permintaan bersamaan, batas waktu, bisa membaca gambar, uji koreksi, dan pemakaian 30 hari. Kunci API tidak pernah dikirim ke browser; server hanya memberi tahu ada atau tidak (`has_key`).
 
 | Metode | Alamat | Izin | Keterangan |
@@ -951,7 +958,8 @@ digelapkan secukupnya. Merah, kuning, dan hitam tidak ikut berubah.
 | GET | `/devices` | setting.device | `devices[]`, `total`, `page`, `per_page` |
 | POST | `/devices/verify` | setting.device | `id`, `verified` |
 | POST | `/devices/delete` | setting.device | `id` |
-| GET | `/devices/qr` | setting.device | Gambar QR |
+| GET | `/devices/qr` | setting.device | Gambar QR alamat aplikasi ujian |
+| GET | `/devices/qr/cetak` | setting.device | Lembar cetak QR |
 | GET | `/ai/data` | setting.ai | `settings`, `usage`, `sample`, `defaults` |
 | POST | `/ai/save` | setting.ai | Isian form; `api_key_action` = `set` atau `clear` |
 | POST | `/ai/test` | setting.ai | Isian form ditambah `question`, `reference`, `rubric`, `answer` → `test` |
@@ -963,8 +971,10 @@ digelapkan secukupnya. Merah, kuning, dan hitam tidak ikut berubah.
 
 ### 9.3 Hak akses
 
-Tabel izin (baris) dan peran (kolom) dengan kotak centang, dikelompokkan per modul.
-Kolom admin selalu tercentang dan terkunci.
+Satu baris per menu, dikelompokkan menurut Master, Pelaksanaan, Evaluasi, dan Setting.
+Kolomnya Lihat, Tambah, Ubah, Hapus, dan Izin khusus. Tiap kotak berisi huruf depan peran
+(O untuk Operator, P untuk Pengampu): hitam berarti boleh. Admin tidak ditampilkan karena
+selalu memegang semua izin.
 
 | Metode | Alamat | Izin | Keterangan |
 |---|---|---|---|
@@ -973,7 +983,7 @@ Kolom admin selalu tercentang dan terkunci.
 
 ### 9.4 Audit log
 
-Catatan siapa melakukan apa. Kolom: Waktu, Pengguna, Aksi, Entitas, ID, IP. Bisa dicari menurut username atau aksi.
+Catatan siapa melakukan apa. Kolom: Waktu, Pengguna, Aksi (kalimat dan kodenya), ID data, IP. Bisa dicari menurut username atau aksi.
 
 | Metode | Alamat | Izin | Keterangan |
 |---|---|---|---|
@@ -981,8 +991,8 @@ Catatan siapa melakukan apa. Kolom: Waktu, Pengguna, Aksi, Entitas, ID, IP. Bisa
 
 ### 9.5 Acuan UI
 
-Halaman contoh komponen tampilan sekarang: warna, tombol, form, tabel, modal. Berguna
-sebagai daftar komponen yang perlu ada di desain baru.
+Contoh semua komponen halaman admin beserta kelas dan aturan pakainya. Komponen baru
+ditambahkan di sini dulu sebelum dipakai di halaman lain.
 
 | Metode | Alamat | Izin | Keterangan |
 |---|---|---|---|
@@ -1292,7 +1302,7 @@ memakai versi server. Ukuran dan pemisah halamannya sudah disesuaikan untuk kert
 - Warna, huruf, ikon, tata letak, animasi, dan gaya navigasi.
 - Susunan menu dan pengelompokannya, selama semua fungsi tetap bisa ditemukan.
 - Bentuk tabel di HP, misalnya menjadi kartu.
-- Dashboard. Isinya sekarang hanya tautan, belum ada angka ringkasan.
+- Isi dan susunan Beranda.
 - Kalimat di layar, selama artinya tetap.
 
 ### Tidak boleh hilang
@@ -1369,6 +1379,8 @@ dibedakan warna, dan target sentuh minimal 44 px di aplikasi ujian.
 | JS umum (modal, dropdown, tabel) | `internal/web/static/ui.js` |
 | Editor soal | `internal/web/static/editor.js` |
 | CSS admin | `assets/css/input.css`, hasil di `internal/web/static/app.css` |
+| Warna dasar admin | `internal/web/theme.go`, dipasang `internal/server/theme.go` |
+| Contoh komponen admin | `internal/web/styleguide*.templ` (halaman Acuan UI) |
 | Rute dan handler | `internal/server/*_handlers.go` |
 | Logika dan validasi | `internal/service` |
 | Alamat dasar admin | `internal/paths` |

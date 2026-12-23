@@ -100,7 +100,7 @@ func (a *App) renderProfile(c *fiber.Ctx, sess auth.Session, u service.UserView,
 func profileErrMsg(err error) string {
 	switch {
 	case errors.Is(err, service.ErrValidation):
-		return err.Error()
+		return validationMsg(err)
 	case errors.Is(err, service.ErrUsernameTaken):
 		return "Email sudah dipakai"
 	default:

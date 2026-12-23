@@ -59,102 +59,141 @@ type QuestionPreviewView struct {
 	Manual        bool
 }
 
-// QuestionPreviewPage menampilkan pratinjau satu soal.
-templ QuestionPreviewPage(sess SessionView, groups []NavGroup, can CanFunc, bankID, bankName string, v QuestionPreviewView, csrf string) {
-	@AdminLayout("Pratinjau soal: "+bankName, sess, groups, can, questionPreviewBody(bankID, bankName, v, csrf))
+// QuestionPreviewNav adalah nomor berikutnya yang bisa dipratinjau (kosong =
+// nomor terakhir).
+type QuestionPreviewNav struct {
+	BankID   string
+	BankName string
+	NextURL  string
 }
 
-templ questionPreviewBody(bankID, bankName string, v QuestionPreviewView, csrf string) {
-	<div class="mx-auto max-w-3xl space-y-4">
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<div>
-				<h1 class="page-title">Pratinjau soal</h1>
-				<p class="mt-1 text-sm text-slate-600">Bank soal: { bankName }</p>
-			</div>
-			<div class="flex flex-wrap gap-2">
-				<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/soal") } class="btn btn-secondary">
-					@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
-					Kembali
-				</a>
-				<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/soal/" + v.ID + "/edit") } class="btn btn-primary">
-					@templ.Raw(iconSVG("pen", "size-[18px]"))
-					Ubah
-				</a>
-			</div>
+// QuestionPreviewPage menampilkan pratinjau satu soal bila modalnya dibuka
+// sebagai halaman.
+templ QuestionPreviewPage(sess SessionView, groups []NavGroup, can CanFunc, nav QuestionPreviewNav, v QuestionPreviewView) {
+	@AdminLayoutAt("Pratinjau soal", []Crumb{{Label: nav.BankName, Href: questionSlotURL(nav.BankID, v.Number)}}, sess, groups, can, questionPreviewBody(nav, v))
+}
+
+func questionSlotURL(bankID string, n int) string {
+	return paths.Admin + "/banksoal/" + bankID + "/soal?n=" + fmtInt(n)
+}
+
+templ questionPreviewBody(nav QuestionPreviewNav, v QuestionPreviewView) {
+	@pageHead(QuestionPreviewTitle(v), -1, "") {
+		<a href={ templ.SafeURL(questionSlotURL(nav.BankID, v.Number)) } class="btn btn-primary">Kembali ke editor</a>
+	}
+	@questionPreviewPanel(nav, v, false)
+}
+
+// QuestionPreviewDialog adalah isi modal Pratinjau di editor soal.
+templ QuestionPreviewDialog(nav QuestionPreviewNav, v QuestionPreviewView) {
+	<div class="imp imp-lg card" role="dialog" aria-modal="true" aria-labelledby="edit-dialog-title">
+		<div class="imp-head">
+			<h2 id="edit-dialog-title" class="imp-title">{ QuestionPreviewTitle(v) }</h2>
+			<button type="button" class="imp-x" data-create-close aria-label="Tutup">
+				@templ.Raw(iconSVG("x", "size-5"))
+			</button>
 		</div>
-		<div class="card p-6 space-y-4">
-			<div class="flex items-center gap-2 text-xs text-slate-500">
-				<span class="badge">{ v.TypeName }</span>
-				<span>Nomor { fmtInt(v.Number) }</span>
-				if v.Manual {
-					<span class="badge badge-warn">Dinilai manual</span>
-				}
+		<div class="imp-body">
+			@questionPreviewPanel(nav, v, true)
+			<div class="imp-actions">
+				<button type="button" class="btn btn-primary" data-create-close>Kembali ke editor</button>
 			</div>
-			@QuestionPreviewContent(v)
 		</div>
 	</div>
 }
 
-// QuestionPreviewContent merender isi soal (teks, media, opsi, kunci) untuk
-// halaman pratinjau dan daftar soal.
+templ questionPreviewPanel(nav QuestionPreviewNav, v QuestionPreviewView, modal bool) {
+	<div class="pv">
+		<div class="phone">
+			<div class="phone-top">
+				<strong class="truncate">{ nav.BankName }</strong>
+			</div>
+			<div class="phone-body">
+				<div class="mb-3 flex items-center gap-3">
+					<span class="q-no">{ fmtInt(v.Number) }</span>
+					<span class="font-bold text-brand-700">{ v.TypeName }</span>
+				</div>
+				<div data-rte-view>
+					@QuestionPreviewContent(v)
+				</div>
+			</div>
+		</div>
+		<div class="space-y-4">
+			<p>Perkiraan tampilan soal di HP siswa, dari isi yang terakhir disimpan. Jawaban benar ditandai hitam, siswa tidak melihat tanda ini.</p>
+			if v.AnswerSummary != "" {
+				<div class="bg-brand-50 p-4">
+					<div class="text-slate-600">Kunci jawaban</div>
+					<strong class="mt-0.5 block text-lg break-words">{ v.AnswerSummary }</strong>
+				</div>
+			}
+			if v.Manual {
+				<p class="text-slate-600">Tipe ini dikoreksi guru atau Koreksi AI.</p>
+			}
+			if nav.NextURL != "" {
+				<a href={ templ.SafeURL(nav.NextURL) } class="btn btn-second w-full" data-edit-open?={ modal }>
+					Nomor berikutnya
+					@templ.Raw(iconSVG("chevron", "size-5"))
+				</a>
+			}
+		</div>
+	</div>
+}
+
+// QuestionPreviewContent merender isi soal (teks, media, pilihan, kunci) untuk
+// pratinjau dan halaman Validasi soal.
 templ QuestionPreviewContent(v QuestionPreviewView) {
-	<div class="space-y-4">
+	<div class="pq">
 		if v.Text != "" {
-			<div class="prose prose-sm max-w-none text-slate-800">
+			<div class="rte-view pq-text">
 				@templ.Raw(safeRich(v.Text))
 			</div>
 		}
 		if v.MediaID != "" {
-			<img src={ templ.SafeURL(paths.Admin + "/media/" + v.MediaID + "/file") } alt="Media soal" class="max-h-64 rounded-xl border border-slate-200"/>
+			<img src={ templ.SafeURL(paths.Admin + "/media/" + v.MediaID + "/file") } alt="Media soal" class="max-h-64"/>
 		}
 		if v.ImageID != "" {
-			<img src={ templ.SafeURL(paths.Admin + "/media/" + v.ImageID + "/file") } alt="Gambar soal" class="max-h-64 rounded-xl border border-slate-200"/>
+			<img src={ templ.SafeURL(paths.Admin + "/media/" + v.ImageID + "/file") } alt="Gambar soal" class="max-h-64"/>
 		}
 		if v.AudioID != "" {
 			<audio controls src={ templ.SafeURL(paths.Admin + "/media/" + v.AudioID + "/file") } class="w-full"></audio>
 			if v.MaxPlay > 0 {
-				<p class="text-xs text-slate-500">Batas putar: { fmtInt(v.MaxPlay) } kali</p>
+				<p class="text-slate-600">Bisa diputar { fmtInt(v.MaxPlay) } kali.</p>
 			}
 		}
 		if v.ClozeText != "" {
-			<div class="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">{ v.ClozeText }</div>
+			<p class="whitespace-pre-wrap">{ v.ClozeText }</p>
 		}
 		if len(v.Options) > 0 {
-			<ol class="space-y-2">
+			<ol class="pq-opts">
 				for _, o := range v.Options {
-					<li class="flex items-start gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
-						<span class="font-medium text-slate-600">{ o.Key }.</span>
-						<span class="rte-view flex-1 text-slate-800">@templ.Raw(safeRich(o.Text))</span>
+					<li>
+						<span class={ "pq-l", templ.KV("is-key", o.Correct) }>{ o.Key }</span>
+						<span class="rte-view min-w-0 flex-1">@templ.Raw(safeRich(o.Text))</span>
 						if o.Correct {
-							<span class="badge badge-ok">Kunci</span>
+							<span class="sr-only">(kunci jawaban)</span>
 						}
 					</li>
 				}
 			</ol>
 		}
 		if len(v.Pairs) > 0 {
-			<div class="overflow-x-auto rounded-xl border border-slate-200">
-			<table class="min-w-full divide-y divide-slate-200 text-sm">
-				<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-					<tr>
-						<th class="px-3 py-2">Kiri</th>
-						<th class="px-3 py-2">Kanan</th>
-					</tr>
-				</thead>
-				<tbody class="divide-y divide-slate-100">
-					for _, p := range v.Pairs {
-						<tr>
-							<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(safeRich(p.Left))</td>
-							<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(safeRich(p.Right))</td>
-						</tr>
-					}
-				</tbody>
-			</table>
+			<div class="overflow-x-auto">
+				<table class="min-w-full text-left">
+					<thead><tr><th scope="col">Kiri</th><th scope="col">Pasangannya</th></tr></thead>
+					<tbody>
+						for _, p := range v.Pairs {
+							<tr>
+								<td class="rte-view">@templ.Raw(safeRich(p.Left))</td>
+								<td class="rte-view">@templ.Raw(safeRich(p.Right))</td>
+							</tr>
+						}
+					</tbody>
+				</table>
 			</div>
 		}
 		if len(v.Distractors) > 0 {
-			<div class="text-sm text-slate-700">
-				<span class="font-medium">Pengecoh:</span>
+			<div>
+				<strong>Pengecoh:</strong>
 				for i, d := range v.Distractors {
 					if i > 0 {
 						<span>, </span>
@@ -164,49 +203,43 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 			</div>
 		}
 		if len(v.Items) > 0 {
-			<ol class="list-decimal space-y-1 pl-5 text-sm text-slate-800">
+			<ol class="list-decimal space-y-1.5 pl-6">
 				for _, it := range v.Items {
 					<li class="rte-view">@templ.Raw(safeRich(it))</li>
 				}
 			</ol>
 		}
 		if len(v.Statements) > 0 {
-			<div class="overflow-x-auto rounded-xl border border-slate-200">
-			<table class="min-w-full divide-y divide-slate-200 text-sm">
-				<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-					<tr>
-						<th class="px-3 py-2">Pernyataan</th>
-						<th class="px-3 py-2 w-24">Kunci</th>
-					</tr>
-				</thead>
-				<tbody class="divide-y divide-slate-100">
-					for _, s := range v.Statements {
-						<tr>
-							<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(safeRich(s.Text))</td>
-							<td class="px-3 py-2 text-slate-600">{ s.Key }</td>
-						</tr>
-					}
-				</tbody>
-			</table>
-			</div>
+			<ol class="pq-opts">
+				for _, s := range v.Statements {
+					<li>
+						if s.Key != "" {
+							<span class="pq-l is-key" aria-label={ s.Key }>{ string([]rune(s.Key)[:1]) }</span>
+						} else {
+							<span class="pq-l" aria-hidden="true"></span>
+						}
+						<span class="rte-view min-w-0 flex-1">@templ.Raw(safeRich(s.Text))</span>
+					</li>
+				}
+			</ol>
 		}
 		if len(v.Columns) > 0 {
 			<div class="overflow-x-auto">
-				<table class="min-w-full divide-y divide-slate-200 text-sm">
-					<thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+				<table class="min-w-full text-left">
+					<thead>
 						<tr>
-							<th class="px-3 py-2"></th>
+							<th></th>
 							for _, col := range v.Columns {
-								<th class="rte-view px-3 py-2 normal-case">@templ.Raw(safeRich(col))</th>
+								<th scope="col" class="rte-view">@templ.Raw(safeRich(col))</th>
 							}
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-slate-100">
+					<tbody>
 						for _, r := range v.Rows {
 							<tr>
-								<td class="rte-view px-3 py-2 text-slate-800">@templ.Raw(safeRich(r.Label))</td>
+								<td class="rte-view font-bold">@templ.Raw(safeRich(r.Label))</td>
 								for _, c := range r.Cells {
-									<td class="px-3 py-2 text-slate-600">{ c }</td>
+									<td>{ c }</td>
 								}
 							</tr>
 						}
@@ -215,10 +248,10 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 			</div>
 		}
 		if len(v.Categories) > 0 {
-			<div class="grid grid-cols-1 gap-3 text-sm text-slate-700 sm:grid-cols-2">
+			<div class="grid gap-3 sm:grid-cols-2">
 				for _, c := range v.Categories {
-					<div class="rounded-lg border border-slate-200 p-3">
-						<div class="rte-view mb-2 font-medium text-slate-900">@templ.Raw(safeRich(c.Name))</div>
+					<div class="card p-3">
+						<div class="rte-view mb-1.5 font-bold">@templ.Raw(safeRich(c.Name))</div>
 						<ul class="list-disc space-y-1 pl-5">
 							for _, it := range c.Items {
 								<li class="rte-view">@templ.Raw(safeRich(it))</li>
@@ -229,26 +262,15 @@ templ QuestionPreviewContent(v QuestionPreviewView) {
 			</div>
 		}
 		if len(v.Blanks) > 0 {
-			<div class="text-sm text-slate-700">
-				<span class="font-medium">Jumlah rumpang:</span>
-				<span>{ fmtInt(len(v.Blanks)) }</span>
-			</div>
+			<p class="text-slate-600">{ fmtInt(len(v.Blanks)) } rumpang</p>
 		}
 		if len(v.Labels) > 0 {
-			<div class="text-sm text-slate-700">
-				<span class="font-medium">Jumlah label:</span>
-				<span>{ fmtInt(len(v.Labels)) }</span>
-			</div>
-		}
-		if v.AnswerSummary != "" {
-			<div class="alert alert-ok">
-				<span class="font-medium">Kunci jawaban: </span>{ v.AnswerSummary }
-			</div>
+			<p class="text-slate-600">{ fmtInt(len(v.Labels)) } titik label</p>
 		}
 	</div>
 }
 
 // QuestionPreviewTitle membentuk judul halaman pratinjau.
 func QuestionPreviewTitle(v QuestionPreviewView) string {
-	return fmt.Sprintf("Pratinjau soal %d", v.Number)
+	return fmt.Sprintf("Pratinjau nomor %d", v.Number)
 }

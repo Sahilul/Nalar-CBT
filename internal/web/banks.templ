@@ -3,6 +3,7 @@ package web
 import (
 	"nalar/internal/paths"
 	"fmt"
+	"strconv"
 )
 
 // BankFormView adalah data form bank soal.
@@ -42,7 +43,7 @@ type BankLimitOption struct {
 var bankOptionChoices = []int16{2, 3, 4, 5, 6}
 
 templ BankListPage(sess SessionView, groups []NavGroup, can CanFunc, cfg TableConfig) {
-	@AdminLayout("Bank soal", sess, groups, can, DataTable(cfg, can))
+	@AdminLayout("Banksoal", sess, groups, can, DataTable(cfg, can))
 }
 
 templ BankFormPage(sess SessionView, groups []NavGroup, can CanFunc, b *BankFormView, subjects []SelectOption, limitOptions []BankLimitOption, errMsg string, csrf string) {
@@ -50,118 +51,170 @@ templ BankFormPage(sess SessionView, groups []NavGroup, can CanFunc, b *BankForm
 }
 
 templ bankFormBody(b *BankFormView, subjects []SelectOption, limitOptions []BankLimitOption, errMsg string, csrf string) {
-	<div class="mx-auto max-w-4xl">
-		<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-			<h1 class="page-title">{ bankFormTitle(b) }</h1>
-			<a href={ templ.SafeURL(paths.Admin + "/banksoal") } class="btn btn-secondary">
-				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
-				Kembali
-			</a>
-		</div>
-		if errMsg != "" {
-			<div class="alert alert-err mb-4">{ errMsg }</div>
+	@pageHead(bankFormTitle(b), -1, "") {
+		if b.ID != "" && len(b.Owners) > 0 {
+			@FormDialog("Pindah pemilik", "users", "Pindah pemilik", paths.Admin+"/banksoal/"+b.ID+"/transfer", csrf, bankOwnerFields(b))
 		}
-		if b != nil && b.Flash != "" {
-			<div class="alert alert-ok mb-4">{ b.Flash }</div>
-		}
-		<form method="post" action={ templ.SafeURL(bankFormAction(b)) } class="card p-6 space-y-4">
-			@csrfField(csrf)
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<label class="block">
-					<span class="label">Kode</span>
-					<input name="code" value={ bankCode(b) } required class="field w-full"/>
-				</label>
-				<label class="block">
-					<span class="label">Nama</span>
-					<input name="name" value={ bankName(b) } required class="field w-full"/>
-				</label>
-				<label class="block">
-					<span class="label">Mata pelajaran</span>
-					<select name="subject_id" required class="field w-full">
-						<option value="">Pilih mata pelajaran</option>
-						for _, s := range subjects {
-							<option value={ s.Value } selected?={ s.Selected }>{ s.Label }</option>
-						}
-					</select>
-				</label>
-				<label class="block">
-					<span class="label">Urutan</span>
-					<input name="sequence" type="number" value={ fmt.Sprintf("%d", b.Sequence) } class="field w-full"/>
-				</label>
-			</div>
+		<a href={ templ.SafeURL(paths.Admin + "/banksoal") } class="btn">Batal</a>
+		<button type="submit" form="bank-form" class="btn btn-primary">Simpan</button>
+	}
+	@flashBox(b.Flash, errMsg)
+	<form id="bank-form" method="post" action={ templ.SafeURL(bankFormAction(b)) } data-comp>
+		@csrfField(csrf)
+		<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-[14rem_minmax(0,1fr)_minmax(0,18rem)_9rem]">
 			<label class="block">
-				<span class="label">Keterangan</span>
-				<textarea name="description" rows="2" class="field w-full">{ b.Description }</textarea>
+				<span class="label">Kode</span>
+				<input name="code" value={ b.Code } required class="field w-full font-mono"/>
 			</label>
-			<div>
-				<h2 class="mb-3 text-lg font-extrabold text-slate-900">Komposisi soal per tipe</h2>
-				<p class="mb-3 text-sm text-slate-600">Wajib diisi minimal satu tipe. Nomor soal dan templat Word disusun dari komposisi ini. Jumlah pilihan PG dan PGX hanya bawaan; tiap soal tetap bisa ditambah atau dikurangi opsinya.</p>
-				<div class="-mx-6 overflow-x-auto border-y border-slate-100">
-					<table class="min-w-full divide-y divide-slate-100 text-left">
-						<thead>
-							<tr>
-								<th>Tipe soal</th>
-								<th class="w-32">Maks. soal</th>
-								<th class="w-32">Bobot %</th>
-								<th class="w-36">Jumlah pilihan</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-slate-100">
-							for _, o := range limitOptions {
-								<tr>
-									<td class="font-semibold text-slate-900">{ o.TypeName }</td>
-									<td>
-										<input name={ fmt.Sprintf("max_%d", o.QuestionType) } type="number" min="0" value={ o.MaxQuestions } aria-label={ "Maks. soal " + o.TypeName } class="field field-sm w-24"/>
-									</td>
-									<td>
-										<input name={ fmt.Sprintf("weight_%d", o.QuestionType) } type="number" step="0.01" min="0" value={ o.Weight } aria-label={ "Bobot % " + o.TypeName } class="field field-sm w-24"/>
-									</td>
-									<td>
-										if o.OptionCount > 0 {
-											<select name={ fmt.Sprintf("options_%d", o.QuestionType) } aria-label={ "Jumlah pilihan " + o.TypeName } class="field field-sm w-28">
-												for _, n := range bankOptionChoices {
-													<option value={ fmt.Sprintf("%d", n) } selected?={ n == o.OptionCount }>{ fmt.Sprintf("%d (A-%c)", n, rune('A'+n-1)) }</option>
-												}
-											</select>
-										} else {
-											<span class="text-sm text-slate-400" aria-hidden="true">-</span>
+			<label class="block">
+				<span class="label">Nama</span>
+				<input name="name" value={ b.Name } required class="field w-full"/>
+			</label>
+			<label class="block">
+				<span class="label">Mata pelajaran</span>
+				<select name="subject_id" required class="field w-full">
+					<option value="">Pilih mata pelajaran</option>
+					for _, s := range subjects {
+						<option value={ s.Value } selected?={ s.Selected }>{ s.Label }</option>
+					}
+				</select>
+			</label>
+			<label class="block">
+				<span class="label">Urutan bagian</span>
+				<input name="sequence" type="number" value={ fmt.Sprintf("%d", b.Sequence) } class="field w-full font-mono"/>
+			</label>
+		</div>
+		<label class="mt-4 block">
+			<span class="label">Keterangan</span>
+			<input name="description" value={ b.Description } placeholder="Boleh kosong" class="field w-full"/>
+		</label>
+		<h2 class="sec-title mt-7">Komposisi soal</h2>
+		<p class="mt-1 text-slate-600">Isi minimal satu tipe. Nomor soal dan templat Word mengikuti urutan di bawah.</p>
+		<div class="comp mt-3" data-comp-map aria-hidden="true">
+			for _, r := range compRanges(limitOptions) {
+				if r.To >= r.From && r.From > 0 {
+					<div>
+						<strong>{ r.Name }</strong>
+						<span class="comp-nums">
+							for n := r.From; n <= r.To; n++ {
+								<i>{ fmtInt(n) }</i>
+							}
+						</span>
+					</div>
+				}
+			}
+		</div>
+		<div class="overflow-x-auto mt-4">
+			<table class="min-w-full text-left">
+				<thead>
+					<tr>
+						<th scope="col">Tipe soal</th>
+						<th scope="col" class="w-36">Jumlah soal</th>
+						<th scope="col" class="w-36">Bobot (%)</th>
+						<th scope="col" class="w-32">Pilihan</th>
+						<th scope="col" class="w-44">Nomor</th>
+					</tr>
+				</thead>
+				<tbody>
+					for i, o := range limitOptions {
+						<tr data-comp-row data-name={ o.TypeName }>
+							<th scope="row" class="font-bold">{ o.TypeName }</th>
+							<td>
+								<input name={ fmt.Sprintf("max_%d", o.QuestionType) } type="number" min="0" value={ o.MaxQuestions } aria-label={ "Jumlah soal " + o.TypeName } class="field field-sm w-24 text-right font-mono" data-comp-max/>
+							</td>
+							<td>
+								<input name={ fmt.Sprintf("weight_%d", o.QuestionType) } type="number" step="0.01" min="0" value={ o.Weight } aria-label={ "Bobot persen " + o.TypeName } class="field field-sm w-24 text-right font-mono" data-comp-weight/>
+							</td>
+							<td>
+								if o.OptionCount > 0 {
+									<select name={ fmt.Sprintf("options_%d", o.QuestionType) } aria-label={ "Jumlah pilihan " + o.TypeName } class="field field-sm w-20">
+										for _, n := range bankOptionChoices {
+											<option value={ fmt.Sprintf("%d", n) } selected?={ n == o.OptionCount }>{ fmt.Sprintf("%d", n) }</option>
 										}
-									</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			</div>
-			<div class="flex justify-between">
-				<a href={ templ.SafeURL(paths.Admin + "/banksoal") } class="btn btn-secondary">Batal</a>
-				<button type="submit" class="btn btn-primary">Simpan</button>
-			</div>
-		</form>
-		if b != nil && b.ID != "" && len(b.Owners) > 0 {
-			<form method="post" action={ templ.SafeURL(paths.Admin + "/banksoal/" + b.ID + "/transfer") } class="card mt-4 p-6" data-confirm="Pindahkan kepemilikan bank soal ini?">
-				@csrfField(csrf)
-				<h2 class="text-lg font-extrabold text-slate-900">Transfer pemilik</h2>
-				<p class="mt-1 mb-3 text-sm text-slate-600">Bank soal akan berpindah ke pengguna yang dipilih.</p>
-				<div class="flex flex-wrap items-end gap-2">
-					<label class="block min-w-64 flex-1">
-						<span class="label">Pemilik</span>
-						<select name="author_id" required class="field w-full">
-							for _, o := range b.Owners {
-								<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
-							}
-						</select>
-					</label>
-					<button type="submit" class="btn btn-primary">Pindahkan</button>
-				</div>
-			</form>
+									</select>
+								}
+							</td>
+							<td class="font-mono whitespace-nowrap" data-comp-range>{ compRanges(limitOptions)[i].text() }</td>
+						</tr>
+					}
+				</tbody>
+				<tfoot>
+					<tr class="tbl-sum">
+						<th scope="row">Jumlah</th>
+						<td><strong class="font-mono text-lg" data-comp-total>{ compTotal(limitOptions) }</strong> soal</td>
+						<td><strong class="font-mono text-lg" data-comp-wsum>{ compWeight(limitOptions) }</strong></td>
+						<td colspan="2"></td>
+					</tr>
+				</tfoot>
+			</table>
+		</div>
+		<p class="mt-3 max-w-3xl text-slate-600">Pilihan adalah jumlah pilihan jawaban awal, tiap soal tetap bisa ditambah atau dikurangi. Bobot baru sebatas catatan kisi-kisi: saat menghitung nilai, semua soal di bank ini dihitung sama besar.</p>
+	</form>
+}
+
+// bankOwnerFields adalah isi modal Pindah pemilik.
+templ bankOwnerFields(b *BankFormView) {
+	<label class="block">
+		<span class="label">Pemilik baru</span>
+		<select name="author_id" required class="field w-full">
+			for _, o := range b.Owners {
+				<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+			}
+		</select>
+		<span class="hint block">Guru hanya melihat bank soal miliknya, jadi setelah dipindah bank ini hilang dari daftar pemilik lama.</span>
+	</label>
+}
+
+// compRange adalah nomor awal dan akhir satu tipe soal menurut komposisi.
+type compRange struct {
+	Name     string
+	From, To int
+}
+
+func (r compRange) text() string {
+	switch {
+	case r.To < r.From || r.From == 0:
+		return "-"
+	case r.To == r.From:
+		return fmtInt(r.From)
+	}
+	return fmtInt(r.From) + " sampai " + fmtInt(r.To)
+}
+
+func compRanges(opts []BankLimitOption) []compRange {
+	out := make([]compRange, 0, len(opts))
+	n := 0
+	for _, o := range opts {
+		r := compRange{Name: o.TypeName}
+		if o.MaxQuestions > 0 {
+			r.From, r.To = n+1, n+int(o.MaxQuestions)
+			n = r.To
 		}
-	</div>
+		out = append(out, r)
+	}
+	return out
+}
+
+func compTotal(opts []BankLimitOption) string {
+	n := 0
+	for _, o := range opts {
+		n += max(int(o.MaxQuestions), 0)
+	}
+	return fmtInt(n)
+}
+
+func compWeight(opts []BankLimitOption) string {
+	sum := 0.0
+	for _, o := range opts {
+		v, _ := strconv.ParseFloat(o.Weight, 64)
+		sum += v
+	}
+	return strconv.FormatFloat(sum, 'f', -1, 64) + "%"
 }
 
 func bankFormTitle(b *BankFormView) string {
 	if b.ID == "" {
-		return "Bank soal baru"
+		return "Tambah bank soal"
 	}
 	return "Ubah bank soal"
 }
@@ -171,18 +224,4 @@ func bankFormAction(b *BankFormView) string {
 		return paths.Admin + "/banksoal/baru"
 	}
 	return paths.Admin + "/banksoal/" + b.ID + "/edit"
-}
-
-func bankCode(b *BankFormView) string {
-	if b == nil {
-		return ""
-	}
-	return b.Code
-}
-
-func bankName(b *BankFormView) string {
-	if b == nil {
-		return ""
-	}
-	return b.Name
 }

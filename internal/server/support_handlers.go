@@ -102,7 +102,7 @@ func (a *App) handleSupportCreate(c *fiber.Ctx) error {
 		return a.renderSupportForm(c, view, supportErrMsg(err))
 	}
 	a.audit(c, "support.create", id.String(), map[string]any{"bank": bankID.String(), "kind": in.Kind})
-	return c.Redirect(paths.Admin+"/banksoal/"+bankID.String()+"/referensi?ok="+url.QueryEscape("Referensi ditambahkan"), fiber.StatusSeeOther)
+	return editDone(c, paths.Admin+"/banksoal/"+bankID.String()+"/referensi", "Referensi ditambahkan")
 }
 
 func (a *App) handleSupportEdit(c *fiber.Ctx) error {
@@ -162,7 +162,7 @@ func (a *App) handleSupportUpdate(c *fiber.Ctx) error {
 		return a.renderSupportForm(c, view, supportErrMsg(err))
 	}
 	a.audit(c, "support.update", sid.String(), map[string]any{"bank": bankID.String()})
-	return c.Redirect(paths.Admin+"/banksoal/"+bankID.String()+"/referensi?ok="+url.QueryEscape("Referensi diperbarui"), fiber.StatusSeeOther)
+	return editDone(c, paths.Admin+"/banksoal/"+bankID.String()+"/referensi", "Referensi disimpan")
 }
 
 func (a *App) handleSupportDelete(c *fiber.Ctx) error {
@@ -192,8 +192,14 @@ func (a *App) renderSupportForm(c *fiber.Ctx, s *web.SupportFormView, errMsg str
 	if !ok {
 		return fiber.ErrUnauthorized
 	}
+	if fromModal(c) {
+		if errMsg != "" {
+			return modalFail(c, errMsg)
+		}
+		return modalForm(c, web.SupportDialog(s, csrf))
+	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.SupportFormPage(sess, groups, can, s, web.SupportKindOptions(s.Kind), errMsg, csrf))
+	return renderHTML(c, web.SupportFormPage(sess, groups, can, s, errMsg, csrf))
 }
 
 func supportInputFrom(c *fiber.Ctx) (service.SupportInput, *web.SupportFormView) {
@@ -202,7 +208,9 @@ func supportInputFrom(c *fiber.Ctx) (service.SupportInput, *web.SupportFormView)
 		Kind:    strings.TrimSpace(c.FormValue("kind")),
 		Name:    strings.TrimSpace(c.FormValue("name")),
 		Content: strings.TrimSpace(c.FormValue("content")),
-		MediaID: strings.TrimSpace(c.FormValue("media_id")),
+	}
+	if in.Kind == service.SupportKindImage || in.Kind == service.SupportKindAudio {
+		in.MediaID = strings.TrimSpace(c.FormValue("media_" + in.Kind))
 	}
 	view := &web.SupportFormView{
 		Code:    in.Code,
@@ -215,17 +223,11 @@ func supportInputFrom(c *fiber.Ctx) (service.SupportInput, *web.SupportFormView)
 }
 
 func supportPreview(s service.Support) string {
-	if s.Kind == service.SupportKindText {
-		text := stripHTML(s.Content)
-		if len(text) > 100 {
-			text = text[:100] + "..."
-		}
-		return text
+	text := []rune(stripHTML(s.Content))
+	if len(text) > 100 {
+		return string(text[:100]) + "..."
 	}
-	if s.MediaID != "" {
-		return "media " + s.MediaID
-	}
-	return ""
+	return string(text)
 }
 
 func (a *App) supportNotFound(err error) error {
@@ -242,11 +244,8 @@ func supportErrMsg(err error) string {
 	if errors.Is(err, service.ErrNotFound) {
 		return "Referensi tidak ditemukan"
 	}
-	if msg, ok := strings.CutPrefix(err.Error(), service.ErrValidation.Error()+": "); ok {
-		return msg
-	}
 	if errors.Is(err, service.ErrValidation) {
-		return "Data referensi tidak valid"
+		return validationMsg(err)
 	}
 	return "Gagal menyimpan referensi"
 }

@@ -115,7 +115,7 @@ func (a *App) handlePhotoUpload(c *fiber.Ctx) error {
 			return err
 		}
 		if len(ids) == 0 {
-			errs = append(errs, base+": no ujian tidak ditemukan")
+			errs = append(errs, base+": nomor ujian tidak ditemukan")
 			continue
 		}
 		rc, err := zf.Open()

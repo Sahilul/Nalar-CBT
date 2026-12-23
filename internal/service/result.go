@@ -195,6 +195,8 @@ type ResultSummary struct {
 	Average    *float64 `json:"average"`
 	Highest    *float64 `json:"highest"`
 	Lowest     *float64 `json:"lowest"`
+	// Bins adalah banyaknya nilai per puluhan: 0-9, 10-19, ..., 90-100.
+	Bins [10]int `json:"bins"`
 }
 
 // Roster mengembalikan semua peserta jadwal beserta hasilnya.
@@ -245,6 +247,7 @@ func Summarize(rows []RosterRow) ResultSummary {
 			sum.Finished++
 			v := *r.Score
 			total += v
+			sum.Bins[min(max(int(v/10), 0), 9)]++
 			if sum.Highest == nil || v > *sum.Highest {
 				h := v
 				sum.Highest = &h

@@ -1,135 +1,78 @@
 package web
 
+import "sort"
+
+func sgIconNames() []string {
+	out := make([]string, 0, len(iconPaths))
+	for k := range iconPaths {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
 templ sgButtons() {
-	@sgSection("tombol", "Tombol", "Satu tombol primary per area (header halaman, footer modal). Urutan di footer: Batal (secondary) di kiri, aksi utama di kanan. Ukuran default di header dan modal; btn-sm hanya di dalam card atau toolbar tabel.") {
-		<div class="space-y-5">
-			<div class="flex flex-wrap items-center gap-3">
+	@sgSection("tombol", "Tombol & tautan", "Satu tombol utama per area. Teks tombol menyebut hasilnya (Tambah peserta, Hapus 2 jadwal), bukan OK atau Ya. Urutan: Batal di kiri, aksi utama di kanan. Tinggi sentuh paling kecil 44px.") {
+		@sgItem("btn btn-primary, btn-second, btn", "Berturut-turut: aksi utama, aksi kedua yang sering dipakai, dan aksi pendamping.") {
+			<div class="flex flex-wrap gap-3">
 				<button type="button" class="btn btn-primary">Simpan</button>
-				<button type="button" class="btn btn-secondary">Batal</button>
-				<button type="button" class="btn btn-success">Buka ujian</button>
-				<button type="button" class="btn btn-danger">Hapus permanen</button>
-				<button type="button" class="btn btn-danger-soft">Hapus terpilih</button>
+				<button type="button" class="btn btn-second">Impor Excel</button>
+				<button type="button" class="btn">Batal</button>
 				<button type="button" class="btn btn-primary" disabled>Nonaktif</button>
 			</div>
+		}
+		@sgItem("btn-danger, btn-danger-soft", "btn-danger hanya di dalam dialog konfirmasi. btn-danger-soft untuk tombol yang membuka dialog itu.") {
+			<div class="flex flex-wrap gap-3">
+				<button type="button" class="btn btn-danger">Hapus jadwal</button>
+				<button type="button" class="btn btn-danger-soft">Hapus</button>
+			</div>
+		}
+		@sgItem("btn-sm, btn-icon", "btn-sm di dalam panel dan baris daftar. btn-icon wajib punya aria-label dan title.") {
 			<div class="flex flex-wrap items-center gap-3">
-				<button type="button" class="btn btn-primary btn-sm">Simpan</button>
-				<button type="button" class="btn btn-secondary btn-sm">Batal</button>
-				<button type="button" class="btn btn-danger-soft btn-sm">Hapus terpilih</button>
-				<button type="button" class="btn btn-danger-soft btn-icon btn-sm" aria-label="Hapus" title="Hapus">
-					@templ.Raw(iconSVG("trash", "size-4"))
+				<button type="button" class="btn btn-sm">Ganti kunci</button>
+				<button type="button" class="btn btn-icon" aria-label="Cari" title="Cari">
+					@templ.Raw(iconSVG("search", "size-5"))
 				</button>
 			</div>
-			<div class="flex flex-wrap items-center gap-3">
-				<button type="button" class="btn btn-primary">
-					@templ.Raw(iconSVG("plus", "size-[18px]"))
-					Tambah
-				</button>
-				<button type="button" class="btn btn-secondary">
-					@templ.Raw(iconSVG("download", "size-[18px]"))
-					Unduh template
-				</button>
-				<button type="button" class="btn btn-secondary btn-icon" aria-label="Cari" title="Cari">
-					@templ.Raw(iconSVG("search", "size-[18px]"))
-				</button>
-			</div>
-			<div class="flex flex-wrap items-center gap-3">
-				<div class="btn-group" role="group" aria-label="Kelola">
-					<button type="button" class="btn btn-secondary">
-						@templ.Raw(iconSVG("book", "size-[18px]"))
-						Referensi
+		}
+		@sgItem("details.menu + menu-panel + menu-item", "Satu aksi dengan beberapa varian cukup satu tombol yang membuka menu, bukan tombol berderet. Di dalam tabel pakai menu-float atau RowMenu.") {
+			<details class="menu" data-menu>
+				<summary class="btn">
+					@templ.Raw(iconSVG("printer", "size-5"))
+					Cetak naskah
+					@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
+				</summary>
+				<div class="menu-panel">
+					<button type="button" class="menu-item">
+						@templ.Raw(iconSVG("clipboard", ""))
+						Tanpa kunci jawaban
 					</button>
-					<button type="button" class="btn btn-secondary">
-						@templ.Raw(iconSVG("upload", "size-[18px]"))
-						Import
-					</button>
-					<button type="button" class="btn btn-secondary">
-						@templ.Raw(iconSVG("archive", "size-[18px]"))
-						Backup
+					<button type="button" class="menu-item">
+						@templ.Raw(iconSVG("key", ""))
+						Dengan kunci jawaban
 					</button>
 				</div>
-				<details class="menu" data-menu>
-					<summary class="btn btn-secondary">
-						@templ.Raw(iconSVG("printer", "size-[18px]"))
-						Cetak naskah
-						@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
-					</summary>
-					<div class="menu-panel">
-						<button type="button" class="menu-item">
-							@templ.Raw(iconSVG("clipboard", ""))
-							Tanpa kunci jawaban
-						</button>
-						<button type="button" class="menu-item">
-							@templ.Raw(iconSVG("key", ""))
-							Dengan kunci jawaban
-						</button>
-					</div>
-				</details>
+			</details>
+		}
+		@sgItem("btn-group + aria-pressed", "Dua atau tiga cara menampilkan data yang sama.") {
+			<div class="btn-group" role="group" aria-label="Contoh cara tampil">
+				<button type="button" class="btn" aria-pressed="true">Per soal</button>
+				<button type="button" class="btn" aria-pressed="false">Per peserta</button>
 			</div>
-			<div class="overflow-x-auto">
-				<table class="w-full min-w-[36rem] text-left text-sm">
-					<thead class="text-xs uppercase text-slate-500">
-						<tr><th class="py-2 pr-4">Kelas</th><th class="py-2 pr-4">Dipakai untuk</th></tr>
-					</thead>
-					<tbody class="divide-y divide-slate-100">
-						@sgRuleRow("btn btn-primary", "Aksi utama: Simpan, Tambah, Kirim")
-						@sgRuleRow("btn btn-secondary", "Aksi pendamping: Batal, Import Excel, Unduh, Kembali di header")
-						@sgRuleRow("btn btn-success", "Membuka atau memulai sesuatu: Buka ujian, Aktifkan")
-						@sgRuleRow("btn btn-danger", "Konfirmasi hapus di dalam dialog")
-						@sgRuleRow("btn btn-danger-soft", "Pemicu hapus di toolbar: Hapus terpilih, Reset")
-						@sgRuleRow("btn-sm", "Di dalam card, toolbar tabel, baris daftar")
-						@sgRuleRow("btn-icon", "Tombol ikon saja; wajib aria-label dan title")
-						@sgRuleRow("menu (details data-menu) + menu-item", "Satu aksi dengan beberapa varian (Cetak naskah: tanpa/dengan kunci) cukup satu tombol; variannya muncul sebagai menu. Jangan dijadikan tombol berderet")
-						@sgRuleRow("btn-group", "Header dengan banyak btn-secondary: kelompokkan yang sejenis (mis. Referensi, Import, Backup), role=\"group\" + aria-label. Kembali memakai pageBack di kiri judul")
-						@sgRuleRow("ikon size-[18px] / size-4 (btn-sm)", "Ikon di dalam tombol, di kiri label")
-					</tbody>
-				</table>
-			</div>
-		</div>
-	}
-}
-
-templ sgRuleRow(cls, use string) {
-	<tr>
-		<td class="py-2.5 pr-4 align-top">
-			@sgCode(cls)
-		</td>
-		<td class="py-2.5 pr-4 text-slate-600">{ use }</td>
-	</tr>
-}
-
-templ sgLinks() {
-	@sgSection("tautan", "Tautan", "Tautan \"Kembali\" dan tautan sekunder memakai tautan teks. Aksi per baris tabel memakai row-act (lihat bagian Tabel). Aksi berbahaya wajib data-confirm.") {
-		<div class="space-y-4">
-			<div class="flex flex-wrap items-center gap-4">
-				<a href="#tautan" class="link">Edit</a>
-				<a href="#tautan" class="link">Anggota</a>
-				<button type="button" class="link-danger">Hapus</button>
-				<a href="#tautan" class="link">
-					@templ.Raw(iconSVG("chevron", "size-4 rotate-180"))
-					Kembali
-				</a>
-			</div>
-			<div class="overflow-x-auto">
-				<table class="w-full min-w-[36rem] text-left text-sm">
-					<tbody class="divide-y divide-slate-100">
-						@sgRuleRow("link", "Edit, Ubah, Detail, Kembali, Buka berkas")
-						@sgRuleRow("link-danger", "Hapus, Keluarkan; selalu disertai data-confirm")
-						@sgRuleRow("row-act", "Aksi per baris tabel: tombol kecil berikon di dalam row-acts. Warna menurut jenis aksi: row-act-primary, -edit, -state, -copy, -danger (lihat Tabel). Aksi berbahaya wajib data-confirm")
-						@sgRuleRow("data-confirm-ok", "Teks tombol Ya pada dialog data-confirm di tombol submit untuk aksi selain hapus (mis. \"Ya, pindahkan\"). Tanpa atribut ini tombolnya \"Ya, hapus\". Aksi massal yang tidak bisa dibatalkan (regenerate password, nonaktifkan, pindahkan) wajib data-confirm")
-					</tbody>
-				</table>
-			</div>
-		</div>
+		}
+		@sgItem("link", "Tautan di dalam teks atau di bawah angka. Kembali ke halaman induk lewat jejak halaman di bilah atas (AdminLayoutAt, Crumb), bukan tombol.") {
+			<a href="#tombol" class="link">Koreksi sekarang</a>
+		}
 	}
 }
 
 templ sgIcons() {
-	@sgSection("ikon", "Ikon", "Ikon garis 24x24 dari iconSVG(nama, kelas). Ukuran: size-4 di tombol kecil dan tautan, size-[18px] di tombol biasa, size-5 di navigasi dan tombol tutup. Jangan memakai karakter teks (×, ›) sebagai ikon.") {
-		<div class="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-8">
+	@sgSection("ikon", "Ikon", "Ikon garis dari iconSVG(nama, kelas); di pages.js svg(nama, kelas). Ukuran size-5 di tombol, size-4 untuk panah menu. Nama yang sama harus ada di icons.go dan di ICON pages.js bila dipakai di keduanya.") {
+		<div class="grid grid-cols-3 gap-3 sm:grid-cols-6 lg:grid-cols-10">
 			for _, n := range sgIconNames() {
-				<div class="flex flex-col items-center gap-2 rounded-xl border border-slate-100 px-2 py-3 text-slate-700">
+				<div class="grid justify-items-center gap-2 border border-(--garis) px-1 py-3">
 					@templ.Raw(iconSVG(n, "size-6"))
-					<span class="font-mono text-[11px] text-slate-500">{ n }</span>
+					<span class="font-mono text-sm">{ n }</span>
 				</div>
 			}
 		</div>
@@ -137,123 +80,124 @@ templ sgIcons() {
 }
 
 templ sgForms() {
-	@sgSection("form", "Form", "Label di atas isian. Semua input, select, dan textarea memakai field; select otomatis jadi dropdown khusus. Galat validasi ditampilkan sebagai alert-err di atas form.") {
-		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-			<div>
-				<label class="label" for="sg-in">Nama</label>
-				<input id="sg-in" class="field w-full" placeholder="Nama lengkap"/>
-			</div>
-			<div>
-				<label class="label" for="sg-sel">Jurusan</label>
-				<select id="sg-sel" class="field w-full">
-					<option value="">Pilih jurusan</option>
-					<option>IPA</option>
-					<option>IPS</option>
-				</select>
-			</div>
-			<div>
-				<label class="label" for="sg-multi">Target group (pilih banyak)</label>
-				<select id="sg-multi" multiple class="field w-full" aria-describedby="sg-multi-hint">
-					<option selected>Kelas XII IPA 1</option>
-					<option selected>Kelas XII IPA 2</option>
-					<option>Kelas XII IPS 1</option>
-				</select>
-				<p id="sg-multi-hint" class="mt-1.5 text-xs text-slate-500">select multiple: klik pilihan untuk mencentang atau melepas. Semua pilihan tampil sebagai chip di dalam kotak dan membungkus ke baris berikutnya. Jangan pakai required; periksa di server.</p>
-			</div>
-			<div>
-				<label class="label" for="sg-time">Jam mulai</label>
-				<input id="sg-time" type="time" class="field w-full" value="07:30"/>
-			</div>
-			<div>
-				<label class="label" for="sg-dis">Nomor ujian</label>
-				<input id="sg-dis" class="field w-full" value="2026-001" readonly/>
-				<p class="mt-1.5 text-xs text-slate-500">Nomor tidak bisa diubah setelah dibuat.</p>
-			</div>
-			<div>
-				<label class="label" for="sg-sm">Isian kecil (field-sm)</label>
-				<input id="sg-sm" class="field field-sm w-full" placeholder="Filter di toolbar"/>
-			</div>
-			<div class="sm:col-span-2">
-				<label class="label" for="sg-ta">Catatan</label>
-				<textarea id="sg-ta" class="field w-full" placeholder="Opsional"></textarea>
-			</div>
-			<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-				<input type="checkbox" class="chk" checked/>
-				Aktif
-			</label>
-			<fieldset class="flex flex-wrap items-center gap-4 text-sm font-semibold text-slate-700">
-				<legend class="label">Pilih satu (radio, kelas chk)</legend>
-				<label class="flex items-center gap-2.5"><input type="radio" name="sg-radio" class="chk" checked/>A</label>
-				<label class="flex items-center gap-2.5"><input type="radio" name="sg-radio" class="chk"/>B</label>
-			</fieldset>
-			<div class="sm:col-span-2">
-				<label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700">
-					<input type="checkbox" class="chk" data-reveal="sg-reveal" aria-controls="sg-reveal" aria-expanded="true" checked/>
-					Isian bersyarat: ulang otomatis bila di bawah KKM
-				</label>
-				<div id="sg-reveal" class="mt-3 grid grid-cols-1 gap-4 border-l-2 border-slate-200 pl-4 sm:grid-cols-2">
-					<div>
-						<label class="label" for="sg-kkm">KKM</label>
-						<input id="sg-kkm" type="number" min="0" max="100" step="0.01" class="field w-full" value="75" required/>
-					</div>
-					<div>
-						<label class="label" for="sg-max">Maksimal mengulang</label>
-						<input id="sg-max" type="number" min="0" class="field w-full" value="3"/>
-					</div>
-					<p class="text-xs text-slate-500 sm:col-span-2">Centang diberi data-reveal berisi id wadah; wadah dirender dengan hidden dan isiannya disabled bila centang mati. ui.js menampilkan wadah dan mengaktifkan isiannya saat dicentang, jadi isian required tidak menahan submit saat tersembunyi.</p>
+	@sgSection("form", "Form", "Label selalu di atas isian. Kata wajib ditambahkan sendiri oleh CSS bila isiannya required. Placeholder hanya untuk contoh isi, tidak menggantikan label.") {
+		@sgItem("label + field", "Input, textarea, dan select. Select otomatis menjadi dropdown dengan pencarian (ui.js).") {
+			<div class="grid gap-5 sm:grid-cols-2">
+				<div>
+					<label class="label" for="sg-in">Nama</label>
+					<input id="sg-in" class="field w-full" required/>
+				</div>
+				<div>
+					<label class="label" for="sg-sel">Jurusan</label>
+					<select id="sg-sel" class="field w-full">
+						<option value="">Belum dipilih</option>
+						<option>IPA</option>
+						<option>IPS</option>
+					</select>
 				</div>
 			</div>
-			<div class="sm:col-span-2">
-				@SecretField("sg-secret", "api_key", "Kunci API", true, "Isian rahasia: nilai tersimpan tidak pernah dikirim ke browser. Ganti membuka isian kosong; Hapus menandai nilai untuk dihapus saat disimpan. Form mengirim api_key_action (keep, set, atau clear) bersama api_key.")
+		}
+		@sgItem("select multiple", "Pilihan banyak tampil sebagai chip di dalam kotak. Jangan pakai required; periksa di server.") {
+			<label class="label" for="sg-multi">Target group</label>
+			<select id="sg-multi" multiple class="field w-full">
+				<option selected>Kelas XII IPA 1</option>
+				<option selected>Kelas XII IPA 2</option>
+				<option>Kelas XII IPS 1</option>
+			</select>
+		}
+		@sgItem("aria-invalid + field-err", "Isian yang ditolak: garis merah dan alasannya di bawah kolom. Di modal dipasang otomatis oleh ui.js, dari aturan input maupun dari pesan server yang diawali nama labelnya.") {
+			<label class="label" for="sg-bad">Nomor ujian</label>
+			<input id="sg-bad" class="field w-full font-mono" value="2026-003" aria-invalid="true" aria-errormessage="sg-bad-galat"/>
+			<p id="sg-bad-galat" class="field-err">Nomor ujian sudah dipakai.</p>
+		}
+		@sgItem("checkItem(nama, nilai, label, keterangan, tercentang)", "Centang dengan keterangan. Radio memakai kelas chk yang sama.") {
+			<div class="grid gap-3">
+				@checkItem("sg-chk", "1", "Peserta aktif", "Peserta nonaktif tidak bisa masuk ke aplikasi ujian.", true)
+				<div class="flex gap-6">
+					@settingRadio("sg-radio", "terang", "Terang", true)
+					@settingRadio("sg-radio", "gelap", "Gelap", false)
+				</div>
 			</div>
-		</div>
+		}
+		@sgItem("data-reveal=\"id wadah\"", "Isian yang baru muncul bila centangnya menyala. Isian di wadah tersembunyi dinonaktifkan supaya tidak ikut terkirim.") {
+			<label class="flex items-center gap-3 font-bold">
+				<input type="checkbox" class="chk" data-reveal="sg-reveal" aria-controls="sg-reveal" aria-expanded="true" checked/>
+				Ulang otomatis bila di bawah KKM
+			</label>
+			<div id="sg-reveal" class="mt-3">
+				<label class="label" for="sg-kkm">KKM</label>
+				<input id="sg-kkm" type="number" min="0" max="100" class="field w-28 font-mono" value="75"/>
+			</div>
+		}
+		@sgItem("field[readonly], field[disabled]", "Nilai yang tidak bisa diubah di layar ini.") {
+			<label class="label" for="sg-dis">Nomor ujian</label>
+			<input id="sg-dis" class="field w-full font-mono" value="2026-001" readonly/>
+		}
+		@sgItem("SecretField", "Kunci API dan rahasia lain. Nilai tersimpan tidak pernah dikirim ke browser; form mengirim api_key_action (keep, set, clear).") {
+			@SecretField("sg-secret", "api_key", "Kunci API", true, "")
+		}
+		@sgItem("file-drop", "Memilih berkas di dalam halaman. Impor Excel dan Word memakai ImportDialog.") {
+			<label class="file-drop">
+				<span class="font-bold">Berkas .zip</span>
+				<input type="file" accept=".zip"/>
+			</label>
+		}
+		@sgItem("swatch, ic-pick", "Memilih warna (aria-pressed) dan memilih ikon (radio) di Setting.") {
+			<div class="flex flex-wrap items-center gap-3">
+				for i, c := range settingColors {
+					<button type="button" class="swatch" style={ templ.SafeCSS("--c:" + c.Value) } aria-pressed={ boolAttr(i == 0) } aria-label={ c.Label } title={ c.Label }></button>
+				}
+			</div>
+		}
 	}
 }
 
 templ sgStatus() {
-	@sgSection("status", "Badge & alert", "Badge untuk status di tabel. Alert untuk pesan setelah aksi, satu per halaman, di bawah judul.") {
-		<div class="space-y-5">
-			<div class="flex flex-wrap items-center gap-2">
+	@sgSection("status", "Status & pesan", "Setiap status punya bentuk dan teks, tidak hanya warna. Hitam berarti selesai atau aktif, kuning perlu perhatian, merah bermasalah.") {
+		@sgItem("badge badge-ok, -off, -warn, -err, -info, -open, -lock", "Keadaan data di tabel. Teksnya satu atau dua kata.") {
+			<div class="flex flex-wrap gap-2">
 				<span class="badge badge-ok">Aktif</span>
 				<span class="badge badge-off">Nonaktif</span>
-				<span class="badge badge-warn">Terkunci</span>
+				<span class="badge badge-warn">Menunggu</span>
 				<span class="badge badge-err">Gagal</span>
-				<span class="badge badge-info">Berjalan</span>
-				<span class="badge">Draf</span>
+				<span class="badge badge-info">AI 75</span>
+				<span class="badge badge-open">Sesi 1</span>
+				<span class="badge badge-lock">Tertutup</span>
 			</div>
-			<div class="space-y-3">
+		}
+		@sgItem("st st-off, -run, -pause, -redo, -done, -err", "Keadaan peserta di Monitor. Bulatannya sama dengan pita kursi.") {
+			<div class="flex flex-wrap gap-x-5 gap-y-2">
+				<span class="st st-off">Belum mulai</span>
+				<span class="st st-run">Mengerjakan</span>
+				<span class="st st-pause">Dijeda</span>
+				<span class="st st-redo">Harus mengulang</span>
+				<span class="st st-done">Selesai</span>
+				<span class="st st-err">Terblokir</span>
+			</div>
+		}
+		@sgItem("tag", "Keterangan tambahan yang bukan status, mis. aturan ulang di daftar jadwal.") {
+			<span class="tag">Ulang sampai 3 kali</span>
+		}
+		@sgItem("alert, alert-ok, alert-warn, alert-err", "Pesan setelah aksi atau keadaan yang memengaruhi seluruh halaman. Satu per halaman, di bawah judul (flashBox).") {
+			<div class="grid gap-3">
+				<div class="alert">Nilai baru tampil setelah semua jawaban dikoreksi.</div>
 				<div class="alert alert-ok">Peserta ditambahkan.</div>
 				<div class="alert alert-warn">Jadwal belum punya token.</div>
-				<div class="alert alert-err">Kode jurusan sudah dipakai.</div>
+				<div class="alert alert-err">Berkas tidak dapat dibaca.</div>
 			</div>
-			<div>
-				<p class="mb-2 text-sm font-bold text-slate-900">Koreksi AI</p>
-				<div class="flex flex-wrap items-center gap-2">
-					<span class="badge badge-info">AI 75</span>
-					<span class="badge badge-warn">Perlu dicek</span>
-					<span class="badge badge-info">Menunggu AI</span>
-					<span class="badge badge-err">Gagal AI</span>
-				</div>
-				<p class="mt-2 text-sm text-slate-600">badge-info "AI nilai" menandai nilai dari AI dan diganti badge-ok "Dinilai" begitu guru menyimpan nilai. "Perlu dicek" menyertai nilai AI yang ditandai ragu. "Menunggu AI" dipakai di Monitor, Hasil, dan Koreksi selama pekerjaan AI belum selesai.</p>
-				<div class="kitem-ai mt-3"><strong>Alasan AI:</strong> Menyebut dua penyebab banjir dan satu dampak; pencegahan tidak dibahas.</div>
-				<div class="kitem-ai kitem-ai-err mt-2"><strong>Gagal dinilai AI:</strong> batas waktu habis</div>
-				<p class="mt-2 text-sm text-slate-600">kitem-ai di bawah jawaban di Koreksi: alasan AI (rujukan, tetap tampil setelah guru mengubah nilai) dan kitem-ai-err untuk pekerjaan yang gagal. Hanya untuk guru dan admin, tidak pernah tampil ke siswa.</p>
-				<div class="mt-3">
-					@AIHaltBanner("kunci API ditolak (401)", "10.32", true)
-				</div>
-				<p class="mt-2 text-sm text-slate-600">Banner antrean berhenti tampil di Pengaturan dan Koreksi selama antrean Koreksi AI berhenti. Tombol Lanjutkan hanya untuk izin setting.ai.</p>
+		}
+		@sgItem("toast (note() di pages.js)", "Hasil aksi tanpa muat ulang. Hilang sendiri setelah 4 detik, galat 8 detik.") {
+			<div class="toast static! w-full!">
+				<div class="alert alert-ok">Perangkat diverifikasi.</div>
 			</div>
-			<div>
-				<p class="mb-2 text-sm font-bold text-slate-900">Status nomor soal</p>
-				<div class="flex flex-wrap items-center gap-1.5">
-					<span class="imp-no imp-no-ok">1</span>
-					<span class="imp-no imp-no-warn">2</span>
-					<span class="imp-no imp-no-bad">3</span>
-					<span class="imp-no imp-no-none">4</span>
-					<span class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600 text-sm font-semibold text-white qslot-incomplete">5</span>
-				</div>
-				<p class="mt-2 text-sm text-slate-600">imp-no-ok / -warn / -bad / -none di peta nomor halaman Validasi soal (siap, pengingat, bermasalah, tidak ada di berkas). qslot-incomplete memberi titik kuning pada nomor yang belum lengkap di halaman Soal. Panel tombol bawah halaman validasi memakai imp-savebar.</p>
+		}
+		@sgItem("imp-no imp-no-ok, -warn, -bad, -none", "Nomor soal di halaman Validasi: siap, pengingat, bermasalah, tidak ada di berkas.") {
+			<div class="flex flex-wrap gap-1.5">
+				<span class="imp-no imp-no-ok">1</span>
+				<span class="imp-no imp-no-warn">2</span>
+				<span class="imp-no imp-no-bad">3</span>
+				<span class="imp-no imp-no-none">4</span>
 			</div>
-		</div>
+		}
 	}
 }

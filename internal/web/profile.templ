@@ -15,20 +15,7 @@ templ ProfilePage(sess SessionView, groups []NavGroup, can CanFunc, p ProfileVie
 }
 
 templ profileBody(p ProfileView, errMsg, flash, csrf string) {
-	<div class="mx-auto max-w-2xl">
-		<h1 class="page-title mb-4">Profil saya</h1>
-		if flash != "" {
-			<div class="alert alert-ok mb-4">{ flash }</div>
-		}
-		if errMsg != "" {
-			<div class="alert alert-err mb-4">{ errMsg }</div>
-		}
-		<form method="post" action={ templ.SafeURL(paths.Admin + "/profil") } class="card p-6 space-y-4">
-			@csrfField(csrf)
-			@ProfileFields("f", p)
-			<div class="flex justify-end">
-				<button type="submit" class="btn btn-primary">Simpan</button>
-			</div>
-		</form>
-	</div>
+	@formPage("Profil saya", paths.Admin+"/profil", paths.Admin+"/", flash, errMsg, csrf) {
+		@ProfileFields("f", p)
+	}
 }

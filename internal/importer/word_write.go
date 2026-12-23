@@ -351,11 +351,13 @@ func slotRows(s TemplateSlot) []tplRow {
 			}
 		}
 	case question.TypeCloze:
-		text := q.Payload.ClozeText
-		for i, b := range q.AnswerKey.Blanks {
-			text = strings.ReplaceAll(text, fmt.Sprintf("{{%d}}", i+1), "[["+b+"]]")
-		}
-		stem.right = plainHTML(text)
+		stem.right = plainHTML(clozeSlotRe.ReplaceAllStringFunc(q.Payload.ClozeText, func(m string) string {
+			n, _ := strconv.Atoi(strings.Trim(m, "{}[] "))
+			if n < 1 || n > len(q.AnswerKey.Blanks) {
+				return m
+			}
+			return "[[" + q.AnswerKey.Blanks[n-1] + "]]"
+		}))
 		rows = append(rows, stem)
 	case question.TypeImageLabel:
 		stem.right = q.Payload.Text + question.ImageHTML(q.Payload.ImageID)
@@ -513,6 +515,9 @@ func (st *htmlState) rPr() string {
 	}
 	return "<w:rPr>" + pr + "</w:rPr>"
 }
+
+// clozeSlotRe adalah penanda titik kosong di teks soal: {{1}} atau [1].
+var clozeSlotRe = regexp.MustCompile(`\{\{\s*\d+\s*\}\}|\[\d+\]`)
 
 var mathSpanRe = regexp.MustCompile(`\\\((.+?)\\\)|\\\[(.+?)\\\]`)
 

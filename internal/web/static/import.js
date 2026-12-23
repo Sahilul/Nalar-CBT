@@ -12,10 +12,10 @@
   }
   function fmt(n) { return Number(n || 0).toLocaleString("id-ID"); }
   var ICON = {
-    ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
-    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5M12 16.5v.5"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>'
+    ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M12 8v5M12 16.5v.5"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>'
   };
-  var KIND = { kosong: "Data kosong", dobel: "Dobel", terdaftar: "Sudah ada", gagal: "Gagal", kode: "Peringatan", sesi: "Sesi" };
+  var KIND = { kosong: "Data kosong", dobel: "Nomor ganda", terdaftar: "Sudah ada", gagal: "Gagal", kode: "Peringatan", sesi: "Sesi" };
 
   function panel(f) { return f.querySelector("[data-imp-panel]"); }
   function show(f, html) {
@@ -25,6 +25,13 @@
     p.innerHTML = html;
     var h = p.querySelector("[tabindex='-1']");
     if (h) h.focus();
+  }
+  // step menandai tahap berjalan (1-3) di kepala dialog; 4 = semua selesai.
+  function step(f, n) {
+    f.querySelectorAll("[data-imp-steps] > li").forEach(function (li, i) {
+      li.classList.toggle("is-done", i + 1 < n);
+      if (i + 1 === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+    });
   }
   function busy(f, on) {
     var m = f.closest("[data-import-modal]");
@@ -38,6 +45,7 @@
     if (p) { p.hidden = true; p.innerHTML = ""; }
     var pick = f.querySelector("[data-imp-pick]");
     if (pick) pick.hidden = false;
+    step(f, 1);
     busy(f, false);
   }
 
@@ -70,57 +78,60 @@
     var bad = (rep.issues || []).length, okRows = rep.valid || 0;
     var head = bad
       ? "<div class=\"imp-res is-bad\"><span class=\"imp-res-ic\">" + ICON.warn + "</span><div><h3 tabindex=\"-1\">Berkas perlu diperbaiki</h3>" +
-        "<p>" + fmt(bad) + " baris bermasalah. Perbaiki di Excel lalu unggah ulang. Belum ada data yang disimpan.</p></div></div>"
+        "<p>" + fmt(bad) + " baris bermasalah. Perbaiki di Excel lalu unggah ulang. Belum ada yang disimpan.</p></div></div>"
       : okRows
         ? "<div class=\"imp-res is-ok\"><span class=\"imp-res-ic\">" + ICON.ok + "</span><div><h3 tabindex=\"-1\">Berkas siap diimpor</h3>" +
-          "<p>Tidak ada No Ujian dobel atau data wajib yang kosong.</p></div></div>"
+          "<p>Tidak ada nomor ujian ganda atau data wajib yang kosong.</p></div></div>"
         : "<div class=\"imp-res is-bad\"><span class=\"imp-res-ic\">" + ICON.warn + "</span><div><h3 tabindex=\"-1\">Berkas kosong</h3>" +
           "<p>Tidak ada baris data di bawah judul kolom.</p></div></div>";
-    var stats = "<div class=\"imp-stats\">" + stat(rep.total, "Baris") + stat(okRows, "Siap", "ok") +
-      stat(rep.dup, "No Ujian dobel", rep.dup ? "bad" : "") + stat(rep.empty, "Data kosong", rep.empty ? "bad" : "") +
-      (rep.exists ? stat(rep.exists, "Sudah terdaftar", "bad") : "") + "</div>";
+    var stats = "<div class=\"imp-stats\">" + stat(rep.total, "baris dibaca") + stat(okRows, "siap diimpor", "ok") +
+      stat(rep.dup, "ganda", rep.dup ? "bad" : "") + stat(rep.empty, "kosong", rep.empty ? "bad" : "") +
+      (rep.exists ? stat(rep.exists, "sudah ada", "bad") : "") + "</div>";
     var warn = (rep.warnings || []).length
-      ? "<details class=\"imp-warn\"><summary>" + fmt(rep.warnings.length) + " peringatan (tidak menghalangi import)</summary>" +
+      ? "<details class=\"imp-warn\"><summary>" + fmt(rep.warnings.length) + " peringatan (tidak menghalangi impor)</summary>" +
         issueTable(rep.warnings, "Peringatan") + "</details>" : "";
     var act = bad || !okRows
-      ? "<button type=\"button\" class=\"btn btn-secondary\" data-imp-act=\"close\">Tutup</button>" +
+      ? "<button type=\"button\" class=\"btn\" data-imp-act=\"close\">Tutup</button>" +
         "<button type=\"button\" class=\"btn btn-primary\" data-imp-act=\"again\">Unggah ulang</button>"
-      : "<button type=\"button\" class=\"btn btn-secondary\" data-imp-act=\"again\">Ganti berkas</button>" +
-        "<button type=\"button\" class=\"btn btn-primary\" data-imp-act=\"start\">Import " + fmt(okRows) + " peserta</button>";
+      : "<button type=\"button\" class=\"btn\" data-imp-act=\"again\">Ganti berkas</button>" +
+        "<button type=\"button\" class=\"btn btn-primary\" data-imp-act=\"start\">Impor " + fmt(okRows) + " peserta</button>";
     f._token = token;
+    step(f, 2);
     show(f, "<p class=\"imp-file\">" + esc(fileName(f)) + "</p>" + head + stats + issueTable(rep.issues, "Baris bermasalah") + warn +
       "<div class=\"imp-actions\">" + act + "</div>");
   }
 
+  var DOTS = 60;
   function renderProgress(f, j) {
-    var pct = j.total ? Math.round((j.done / j.total) * 100) : 0;
+    var n = j.total ? Math.floor((j.done / j.total) * DOTS) : 0;
     var p = panel(f), bar = p.querySelector("[data-imp-bar]");
     if (!bar) {
-      show(f, "<div class=\"imp-run\"><h3 tabindex=\"-1\">Mengimpor peserta</h3>" +
-        "<p class=\"imp-run-sub\">Jangan tutup halaman ini sampai selesai.</p>" +
-        "<div class=\"imp-bar\" role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-label=\"Progres import\" data-imp-bar><span></span></div>" +
-        "<div class=\"imp-run-row\"><span data-imp-count></span><strong data-imp-pct></strong></div>" +
-        "<div class=\"imp-stats\" data-imp-live aria-live=\"polite\"></div></div>");
+      step(f, 3);
+      show(f, "<div class=\"imp-run\"><div class=\"imp-run-row\"><h3 tabindex=\"-1\">Menyimpan peserta</h3><span data-imp-count></span></div>" +
+        "<div class=\"dots\" role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-label=\"Kemajuan impor\" data-imp-bar>" +
+        new Array(DOTS + 1).join("<span class=\"dot\"></span>") + "</div>" +
+        "<p class=\"imp-run-live\" data-imp-live aria-live=\"polite\"></p>" +
+        "<p class=\"imp-run-sub\">Tunggu di sini sampai selesai untuk melihat hasilnya.</p></div>");
       bar = p.querySelector("[data-imp-bar]");
     }
-    bar.setAttribute("aria-valuenow", pct);
-    bar.firstChild.style.width = pct + "%";
-    p.querySelector("[data-imp-pct]").textContent = pct + "%";
-    p.querySelector("[data-imp-count]").textContent = fmt(j.done) + " dari " + fmt(j.total) + " baris";
-    p.querySelector("[data-imp-live]").innerHTML = stat(j.created, "Dibuat", "ok") + stat(j.failed, "Gagal", j.failed ? "bad" : "");
+    bar.setAttribute("aria-valuenow", j.total ? Math.round((j.done / j.total) * 100) : 0);
+    Array.prototype.forEach.call(bar.children, function (d, i) { d.classList.toggle("dot-done", i < n); });
+    p.querySelector("[data-imp-count]").innerHTML = "<strong>" + fmt(j.done) + "</strong> dari " + fmt(j.total);
+    p.querySelector("[data-imp-live]").innerHTML = "<strong>" + fmt(j.created) + "</strong> tersimpan <strong" + (j.failed ? " class=\"is-bad\"" : "") + ">" + fmt(j.failed) + "</strong> gagal";
   }
 
   function renderDone(f, j) {
     busy(f, false);
     f._done = true;
+    step(f, 4);
     var sec = j.ended && j.started ? Math.max(1, Math.round((new Date(j.ended) - new Date(j.started)) / 1000)) : 0;
     var fail = j.status === "gagal" || j.status === "putus" || j.failed > 0;
     var head = "<div class=\"imp-res " + (fail ? "is-warn" : "is-ok") + "\"><span class=\"imp-res-ic\">" + (fail ? ICON.warn : ICON.ok) + "</span><div>" +
-      "<h3 tabindex=\"-1\">" + (j.status === "putus" ? "Progres import terputus" : j.status === "gagal" ? "Import terhenti" : fail ? "Import selesai dengan catatan" : "Import selesai") + "</h3>" +
+      "<h3 tabindex=\"-1\">" + (j.status === "putus" ? "Kemajuan impor terputus" : j.status === "gagal" ? "Impor terhenti" : fail ? "Impor selesai dengan catatan" : "Impor selesai") + "</h3>" +
       "<p>" + (j.message ? esc(j.message) : fmt(j.created) + " peserta baru tersimpan" + (sec ? " dalam " + fmt(sec) + " detik" : "") + ".") + "</p></div></div>";
-    var stats = j.status === "putus" ? "" : "<div class=\"imp-stats\">" + stat(j.total, "Diproses") + stat(j.created, "Dibuat", "ok") + stat(j.failed, "Gagal", j.failed ? "bad" : "") + "</div>";
+    var stats = j.status === "putus" ? "" : "<div class=\"imp-stats\">" + stat(j.total, "diproses") + stat(j.created, "tersimpan", "ok") + stat(j.failed, "gagal", j.failed ? "bad" : "") + "</div>";
     show(f, head + stats + issueTable(j.errors, "Baris gagal") +
-      "<div class=\"imp-actions\"><button type=\"button\" class=\"btn btn-secondary\" data-imp-act=\"again\">Import lagi</button>" +
+      "<div class=\"imp-actions\"><button type=\"button\" class=\"btn\" data-imp-act=\"again\">Impor lagi</button>" +
       "<button type=\"button\" class=\"btn btn-primary\" data-imp-act=\"finish\">Selesai</button></div>");
   }
 
@@ -152,7 +163,7 @@
     busy(f, true);
     renderProgress(f, { total: 0, done: 0, created: 0, failed: 0 });
     post(base + "/mulai", fd, f.getAttribute("data-csrf")).then(function (j) {
-      if (!j.ok) { busy(f, false); reset(f); return window.NalarUI.alert(j.error || "Import gagal dimulai."); }
+      if (!j.ok) { busy(f, false); reset(f); return window.NalarUI.alert(j.error || "Impor gagal dimulai."); }
       renderProgress(f, { total: j.total, done: 0, created: 0, failed: 0 });
       var es = new EventSource(base + "/progres?job=" + encodeURIComponent(j.job));
       f._es = es;
@@ -165,12 +176,12 @@
         if (es.readyState !== EventSource.CLOSED && errs < 5) return; // browser mencoba lagi
         es.close(); f._es = null;
         renderDone(f, { status: "putus", total: j.total, created: 0, failed: 0,
-          message: "Progres import tidak bisa dibaca karena koneksi terputus. Import mungkin tetap berjalan di server; muat ulang halaman untuk melihat data." });
+          message: "Kemajuan impor tidak bisa dibaca karena koneksi terputus. Impor mungkin tetap berjalan di server; muat ulang halaman untuk melihat data." });
       };
       es.addEventListener("done", function (e) { es.close(); f._es = null; renderDone(f, JSON.parse(e.data)); });
       es.addEventListener("gone", function () {
         es.close(); f._es = null;
-        renderDone(f, { status: "gagal", total: j.total, created: 0, failed: 0, message: "Status import tidak ditemukan. Muat ulang halaman untuk melihat data." });
+        renderDone(f, { status: "gagal", total: j.total, created: 0, failed: 0, message: "Status impor tidak ditemukan. Muat ulang halaman untuk melihat data." });
       });
     }).catch(function () { busy(f, false); reset(f); window.NalarUI.alert("Koneksi gagal."); });
   }

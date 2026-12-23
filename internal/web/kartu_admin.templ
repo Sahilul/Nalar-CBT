@@ -3,6 +3,7 @@ package web
 import (
 	"nalar/internal/paths"
 	"strconv"
+	"strings"
 )
 
 // KartuNotice adalah data yang membuat kartu tidak lengkap pada event terpilih.
@@ -12,6 +13,28 @@ type KartuNotice struct {
 	WithoutPhoto int
 	// WithoutPassword: password hanya tersimpan sebagai hash.
 	WithoutPassword int
+}
+
+// summary merangkum kekurangan, mis. "1 peserta tanpa ruang dan 2 tanpa foto".
+func (n KartuNotice) summary() string {
+	var parts []string
+	add := func(v int, what string) {
+		if v == 0 {
+			return
+		}
+		s := strconv.Itoa(v) + " "
+		if len(parts) == 0 {
+			s += "peserta "
+		}
+		parts = append(parts, s+what)
+	}
+	add(int(n.WithoutRoom), "tanpa ruang")
+	add(n.WithoutPhoto, "tanpa foto")
+	add(n.WithoutPassword, "tanpa password")
+	if len(parts) < 2 {
+		return strings.Join(parts, "")
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " dan " + parts[len(parts)-1]
 }
 
 // KartuPage adalah halaman Pelaksanaan > Kartu ujian.
@@ -25,30 +48,72 @@ templ AdministrasiPage(sess SessionView, groups []NavGroup, can CanFunc, cfg Tab
 }
 
 templ KartuNoticeText(n KartuNotice, can CanFunc) {
-	<div class="space-y-1">
+	<p class="flex-1 basis-80">
+		<strong>Kartu belum lengkap:</strong> { n.summary() }.
 		if n.WithoutRoom > 0 {
-			<p>
-				{ strconv.FormatInt(n.WithoutRoom, 10) } peserta jadwal event ini belum punya ruang, jadi kartunya belum bisa dicetak.
-				if can("event.view") {
-					<a class="font-bold underline" href={ templ.SafeURL(paths.Admin + "/event/" + n.EventID) }>Atur ruang di detail event</a>
-				}
-			</p>
+			Kartu peserta tanpa ruang tidak ikut dicetak.
 		}
-		if n.WithoutPhoto > 0 {
-			<p>
-				{ strconv.Itoa(n.WithoutPhoto) } peserta belum punya foto; kartunya dicetak dengan kotak tempel foto.
-				if can("peserta.update") {
-					<a class="font-bold underline" href={ templ.SafeURL(paths.Admin + "/peserta") }>Unggah foto di menu Peserta</a>
-				}
-			</p>
-		}
-		if n.WithoutPassword > 0 {
-			<p>
-				{ strconv.Itoa(n.WithoutPassword) } peserta belum punya password yang bisa dicetak; kartunya memuat titik-titik.
-				if can("peserta.update") {
-					<a class="font-bold underline" href={ templ.SafeURL(paths.Admin + "/peserta") }>Isi password lewat Ubah di menu Peserta</a>
-				}
-			</p>
+	</p>
+	if n.WithoutRoom > 0 && can("event.view") {
+		<a class="btn btn-sm" href={ templ.SafeURL(paths.Admin + "/event/" + n.EventID) }>Atur ruang</a>
+	}
+	if n.WithoutPhoto > 0 && can("peserta.update") {
+		<a class="btn btn-sm" href={ templ.SafeURL(paths.Admin + "/peserta") }>Unggah foto</a>
+	}
+	if n.WithoutPassword > 0 && can("peserta.update") {
+		<a class="btn btn-sm" href={ templ.SafeURL(paths.Admin + "/peserta") }>Isi password</a>
+	}
+}
+
+// KartuPrintAll adalah tombol utama halaman: mencetak semua hasil saringan.
+templ KartuPrintAll(href string, n int) {
+	<a href={ templ.SafeURL(href) } class="btn btn-primary" target="_blank" rel="noopener">
+		@templ.Raw(iconSVG("printer", "size-5"))
+		{ "Cetak semua, " + strconv.Itoa(n) + " kartu" }
+	</a>
+}
+
+// PrintBulk adalah tombol cetak di bilah pilihan; hasilnya dibuka di tab baru.
+templ PrintBulk(items []TableMenuItem) {
+	for _, it := range items {
+		<button type="submit" form="dt-bulk" formmethod="post" formaction={ templ.SafeURL(it.Href) } formtarget="_blank" class="btn">{ it.Label }</button>
+	}
+}
+
+// PrintLinks adalah tombol cetak per baris (tab baru).
+templ PrintLinks(items []TableMenuItem) {
+	<div class="print-links flex justify-end gap-1.5 whitespace-nowrap max-sm:flex-col">
+		for _, it := range items {
+			<a href={ templ.SafeURL(it.Href) } class="row-act" target="_blank" rel="noopener">
+				@templ.Raw(iconSVG("printer", ""))
+				{ it.Label }
+			</a>
 		}
 	</div>
+}
+
+// KartuPreview adalah contoh satu kartu di samping daftar. Password tidak
+// ditampilkan di sini karena layar bisa terlihat orang lain.
+templ KartuPreview(p PrintCards, c PrintCard) {
+	<h2 class="sec-title text-lg!">Pratinjau</h2>
+	@cardStyles()
+	<div class="mt-3 max-w-[93mm] *:h-[64mm]">
+		@printCard(p, c)
+	</div>
+	<p class="mt-3 text-slate-600">Delapan kartu per lembar A4. Password ikut tercetak, jadi bagikan langsung ke siswanya.</p>
+}
+
+// PresentCell adalah kolom Hadir: "17 dari 18" atau keterangan belum mulai.
+templ PresentCell(started bool, present, total int) {
+	if started {
+		<strong class="font-mono text-lg">{ strconv.Itoa(present) }</strong> dari { strconv.Itoa(total) }
+	} else {
+		<span class="text-slate-600">Belum mulai, { strconv.Itoa(total) } peserta</span>
+	}
+}
+
+// NameNoCell menulis nama dengan nomor ujian di bawahnya.
+templ NameNoCell(name, no string) {
+	<strong class="block">{ name }</strong>
+	<span class="block font-mono text-slate-600">{ no }</span>
 }

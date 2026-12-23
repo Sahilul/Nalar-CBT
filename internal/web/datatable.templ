@@ -12,6 +12,8 @@ type TableColumn struct {
 	Align  string // "", "right", "center"
 	Mono   bool
 	Nowrap bool
+	// Wide disembunyikan di HP supaya tombol aksi langsung terlihat.
+	Wide bool
 }
 
 // TableRow adalah satu baris data generik. Cells dipetakan per Key kolom.
@@ -36,11 +38,15 @@ type TableAction struct {
 	// Confirm adalah pertanyaan konfirmasi aksi massal selain hapus (mis.
 	// "Nonaktifkan ..."). Kosong memakai pertanyaan umum dari Label.
 	Confirm string
+	// When membatasi aksi ke baris tertentu, mis. Buka kunci hanya untuk bank
+	// yang terkunci. nil berarti semua baris.
+	When func(TableRow) bool
 }
 
 // TableConfig mengatur tabel generik.
 type TableConfig struct {
 	Title             string
+	Subtitle          string // keterangan singkat di bawah judul
 	BasePath          string
 	Columns           []TableColumn
 	Rows              []TableRow
@@ -54,7 +60,8 @@ type TableConfig struct {
 	Flash             string
 	Error             string
 	CSRF              string
-	EmptyText         string
+	EmptyText         string // judul saat daftar kosong, mis. "Belum ada peserta"
+	EmptyHint         string // langkah berikutnya saat daftar kosong
 	SearchPlaceholder string
 	CreateURL         string
 	CreatePerm        string
@@ -62,6 +69,10 @@ type TableConfig struct {
 	// (dikirim ke CreateURL) alih-alih pindah ke halaman form.
 	CreateForm  templ.Component
 	CreateTitle string
+	// HeadExtra adalah tombol khusus halaman di kepala, sebelum tombol Tambah.
+	HeadExtra templ.Component
+	// BulkExtra adalah tombol khusus halaman di bilah pilihan, sebelum BulkActions.
+	BulkExtra templ.Component
 	// Links adalah tombol tautan tambahan di header (mis. Template, Export).
 	Links []TableAction
 	// Uploads adalah tombol unggah berkas di header (dikirim via fetch).
@@ -76,6 +87,10 @@ type TableConfig struct {
 	// Notice tampil sebagai alert-warn di bawah judul: keadaan data yang
 	// membuat hasil aksi tidak lengkap (mis. peserta tanpa ruang).
 	Notice templ.Component
+	// Aside tampil di kanan tabel pada layar lebar, mis. pratinjau kartu.
+	Aside templ.Component
+	// Note adalah keterangan singkat di bawah tabel.
+	Note string
 }
 
 // TableMenu adalah satu tombol menu di header tabel. Varian satu aksi
@@ -147,14 +162,24 @@ type TableUpload struct {
 }
 
 templ DataTable(cfg TableConfig, can CanFunc) {
-	<div>
-		<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-			<h1 class="page-title">{ cfg.Title }</h1>
-			<div class="flex flex-wrap items-center gap-3">
-				<span class="text-sm font-semibold text-slate-500">{ fmtInt(int(cfg.Total)) } data</span>
+	<div class="card card-flat">
+		<div class="page-head">
+			<div class="page-head-main">
+				<h1 class="page-title">{ cfg.Title }</h1>
+				@countBoxes(cfg.Total)
+				if cfg.Subtitle != "" {
+					<p class="page-sub">{ cfg.Subtitle }</p>
+				}
+			</div>
+			<div class="page-acts">
 				for _, l := range cfg.Links {
 					if l.Perm == "" || can(l.Perm) {
-						<a href={ templ.SafeURL(l.Href) } class="btn btn-secondary">{ l.Label }</a>
+						<a href={ templ.SafeURL(l.Href) } class="btn">
+							if ic := linkIcon(l.Label); ic != "" {
+								@templ.Raw(iconSVG(ic, "size-5"))
+							}
+							{ l.Label }
+						</a>
 					}
 				}
 				for _, m := range cfg.Menus {
@@ -171,237 +196,349 @@ templ DataTable(cfg TableConfig, can CanFunc) {
 						}
 					}
 				}
+				if cfg.HeadExtra != nil {
+					@cfg.HeadExtra
+				}
 				if cfg.CreateForm != nil && (cfg.CreatePerm == "" || can(cfg.CreatePerm)) {
 					@CreateDialog(cfg.CreateTitle, cfg.CreateURL, cfg.CSRF, cfg.CreateForm)
 				} else if cfg.CreateURL != "" && (cfg.CreatePerm == "" || can(cfg.CreatePerm)) {
 					<a href={ templ.SafeURL(cfg.CreateURL) } class="btn btn-primary">
-						@templ.Raw(iconSVG("plus", "size-[18px]"))
-						Tambah
+						@templ.Raw(iconSVG("plus", "size-5"))
+						if cfg.CreateTitle != "" {
+							{ cfg.CreateTitle }
+						} else {
+							Tambah
+						}
 					</a>
 				}
 			</div>
 		</div>
-		if cfg.Flash != "" {
-			<div class="alert alert-ok mb-4">{ cfg.Flash }</div>
-		}
-		if cfg.Error != "" {
-			<div class="alert alert-err mb-4">{ cfg.Error }</div>
-		}
+		@flashBox(cfg.Flash, cfg.Error)
 		if cfg.Notice != nil {
-			<div class="alert alert-warn mb-4">
+			<div class="alert alert-warn alert-acts mb-4">
 				@cfg.Notice
 			</div>
 		}
-		<div class="card overflow-hidden">
-			<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-				<form method="get" action={ cfg.BasePath } data-autosearch class={ "flex w-full flex-wrap items-center gap-2", templ.KV("max-w-md", len(cfg.Filters) == 0) }>
-					for _, f := range cfg.Filters {
-						if f.Type == "date" {
-							<input type="date" name={ f.Name } value={ f.Value } title={ f.Label } class="field w-40"/>
-						} else {
-							<select name={ f.Name } class="field w-44" aria-label={ f.Label }>
-								if !f.Required {
-									<option value="">{ "Semua " + f.Label }</option>
-								}
-								for _, o := range f.Options {
-									<option value={ o.Value } selected?={ o.Value == f.Value }>{ o.Label }</option>
-								}
-							</select>
-						}
-					}
-					if cfg.PerPageChoice && cfg.PerPage > 0 {
-						<input type="hidden" name="per" value={ perValue(cfg.PerPage) }/>
-					}
-					<label class="relative block min-w-56 flex-1">
-						<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
-							@templ.Raw(iconSVG("search", "size-[18px]"))
-						</span>
-						<input type="text" name="q" value={ cfg.Query } placeholder={ searchPlaceholder(cfg.SearchPlaceholder) } class="field w-full pl-10" autocomplete="off"/>
-					</label>
-				</form>
-				if len(cfg.BulkActions) > 0 {
-					<div class="flex flex-wrap items-center gap-2">
-						<span class="text-sm font-semibold text-slate-500"><span data-selcount>0</span> dipilih</span>
-						for _, ba := range cfg.BulkActions {
-							if ba.Perm == "" || can(ba.Perm) {
-								<button
-									type="submit"
-									form={ "dt-bulk" }
-									name="action"
-									value={ ba.Method }
-									if ba.Href != "" {
-										formaction={ templ.SafeURL(ba.Href) }
-									}
-									if ba.Danger {
-										data-confirm={ "Hapus data terpilih? Tindakan ini tidak dapat dibatalkan." }
-									} else {
-										data-confirm={ bulkConfirm(ba) }
-										data-confirm-ok="Ya, lanjutkan"
-									}
-									class={ "btn btn-sm", templ.KV("btn-danger-soft", ba.Danger), templ.KV("btn-secondary", !ba.Danger) }
-								>
-									{ ba.Label }
-								</button>
-							}
-						}
-					</div>
+		if len(cfg.Rows) > 0 || cfg.filtered() || cfg.hasRequiredFilter() {
+			@tableFilters(cfg)
+		}
+		if len(cfg.BulkActions) > 0 || cfg.BulkExtra != nil {
+			<div class="bulk-bar" data-bulk-bar role="status" hidden>
+				<span class="bulk-count"><span data-selcount>0</span> dipilih</span>
+				if cfg.BulkExtra != nil {
+					@cfg.BulkExtra
 				}
+				for _, ba := range cfg.BulkActions {
+					if ba.Perm == "" || can(ba.Perm) {
+						<button
+							type="submit"
+							form={ "dt-bulk" }
+							name="action"
+							value={ ba.Method }
+							if ba.Href != "" {
+								formaction={ templ.SafeURL(ba.Href) }
+							}
+							if ba.Danger {
+								data-confirm={ bulkDelete(cfg) }
+							} else {
+								data-confirm={ bulkConfirm(cfg, ba) }
+								data-confirm-plain
+							}
+							class={ "btn", templ.KV("btn-danger-soft", ba.Danger) }
+						>
+							{ ba.Label }
+						</button>
+					}
+				}
+				<button type="button" class="btn" data-clear-selection>Batal pilih</button>
 			</div>
-			<form id="dt-bulk" method="post" action={ cfg.BasePath + "/hapus" }>
-				@csrfField(cfg.CSRF)
-				<div class="overflow-x-auto">
-					<table class="min-w-full divide-y divide-slate-100">
-						<thead class="text-left">
-							<tr>
-								if cfg.Selectable {
-									<th class="w-10">
-										<input type="checkbox" class="chk" aria-label="Pilih semua" onclick="this.closest('table').querySelectorAll('tbody input[name=ids]').forEach(c=>c.checked=this.checked);this.closest('table').tBodies[0].dispatchEvent(new Event('change'))"/>
-									</th>
-								}
-								for _, col := range cfg.Columns {
-									<th class={ alignClass(col.Align) }>{ col.Label }</th>
-								}
-								if len(cfg.Actions) > 0 {
-									<th class="text-right">Aksi</th>
-								}
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-slate-100" onchange="var f=this.closest('.card');var n=f.querySelector('[data-selcount]');if(n){n.textContent=this.querySelectorAll('input[name=ids]:checked').length}">
-							if len(cfg.Rows) == 0 {
-								<tr>
-									<td colspan={ fmtInt(len(cfg.Columns) + 2) } class="py-10! text-center text-slate-500">
-										if cfg.EmptyText != "" {
-											{ cfg.EmptyText }
-										} else {
-											Belum ada data.
-										}
-									</td>
-								</tr>
-							}
-							for _, row := range cfg.Rows {
-								<tr>
-									if cfg.Selectable {
-										<td>
-											<input type="checkbox" name="ids" value={ row.ID } class="chk"/>
-										</td>
-									}
-									for _, col := range cfg.Columns {
-										<td class={ alignClass(col.Align), templ.KV("font-mono font-bold text-slate-900", col.Mono), templ.KV("whitespace-nowrap", col.Nowrap) }>
-											if comp, ok := row.Comps[col.Key]; ok && comp != nil {
-												@comp
-											} else if badge, ok := row.Badge[col.Key]; ok && badge != "" {
-												<span class={ "badge", badgeClass(badge) }>{ row.Cells[col.Key] }</span>
-											} else {
-												{ row.Cells[col.Key] }
-											}
-										</td>
-									}
-									if len(cfg.Actions) > 0 {
-										<td class="whitespace-nowrap text-right">
-											<div class="row-acts">
-												for i, act := range cfg.Actions {
-													if act.Perm == "" || can(act.Perm) {
-														if strings.EqualFold(act.Method, "post") {
-															if act.Danger {
-																<button
-																	type="submit"
-																	name="action"
-																	value={ act.Method }
-																	formaction={ templ.SafeURL(rowURL(act.Href, row.ID)) }
-																	class={ rowActClass(act, i) }
-																	data-confirm={ act.Label + " data ini? Tindakan ini tidak dapat dibatalkan." }
-																>
-																	@templ.Raw(rowActIcon(act))
-																	{ act.Label }
-																</button>
-															} else {
-																<button
-																	type="submit"
-																	name="action"
-																	value={ act.Method }
-																	formaction={ templ.SafeURL(rowURL(act.Href, row.ID)) }
-																	class={ rowActClass(act, i) }
-																>
-																	@templ.Raw(rowActIcon(act))
-																	{ act.Label }
-																</button>
-															}
-														} else {
-															<a href={ templ.SafeURL(rowURL(act.Href, row.ID)) } class={ rowActClass(act, i) } data-edit-open?={ act.Modal }>
-																@templ.Raw(rowActIcon(act))
-																{ act.Label }
-															</a>
-														}
-													}
-												}
-											</div>
-										</td>
-									}
-								</tr>
-							}
-						</tbody>
-					</table>
+		}
+		<form id="dt-bulk" method="post" action={ cfg.BasePath + "/hapus" }>
+			@csrfField(cfg.CSRF)
+			if len(cfg.Rows) == 0 {
+				@emptyState(cfg)
+			} else if cfg.Aside != nil {
+				<div class="with-aside">
+					<div class="min-w-0">
+						@tableGrid(cfg, can)
+					</div>
+					<aside>
+						@cfg.Aside
+					</aside>
 				</div>
-			</form>
-			<div class="border-t border-slate-100 px-5 py-3.5">
+			} else {
+				@tableGrid(cfg, can)
+			}
+		</form>
+		if len(cfg.Rows) > 0 {
+			<div class="list-foot">
 				if cfg.PerPageChoice {
 					@pagerSized(cfg.Page, cfg.Total, cfg.PerPage, cfg.BasePath+"?"+filterQuery(cfg))
 				} else {
 					@pager(cfg.Page, cfg.Total, cfg.PerPage, cfg.BasePath+"?"+filterQuery(cfg))
 				}
 			</div>
-		</div>
+			if cfg.Note != "" {
+				<p class="mt-4 text-slate-600">{ cfg.Note }</p>
+			}
+		}
 	</div>
 }
 
-// rowActClass: aksi pertama yang tidak berbahaya menjadi aksi utama baris.
-func rowActClass(act TableAction, i int) string {
-	if act.Danger {
-		return "row-act row-act-danger"
-	}
-	if t := rowActTone(act.Label); t != "" {
-		return "row-act row-act-" + t
-	}
-	if i == 0 {
-		return "row-act row-act-primary"
-	}
-	return "row-act"
+templ tableFilters(cfg TableConfig) {
+	<form method="get" action={ cfg.BasePath } data-autosearch class="filters" role="search">
+		<label class="search">
+			<span class="sr-only">{ searchLabel(cfg.SearchPlaceholder) }</span>
+			@templ.Raw(iconSVG("search", ""))
+			<input type="search" name="q" value={ cfg.Query } placeholder={ searchPlaceholder(cfg.SearchPlaceholder) } class="field field-sm" autocomplete="off"/>
+		</label>
+		for _, f := range cfg.Filters {
+			<label class="flt">
+				<span>{ capFirst(f.Label) }</span>
+				if f.Type == "date" {
+					<input type="date" name={ f.Name } value={ f.Value } class="field field-sm"/>
+				} else {
+					<select name={ f.Name } class="field field-sm" aria-label={ capFirst(f.Label) }>
+						if !f.Required {
+							<option value="">Semua</option>
+						}
+						for _, o := range f.Options {
+							<option value={ o.Value } selected?={ o.Value == f.Value }>{ o.Label }</option>
+						}
+					</select>
+				}
+			</label>
+		}
+		if cfg.PerPageChoice && cfg.PerPage > 0 {
+			<input type="hidden" name="per" value={ perValue(cfg.PerPage) }/>
+		}
+	</form>
 }
 
-// rowActTone memetakan label aksi ke warna jenis aksi (lihat Acuan UI, Tabel):
-// primary = buka isi, edit = ubah data, state = ubah status, copy = salin.
-func rowActTone(label string) string {
-	switch strings.ToLower(label) {
-	case "soal", "daftar soal", "anggota", "detail", "lihat", "preview":
-		return "primary"
-	case "edit", "ubah":
-		return "edit"
-	case "kunci", "buka kunci", "nonaktifkan", "aktifkan":
-		return "state"
-	case "duplikat", "salin":
-		return "copy"
+// emptyState membedakan daftar yang memang kosong dari saringan tanpa hasil.
+templ emptyState(cfg TableConfig) {
+	if cfg.filtered() {
+		<div class="flex flex-wrap items-center justify-between gap-4 bg-slate-100 px-6 py-5">
+			<div>
+				<h2 class="text-lg font-bold">Tidak ada yang cocok</h2>
+				<p class="mt-0.5">
+					if cfg.Query != "" {
+						Tidak ada data dengan kata "{ cfg.Query }" pada saringan ini.
+					} else {
+						Tidak ada data pada saringan ini.
+					}
+				</p>
+			</div>
+			<a href={ templ.SafeURL(cfg.BasePath) } class="btn btn-second">
+				@templ.Raw(iconSVG("x", "size-5"))
+				Hapus saringan
+			</a>
+		</div>
+	} else {
+		@emptyPanel(emptyTitle(cfg.EmptyText), cfg.EmptyHint)
+	}
+}
+
+templ tableGrid(cfg TableConfig, can CanFunc) {
+	<div class="overflow-x-auto">
+		<table class="min-w-full text-left">
+			<thead>
+				<tr>
+					if cfg.Selectable {
+						<th class="w-10">
+							<input type="checkbox" class="chk" aria-label="Pilih semua" data-select-all/>
+						</th>
+					}
+					for _, col := range cfg.Columns {
+						<th scope="col" class={ alignClass(col.Align), templ.KV("whitespace-nowrap", col.Nowrap), templ.KV("col-wide", col.Wide) }>{ col.Label }</th>
+					}
+					if len(cfg.Actions) > 0 {
+						<th scope="col"><span class="sr-only">Aksi</span></th>
+					}
+				</tr>
+			</thead>
+			<tbody>
+				for _, row := range cfg.Rows {
+					<tr>
+						if cfg.Selectable {
+							<td>
+								<input type="checkbox" name="ids" value={ row.ID } class="chk" aria-label={ "Pilih " + rowName(cfg, row) }/>
+							</td>
+						}
+						for i, col := range cfg.Columns {
+							<td class={ alignClass(col.Align), templ.KV("font-mono", col.Mono), templ.KV("whitespace-nowrap", col.Nowrap), templ.KV("col-wide", col.Wide), templ.KV("font-bold", col.Key == "name" || (i == 0 && !col.Mono)) }>
+								if comp, ok := row.Comps[col.Key]; ok && comp != nil {
+									@comp
+								} else if badge, ok := row.Badge[col.Key]; ok && badge != "" {
+									<span class={ "badge", badgeClass(badge) }>{ row.Cells[col.Key] }</span>
+								} else {
+									{ row.Cells[col.Key] }
+								}
+							</td>
+						}
+						if len(cfg.Actions) > 0 {
+							<td class="text-right whitespace-nowrap">
+								<div class="row-acts">
+									for i, act := range cfg.Actions {
+										if (act.Perm == "" || can(act.Perm)) && (act.When == nil || act.When(row)) {
+											@rowAction(act, i, row.ID, rowName(cfg, row))
+										}
+									}
+								</div>
+							</td>
+						}
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ rowAction(act TableAction, i int, id, name string) {
+	if strings.EqualFold(act.Method, "post") {
+		<button
+			type="submit"
+			name="action"
+			value={ act.Method }
+			formaction={ templ.SafeURL(rowURL(act.Href, id)) }
+			class={ rowActClass(act, i) }
+			if act.Danger {
+				data-confirm={ act.Label + " " + name + "? Tindakan ini tidak bisa dibatalkan." }
+			}
+			if rowActIconOnly(act.Label) {
+				aria-label={ act.Label + " " + name }
+				title={ act.Label }
+			}
+		>
+			@rowActLabel(act)
+		</button>
+	} else {
+		<a
+			href={ templ.SafeURL(rowURL(act.Href, id)) }
+			class={ rowActClass(act, i) }
+			data-edit-open?={ act.Modal }
+			if rowActIconOnly(act.Label) {
+				aria-label={ act.Label + " " + name }
+				title={ act.Label }
+			}
+		>
+			@rowActLabel(act)
+		</a>
+	}
+}
+
+templ rowActLabel(act TableAction) {
+	@templ.Raw(rowActIcon(act))
+	if !rowActIconOnly(act.Label) {
+		{ act.Label }
+	}
+}
+
+// filtered melaporkan apakah pengguna sedang mencari atau menyaring.
+func (cfg TableConfig) filtered() bool {
+	if cfg.Query != "" {
+		return true
+	}
+	for _, f := range cfg.Filters {
+		if f.Value != "" && !f.Required {
+			return true
+		}
+	}
+	return false
+}
+
+func (cfg TableConfig) hasRequiredFilter() bool {
+	for _, f := range cfg.Filters {
+		if f.Required {
+			return true
+		}
+	}
+	return false
+}
+
+// rowName adalah sebutan baris untuk pembaca layar: kolom nama, atau kolom
+// pertama.
+func rowName(cfg TableConfig, row TableRow) string {
+	if v := row.Cells["name"]; v != "" {
+		return v
+	}
+	if len(cfg.Columns) > 0 {
+		return row.Cells[cfg.Columns[0].Key]
 	}
 	return ""
+}
+
+func emptyTitle(text string) string {
+	if text == "" {
+		return "Belum ada data"
+	}
+	return capFirst(text)
+}
+
+func searchLabel(p string) string { return strings.TrimRight(searchPlaceholder(p), ".") }
+
+// linkIcon memilih ikon tombol tautan di kepala daftar dari labelnya.
+func linkIcon(label string) string {
+	l := strings.ToLower(label)
+	switch {
+	case strings.Contains(l, "export"), strings.Contains(l, "unduh"), strings.Contains(l, "template"):
+		return "download"
+	case strings.Contains(l, "cetak"):
+		return "printer"
+	case strings.Contains(l, "foto"):
+		return "image"
+	}
+	return ""
+}
+
+// rowActClass: aksi pembuka isi (Soal, Anggota, Detail) bergaris tinta, hapus
+// merah, sisanya garis tipis (lihat Acuan UI, Tabel).
+func rowActClass(act TableAction, _ int) string {
+	cls := "row-act"
+	switch {
+	case act.Danger:
+		cls += " row-act-danger"
+	case rowActOpens(act.Label):
+		cls += " row-act-primary"
+	}
+	if rowActIconOnly(act.Label) {
+		cls += " row-act-ic"
+	}
+	return cls
+}
+
+func rowActOpens(label string) bool {
+	switch strings.ToLower(label) {
+	case "soal", "daftar soal", "anggota", "detail", "lihat", "preview":
+		return true
+	}
+	return false
+}
+
+// rowActIconOnly: aksi yang ikonnya umum dikenal cukup ikon supaya kolom aksi
+// ringkas; namanya tetap ada di aria-label dan title.
+func rowActIconOnly(label string) bool {
+	switch strings.ToLower(label) {
+	case "hapus", "kunci", "buka kunci", "duplikat":
+		return true
+	}
+	return false
 }
 
 // rowActIcon memilih ikon dari label aksi; label tanpa padanan tampil tanpa ikon.
 func rowActIcon(act TableAction) string {
 	name := ""
 	switch strings.ToLower(act.Label) {
-	case "edit", "ubah":
-		name = "pen"
 	case "hapus", "keluarkan":
 		name = "trash"
-	case "detail", "lihat", "preview":
-		name = "eye"
 	case "anggota":
 		name = "users"
-	case "soal", "daftar soal":
-		name = "list"
 	case "kunci":
 		name = "lock"
+	case "buka kunci":
+		name = "unlock"
 	case "duplikat":
-		name = "layers"
+		name = "copy"
 	}
 	if name == "" {
 		return ""
@@ -412,12 +549,14 @@ func rowActIcon(act TableAction) string {
 // badgeClass memetakan nilai badge (label status) ke varian pil.
 func badgeClass(v string) string {
 	switch v {
-	case "Aktif", "Terbuka", "Selesai", "Lulus":
+	case "Aktif", "Selesai", "Lulus":
 		return "badge-ok"
 	case "Nonaktif":
 		return "badge-off"
+	case "Terbuka":
+		return "badge-open"
 	case "Terkunci":
-		return "badge-warn"
+		return "badge-lock"
 	default:
 		if strings.HasPrefix(v, "badge-") {
 			return v
@@ -426,17 +565,31 @@ func badgeClass(v string) string {
 	}
 }
 
+// entityName adalah nama data di tabel ("peserta"), diambil dari judul
+// keadaan kosongnya.
+func entityName(cfg TableConfig) string {
+	if s, ok := strings.CutPrefix(cfg.EmptyText, "Belum ada "); ok {
+		return s
+	}
+	return "data"
+}
+
+// Tanda {n} dan {nama} diisi ui.js dengan baris yang tercentang.
+func bulkDelete(cfg TableConfig) string {
+	return "Hapus {n} " + entityName(cfg) + "? {nama} Data yang dihapus tidak bisa dikembalikan."
+}
+
 // bulkConfirm adalah pertanyaan konfirmasi aksi massal selain hapus.
-func bulkConfirm(ba TableAction) string {
+func bulkConfirm(cfg TableConfig, ba TableAction) string {
 	if ba.Confirm != "" {
 		return ba.Confirm
 	}
-	return ba.Label + " data terpilih?"
+	return ba.Label + " {n} " + entityName(cfg) + "? {nama}"
 }
 
 func searchPlaceholder(p string) string {
 	if p == "" {
-		return "Cari..."
+		return "Cari"
 	}
 	return p
 }
@@ -459,7 +612,8 @@ func rowURL(href, id string) string {
 
 // UploadButton adalah tombol unggah berkas; ditangani ui.js (data-upload-url).
 templ UploadButton(label, url, accept, redirect, csrf string) {
-	<label class="btn btn-secondary cursor-pointer">
+	<label class="btn">
+		@templ.Raw(iconSVG("upload", "size-5"))
 		{ label }
 		<input type="file" class="sr-only" accept={ accept } data-upload-url={ url } data-upload-redirect={ redirect } data-csrf={ csrf }/>
 	</label>
@@ -468,7 +622,14 @@ templ UploadButton(label, url, accept, redirect, csrf string) {
 // ImportDialog adalah satu tombol import yang membuka dialog: unduh template + form unggah (ui.js data-import-*).
 templ ImportDialog(u TableUpload, csrf string) {
 	<div data-import>
-		<button type="button" class="btn btn-secondary" data-import-open>{ u.Label }</button>
+		<button type="button" class={ "btn", templ.KV("btn-second", u.Template != "") } data-import-open>
+			if u.Dialog && u.Template == "" {
+				@templ.Raw(iconSVG("image", "size-5"))
+			} else {
+				@templ.Raw(iconSVG("upload", "size-5"))
+			}
+			{ u.Label }
+		</button>
 		<div class="modal imp-wrap hidden" data-import-modal>
 			<div class="imp card" role="dialog" aria-modal="true" aria-labelledby={ importID(u) }>
 				<div class="imp-head">
@@ -478,18 +639,33 @@ templ ImportDialog(u TableUpload, csrf string) {
 					</button>
 				</div>
 				<form class="imp-body" data-import-form action={ templ.SafeURL(u.URL) } data-csrf={ csrf } data-upload-redirect={ u.Redirect } data-staged?={ u.Staged }>
+					if u.Staged {
+						<ol class="tahap" data-imp-steps>
+							<li aria-current="step"><span class="imp-num" aria-hidden="true">1</span>Unggah berkas</li>
+							<li><span class="imp-num" aria-hidden="true">2</span>Periksa</li>
+							<li><span class="imp-num" aria-hidden="true">3</span>Impor</li>
+						</ol>
+					}
 					<div data-imp-pick>
-						if u.Template != "" {
+						if u.Template != "" && u.Staged {
+							<div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+								<p class="min-w-0 flex-[1_1_16rem]">{ u.Note }</p>
+								<a href={ templ.SafeURL(u.Template) } class="btn btn-second btn-sm shrink-0">
+									@templ.Raw(iconSVG("download", "size-5"))
+									Unduh templat
+								</a>
+							</div>
+						} else if u.Template != "" {
 							<ol class="imp-steps">
 								<li class="imp-step">
 									<span class="imp-num" aria-hidden="true">1</span>
 									<div class="min-w-0 flex-1">
-										<p class="imp-step-t">Unduh template</p>
-										<p class="imp-step-d">Isi sesuai kolom template, simpan sebagai .xlsx.</p>
+										<p class="imp-step-t">Unduh templat</p>
+										<p class="imp-step-d">Isi sesuai kolomnya, simpan sebagai .xlsx.</p>
 									</div>
-									<a href={ templ.SafeURL(u.Template) } class="btn btn-secondary btn-sm shrink-0">
-										@templ.Raw(iconSVG("download", "size-4"))
-										Template
+									<a href={ templ.SafeURL(u.Template) } class="btn btn-second btn-sm shrink-0">
+										@templ.Raw(iconSVG("download", "size-5"))
+										Templat
 									</a>
 								</li>
 								<li class="imp-step">
@@ -503,23 +679,23 @@ templ ImportDialog(u TableUpload, csrf string) {
 								</li>
 							</ol>
 						} else if u.Note != "" {
-							<p class="mb-4 text-sm text-slate-600">{ u.Note }</p>
+							<p class="mb-4">{ u.Note }</p>
 						}
 						<label class="imp-drop" data-import-drop>
 							@templ.Raw(iconSVG("upload", "imp-drop-ic"))
 							<span class="imp-drop-name" data-import-name>Pilih berkas { u.Accept }</span>
-							<span class="imp-drop-hint" data-import-hint>Klik atau seret berkas ke sini</span>
+							<span class="imp-drop-hint" data-import-hint>Klik, atau seret berkas ke sini. Belum ada yang disimpan sampai kamu menekan tombol di bawah.</span>
 							<input type="file" name="file" class="sr-only" accept={ u.Accept } required/>
 						</label>
 						<div class="imp-actions">
-							<button type="button" class="btn btn-secondary" data-import-close>Batal</button>
+							<button type="button" class="btn" data-import-close>Batal</button>
 							<button type="submit" class="btn btn-primary" data-import-submit disabled>
 								if u.Staged {
 									Periksa berkas
 								} else if u.Submit != "" {
 									{ u.Submit }
 								} else {
-									Import
+									Impor
 								}
 							</button>
 						</div>
@@ -544,9 +720,9 @@ func importTitle(u TableUpload) string {
 
 templ tableMenu(m TableMenu, can CanFunc) {
 	<details class="menu" data-menu>
-		<summary class="btn btn-secondary">
+		<summary class="btn">
 			if m.Icon != "" {
-				@templ.Raw(iconSVG(m.Icon, "size-[18px]"))
+				@templ.Raw(iconSVG(m.Icon, "size-5"))
 			}
 			{ m.Label }
 			@templ.Raw(iconSVG("chevron", "menu-caret size-4"))
@@ -609,7 +785,7 @@ templ tableMenuItem(it TableMenuItem) {
 // overflow tabel.
 templ RowMenu(label, icon string, items []TableMenuItem) {
 	<details class="menu" data-menu data-menu-float>
-		<summary class="row-act row-act-primary">
+		<summary class="row-act">
 			if icon != "" {
 				@templ.Raw(iconSVG(icon, ""))
 			}

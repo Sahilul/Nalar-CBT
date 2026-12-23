@@ -92,7 +92,7 @@ func SecretField(id, name, label string, saved bool, hint string) templ.Componen
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "><span class=\"field-secret\">Tersimpan</span> <button type=\"button\" class=\"btn btn-secondary btn-sm\" data-secret-change>Ganti</button> <button type=\"button\" class=\"link link-danger\" data-secret-clear>Hapus</button></div><p class=\"text-sm text-amber-700\" data-secret-cleared hidden>Akan dihapus saat disimpan. <button type=\"button\" class=\"link\" data-secret-undo>Batal</button></p><div class=\"flex items-center gap-2\" data-secret-edit")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "><strong class=\"is-saved\">Sudah tersimpan di server</strong> <button type=\"button\" class=\"btn btn-sm\" data-secret-change>Ganti kunci</button> <button type=\"button\" class=\"btn btn-sm\" data-secret-clear>Hapus kunci</button></div><p data-secret-cleared hidden>Akan dihapus saat disimpan. <button type=\"button\" class=\"link\" data-secret-undo>Batal</button></p><div class=\"flex items-center gap-2\" data-secret-edit")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -179,14 +179,14 @@ func SecretField(id, name, label string, saved bool, hint string) templ.Componen
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "\" class=\"mt-1.5 text-xs text-slate-500\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "\" class=\"hint\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var9 string
 			templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(hint)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ai_components.templ`, Line: 22, Col: 70}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/ai_components.templ`, Line: 22, Col: 45}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 			if templ_7745c5c3_Err != nil {
@@ -255,12 +255,12 @@ func AIHaltBanner(reason, since string, canResume bool) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</span>. Perbaiki di Pengaturan, lalu tekan Lanjutkan.</span> ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</span>. Perbaiki di Instansi, tab Koreksi AI, lalu tekan Lanjutkan.</span> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if canResume {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "<button type=\"button\" class=\"btn btn-secondary btn-sm\" data-act=\"ai-resume\">Lanjutkan</button>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "<button type=\"button\" class=\"btn btn-sm\" data-act=\"ai-resume\">Lanjutkan</button>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

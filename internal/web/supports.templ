@@ -26,176 +26,179 @@ type SupportFormView struct {
 	MediaID  string
 }
 
-// SupportKindOption adalah pilihan jenis support.
-type SupportKindOption struct {
-	Value    string
-	Label    string
-	Selected bool
-}
-
-// SupportRefView adalah support yang dirujuk sebuah soal.
-type SupportRefView struct {
-	ID   string
-	Code string
-	Name string
-}
-
 templ SupportListPage(sess SessionView, groups []NavGroup, can CanFunc, bankID, bankName string, rows []SupportRowView, flash, errMsg, csrf string) {
-	@AdminLayout("Referensi: "+bankName, sess, groups, can, supportListBody(bankID, bankName, rows, flash, errMsg, csrf))
+	@AdminLayoutAt("Referensi: "+bankName, supportTrail(bankID, bankName), sess, groups, can, supportListBody(can, bankID, rows, flash, errMsg, csrf))
 }
 
-templ supportListBody(bankID, bankName string, rows []SupportRowView, flash, errMsg, csrf string) {
-	<div>
-		<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-			<div class="flex items-center gap-3">
-				@pageBack(paths.Admin + "/banksoal/"+bankID+"/soal", "Kembali ke daftar soal")
-				<div>
-					<h1 class="page-title">Referensi: { bankName }</h1>
-					<p class="mt-0.5 text-sm text-slate-600">Teks bacaan, gambar, atau audio yang dipakai bersama oleh beberapa soal.</p>
-				</div>
-			</div>
-			<div class="flex flex-wrap items-center gap-3">
-				<span class="text-sm font-semibold text-slate-500">{ fmtInt(len(rows)) } data</span>
-				<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/soal") } class="btn btn-secondary">Daftar soal</a>
-				<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/referensi/baru") } class="btn btn-primary">
-					@templ.Raw(iconSVG("plus", "size-[18px]"))
-					Tambah
-				</a>
-			</div>
-		</div>
-		if flash != "" {
-			<div class="alert alert-ok mb-4">{ flash }</div>
+func supportTrail(bankID, bankName string) []Crumb {
+	return []Crumb{{Label: bankName, Href: paths.Admin + "/banksoal/" + bankID + "/soal"}}
+}
+
+templ supportListBody(can CanFunc, bankID string, rows []SupportRowView, flash, errMsg, csrf string) {
+	@pageHead("Referensi", len(rows), "Bacaan, gambar, atau audio untuk beberapa soal sekaligus.") {
+		if can("soal.create") {
+			<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/referensi/baru") } class="btn btn-primary" data-edit-open>
+				@templ.Raw(iconSVG("plus", "size-5"))
+				Tambah referensi
+			</a>
 		}
-		if errMsg != "" {
-			<div class="alert alert-err mb-4">{ errMsg }</div>
-		}
-		<form method="post" action={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/referensi/hapus") } class="card overflow-hidden" data-client-rows>
+	}
+	@flashBox(flash, errMsg)
+	<div class="alert alert-warn mb-4"><p>Referensi belum bisa dipasang ke soal, jadi belum tampil di layar siswa. Untuk sekarang, tulis bacaan atau pasang gambarnya langsung di teks soal.</p></div>
+	if len(rows) == 0 {
+		@emptyPanel("Belum ada referensi", "Simpan bacaan, gambar, atau audio yang dipakai lebih dari satu soal.")
+	} else {
+		<form method="post" action={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/referensi/hapus") } class="card card-flat" data-client-rows>
 			@csrfField(csrf)
-			<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-				<label class="relative block w-full max-w-md">
-					<span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
-						@templ.Raw(iconSVG("search", "size-[18px]"))
-					</span>
-					<input type="search" class="field w-full pl-10" placeholder="Cari kode, nama, atau isi" aria-label="Cari referensi" autocomplete="off" data-row-filter/>
-				</label>
-				<div class="flex flex-wrap items-center gap-2">
-					<span class="text-sm font-semibold text-slate-500"><span data-selcount>0</span> dipilih</span>
-					<button type="submit" class="btn btn-danger-soft btn-sm" data-confirm="Hapus referensi terpilih? Tindakan ini tidak dapat dibatalkan." data-needs-selection disabled>Hapus terpilih</button>
-				</div>
+			<div class="filters">
+				@rowSearch("Cari kode, nama, atau isi")
 			</div>
+			if can("soal.delete") {
+				@bulkBar() {
+					<button type="submit" class="btn btn-danger-soft" data-confirm="Hapus {n} referensi? {nama} Data yang dihapus tidak bisa dikembalikan.">Hapus</button>
+				}
+			}
 			<div class="overflow-x-auto">
-				<table class="min-w-full divide-y divide-slate-100 text-left">
+				<table class="min-w-full text-left">
 					<thead>
 						<tr>
-							<th class="w-10"><input type="checkbox" class="chk" aria-label="Pilih semua" data-select-all/></th>
+							if can("soal.delete") {
+								<th class="w-10"><input type="checkbox" class="chk" aria-label="Pilih semua referensi" data-select-all/></th>
+							}
 							<th>Kode</th>
 							<th>Jenis</th>
 							<th>Nama</th>
-							<th>Ringkasan</th>
-							<th class="text-right">Dipakai</th>
-							<th class="text-right">Aksi</th>
+							<th class="col-wide">Ringkasan</th>
+							<th class="col-wide">Dipakai</th>
+							<th><span class="sr-only">Aksi</span></th>
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-slate-100">
-						if len(rows) == 0 {
-							<tr><td colspan="7" class="py-10 text-center text-slate-500">Belum ada referensi pada bank ini. Tambahkan lewat tombol Tambah.</td></tr>
-						}
-						<tr data-row-empty hidden><td colspan="7" class="py-10 text-center text-slate-500">Tidak ada referensi yang cocok dengan pencarian.</td></tr>
+					<tbody>
+						@noRowsMatch(7, "Tidak ada referensi yang cocok dengan pencarian.")
 						for _, r := range rows {
 							<tr data-row>
-								<td><input type="checkbox" name="ids" value={ r.ID } class="chk" aria-label={ "Pilih " + r.Code }/></td>
-								<td class="whitespace-nowrap font-mono font-bold text-slate-900">{ r.Code }</td>
-								<td class="text-slate-600">{ r.KindLabel }</td>
-								<td class="text-slate-900">{ r.Name }</td>
-								<td class="text-slate-600">{ r.Preview }</td>
-								<td class="text-right font-mono text-slate-600">{ fmtInt(r.UsedCount) }</td>
-								<td class="whitespace-nowrap text-right">
-									<div class="row-acts">
-										<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/referensi/" + r.ID + "/edit") } class="row-act row-act-edit">
-											@templ.Raw(iconSVG("pen", ""))
-											Ubah
+								if can("soal.delete") {
+									<td><input type="checkbox" name="ids" value={ r.ID } class="chk" aria-label={ "Pilih " + r.Code }/></td>
+								}
+								<td class="whitespace-nowrap font-mono font-bold">{ r.Code }</td>
+								<td class="whitespace-nowrap">
+									<span class="inline-flex items-center gap-2">
+										<span class="text-brand-600">@templ.Raw(iconSVG(supportIcon(r.Kind), "size-5"))</span>
+										{ r.KindLabel }
+									</span>
+								</td>
+								<td><strong>{ r.Name }</strong></td>
+								<td class="col-wide">
+									if r.MediaID != "" {
+										<a href={ templ.SafeURL(paths.Admin + "/media/" + r.MediaID + "/file") } target="_blank" rel="noopener" class="link">
+											if r.Kind == "audio" {
+												Dengarkan
+											} else {
+												Buka gambar
+											}
 										</a>
-									</div>
+									}
+									{ r.Preview }
+								</td>
+								<td class="col-wide whitespace-nowrap">
+									if r.UsedCount > 0 {
+										{ fmtInt(r.UsedCount) } soal
+									} else {
+										Belum dipakai
+									}
+								</td>
+								<td class="whitespace-nowrap text-right">
+									if can("soal.update") {
+										<div class="row-acts">
+											<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + bankID + "/referensi/" + r.ID + "/edit") } class="row-act" data-edit-open>Ubah</a>
+										</div>
+									}
 								</td>
 							</tr>
 						}
 					</tbody>
 				</table>
 			</div>
-			<div class="border-t border-slate-100 px-5 py-3.5">
+			<div class="list-foot">
 				@pagerBar()
 			</div>
 		</form>
+	}
+}
+
+templ SupportFormPage(sess SessionView, groups []NavGroup, can CanFunc, s *SupportFormView, errMsg, csrf string) {
+	@AdminLayoutAt(supportFormTitle(s), append(supportTrail(s.BankID, s.BankName), Crumb{Label: "Referensi", Href: paths.Admin + "/banksoal/" + s.BankID + "/referensi"}), sess, groups, can, supportFormBody(s, errMsg, csrf))
+}
+
+templ supportFormBody(s *SupportFormView, errMsg, csrf string) {
+	@formPage(supportFormTitle(s), supportFormAction(s), paths.Admin+"/banksoal/"+s.BankID+"/referensi", "", errMsg, csrf) {
+		@supportFields(s)
+	}
+}
+
+// SupportDialog adalah isi modal Tambah dan Ubah referensi.
+templ SupportDialog(s *SupportFormView, csrf string) {
+	@EditDialog(supportFormTitle(s), supportFormAction(s), csrf, supportFields(s))
+}
+
+templ supportFields(s *SupportFormView) {
+	<div class="grid gap-5 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+		<label class="block">
+			<span class="label">Kode</span>
+			<input name="code" type="text" value={ s.Code } class="field w-full font-mono"/>
+			<span class="hint block">Kosongkan agar dibuat otomatis.</span>
+		</label>
+		<label class="block">
+			<span class="label">Nama</span>
+			<input name="name" type="text" value={ s.Name } required placeholder="Judul singkat" class="field w-full"/>
+		</label>
 	</div>
-}
-
-templ SupportFormPage(sess SessionView, groups []NavGroup, can CanFunc, s *SupportFormView, kindOptions []SupportKindOption, errMsg, csrf string) {
-	@AdminLayout(supportFormTitle(s), sess, groups, can, supportFormBody(s, kindOptions, errMsg, csrf))
-}
-
-templ supportFormBody(s *SupportFormView, kindOptions []SupportKindOption, errMsg, csrf string) {
-	<div class="mx-auto max-w-3xl space-y-4">
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<div>
-				<h1 class="page-title">{ supportFormTitle(s) }</h1>
-				<p class="mt-1 text-sm text-slate-600">Bank soal: { s.BankName }</p>
-			</div>
-			<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + s.BankID + "/referensi") } class="btn btn-secondary">
-				@templ.Raw(iconSVG("chevron", "size-[18px] rotate-180"))
-				Kembali
-			</a>
-		</div>
-		if errMsg != "" {
-			<div class="alert alert-err">{ errMsg }</div>
-		}
-		<form method="post" action={ templ.SafeURL(supportFormAction(s)) } class="card p-6 space-y-4">
-			@csrfField(csrf)
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-				<div>
-					<label for="code" class="label">Kode</label>
-					<input id="code" name="code" type="text" value={ s.Code } placeholder="otomatis" class="field w-full font-mono"/>
-				</div>
-				<div>
-					<label for="kind" class="label">Jenis</label>
-					<select id="kind" name="kind" class="field w-full">
-						for _, o := range kindOptions {
-							<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
-						}
-					</select>
-				</div>
-				<div>
-					<label for="media_id" class="label">ID media</label>
-					<input id="media_id" name="media_id" type="text" value={ s.MediaID } placeholder="untuk gambar/audio" class="field w-full font-mono"/>
-				</div>
-			</div>
-			<div>
-				<label for="name" class="label">Nama</label>
-				<input id="name" name="name" type="text" value={ s.Name } class="field w-full"/>
-			</div>
-			<div>
-				<span class="label">Isi bacaan</span>
-				@RichTextEditor("content", s.Content, "Tulis teks bacaan di sini", paths.Admin + "/media")
-			</div>
-			if s.MediaID != "" {
-				<div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-					<p class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Media terpasang</p>
-					<a href={ templ.SafeURL(paths.Admin + "/media/" + s.MediaID + "/file") } target="_blank" rel="noopener" class="link">
-						@templ.Raw(iconSVG("eye", "size-4"))
-						Buka berkas media
-					</a>
-				</div>
+	<fieldset>
+		<legend class="label">Jenis</legend>
+		<div class="flex flex-wrap gap-x-7 gap-y-1">
+			for _, k := range []string{"text", "image", "audio"} {
+				<label class="flex min-h-11 items-center gap-3">
+					<input type="radio" name="kind" value={ k } checked?={ s.Kind == k } class="chk"/>
+					{ SupportKindLabel(k) }
+				</label>
 			}
-			<div class="flex justify-between">
-				<a href={ templ.SafeURL(paths.Admin + "/banksoal/" + s.BankID + "/referensi") } class="btn btn-secondary">Batal</a>
-				<button type="submit" class="btn btn-primary">Simpan</button>
-			</div>
-		</form>
+		</div>
+	</fieldset>
+	<div data-if-kind="image">
+		<span class="label">Berkas gambar</span>
+		@MediaField("media_image", supportMedia(s, "image"), "image")
 	</div>
+	<div data-if-kind="audio">
+		<span class="label">Berkas audio</span>
+		@MediaField("media_audio", supportMedia(s, "audio"), "audio")
+	</div>
+	<div>
+		<span class="label" data-if-kind="text">Isi bacaan</span>
+		<span class="label" data-if-kind="image audio">Keterangan</span>
+		@RichTextEditor("content", s.Content, "", paths.Admin+"/media")
+	</div>
+}
+
+func supportMedia(s *SupportFormView, kind string) string {
+	if s.Kind == kind {
+		return s.MediaID
+	}
+	return ""
+}
+
+func supportIcon(kind string) string {
+	switch kind {
+	case "image":
+		return "image"
+	case "audio":
+		return "audio"
+	}
+	return "book"
 }
 
 func supportFormTitle(s *SupportFormView) string {
 	if s.ID == "" {
-		return "Referensi baru"
+		return "Tambah referensi"
 	}
 	return "Ubah referensi"
 }
@@ -218,13 +221,4 @@ func SupportKindLabel(kind string) string {
 		return "Audio"
 	}
 	return kind
-}
-
-// SupportKindOptions membuat pilihan jenis support.
-func SupportKindOptions(selected string) []SupportKindOption {
-	out := make([]SupportKindOption, 0, 3)
-	for _, k := range []string{"text", "image", "audio"} {
-		out = append(out, SupportKindOption{Value: k, Label: SupportKindLabel(k), Selected: k == selected})
-	}
-	return out
 }

@@ -52,52 +52,18 @@
     var label = kind === "audio" ? "audio" : "gambar";
     return new Promise(function (resolve) {
       var ov = el("div", "modal");
-      ov.style.alignItems = "center";
-      var card = el("div", "card modal-card p-5");
-      card.style.maxWidth = "40rem";
-      card.style.width = "100%";
-      card.setAttribute("role", "dialog");
-      card.setAttribute("aria-modal", "true");
-      card.appendChild(el("p", "text-sm font-semibold text-slate-900", "Sisipkan " + label));
-
-      var tabs = el("div", "mt-3 flex gap-1 border-b border-slate-200");
-      var tUp = el("button", "rte-tab rte-tab-active", "Unggah dari komputer");
-      var tLib = el("button", "rte-tab", "Pustaka media");
-      tUp.type = tLib.type = "button";
-      tabs.appendChild(tUp); tabs.appendChild(tLib);
-      card.appendChild(tabs);
-
-      var paneUp = el("div", "mt-4");
-      var drop = el("label", "media-drop");
-      var file = el("input");
-      file.type = "file";
-      file.accept = kind + "/*";
-      file.className = "sr-only";
-      file.setAttribute("data-media-file", "");
-      drop.appendChild(file);
-      drop.appendChild(el("span", "text-sm font-medium text-slate-700", "Klik untuk memilih " + label + " atau seret ke sini"));
-      drop.appendChild(el("span", "text-xs text-slate-500", kind === "audio" ? "MP3, WAV, OGG, M4A" : "JPG, PNG, GIF, WEBP"));
-      paneUp.appendChild(drop);
-      var status = el("p", "mt-2 hidden text-xs");
-      paneUp.appendChild(status);
-      card.appendChild(paneUp);
-
-      var paneLib = el("div", "mt-4 hidden");
-      var q = el("input", "field w-full");
-      q.type = "search";
-      q.placeholder = "Cari nama berkas...";
-      paneLib.appendChild(q);
-      var grid = el("div", "media-pick-grid mt-3 max-h-80 overflow-auto");
-      paneLib.appendChild(grid);
-      card.appendChild(paneLib);
-
-      var row = el("div", "mt-5 flex justify-end");
-      var close = el("button", "btn btn-secondary btn-sm", "Batal");
-      close.type = "button";
-      row.appendChild(close);
-      card.appendChild(row);
-      ov.appendChild(card);
+      ov.innerHTML = '<div class="imp" role="dialog" aria-modal="true" aria-labelledby="mp-title">' +
+        '<div class="imp-head"><h2 id="mp-title" class="imp-title">Pilih ' + label + '</h2><button type="button" class="imp-x" data-x aria-label="Tutup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="size-5" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
+        '<div class="imp-body"><div class="flex flex-wrap items-center justify-between gap-3">' +
+        '<label class="search"><span class="sr-only">Cari nama berkas</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input type="search" class="field field-sm" placeholder="Cari nama berkas" data-q></label>' +
+        '<label class="btn btn-second"><input type="file" class="sr-only" accept="' + kind + '/*" data-media-file><span data-up>Unggah dari komputer</span></label></div>' +
+        '<p class="mt-3" role="status" data-status hidden></p>' +
+        '<div class="media-pick-grid mt-4" data-grid></div>' +
+        '<p class="mt-4 text-slate-600">' + (kind === "audio" ? "MP3, WAV, OGG, atau M4A." : "JPG, PNG, GIF, atau WEBP.") + ' Berkas juga bisa diseret ke sini.</p>' +
+        '<div class="imp-actions"><button type="button" class="btn" data-x>Batal</button></div></div></div>';
       document.body.appendChild(ov);
+      function one(s) { return ov.querySelector(s); }
+      var file = one("[data-media-file]"), q = one("[data-q]"), grid = one("[data-grid]"), status = one("[data-status]"), up = one("[data-up]"), drop = one(".imp");
 
       function done(v) {
         document.removeEventListener("keydown", onKey, true);
@@ -106,23 +72,13 @@
       }
       function onKey(e) { if (e.key === "Escape") { e.preventDefault(); done(null); } }
       document.addEventListener("keydown", onKey, true);
-      close.addEventListener("click", function () { done(null); });
-      ov.addEventListener("click", function (e) { if (e.target === ov) done(null); });
-
-      function show(which) {
-        var up = which === "up";
-        paneUp.classList.toggle("hidden", !up);
-        paneLib.classList.toggle("hidden", up);
-        tUp.classList.toggle("rte-tab-active", up);
-        tLib.classList.toggle("rte-tab-active", !up);
-        if (!up && !grid._loaded) load();
-      }
-      tUp.addEventListener("click", function () { show("up"); });
-      tLib.addEventListener("click", function () { show("lib"); });
+      ov.addEventListener("click", function (e) { if (e.target === ov || e.target.closest("[data-x]")) done(null); });
 
       function setStatus(msg, err) {
         status.textContent = msg;
-        status.className = "mt-2 text-xs " + (err ? "text-red-600" : "text-slate-600");
+        status.className = "mt-3 " + (err ? "font-bold text-red-600" : "text-slate-600");
+        status.hidden = !msg;
+        up.textContent = err || !msg ? "Unggah dari komputer" : "Mengunggah...";
       }
 
       function upload(f) {
@@ -153,32 +109,32 @@
 
       var timer;
       function load() {
-        grid._loaded = true;
         grid.innerHTML = "";
-        grid.appendChild(el("p", "text-xs text-slate-500", "Memuat..."));
+        grid.appendChild(el("p", "text-slate-600", "Memuat..."));
         fetch(base + "/pick.json?kind=" + kind + "&q=" + encodeURIComponent(q.value), {
           credentials: "same-origin", headers: { Accept: "application/json" }
         }).then(function (r) { return r.json(); }).then(function (j) {
           grid.innerHTML = "";
           var items = (j && j.items) || [];
-          if (!items.length) { grid.appendChild(el("p", "text-xs text-slate-500", "Belum ada " + label + ".")); return; }
+          if (!items.length) { grid.appendChild(el("p", "text-slate-600", q.value ? "Tidak ada " + label + " dengan nama itu." : "Belum ada " + label + ". Unggah yang pertama.")); return; }
           items.forEach(function (m) {
             var b = el("button", "media-pick-item");
             b.type = "button";
             b.title = m.name;
             if (m.kind === "image") { var im = el("img"); im.src = m.url; im.alt = ""; im.loading = "lazy"; b.appendChild(im); }
-            else { b.appendChild(el("span", "font-semibold text-slate-700", "Audio")); }
+            else { b.appendChild(el("span", "font-bold", "Audio")); }
             b.appendChild(el("span", "", m.name));
             b.addEventListener("click", function () { done(m); });
             grid.appendChild(b);
           });
         }).catch(function () {
           grid.innerHTML = "";
-          grid.appendChild(el("p", "text-xs text-red-600", "Gagal memuat media."));
+          grid.appendChild(el("p", "font-bold text-red-600", "Gagal memuat media. Tutup lalu buka lagi."));
         });
       }
       q.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(load, 300); });
-      tUp.focus();
+      load();
+      q.focus();
     });
   }
 
@@ -193,7 +149,7 @@
     function render(m) {
       prev.innerHTML = "";
       if (!m) {
-        prev.appendChild(el("span", "text-xs text-slate-400", "Belum ada " + (kind === "audio" ? "audio" : "gambar")));
+        prev.appendChild(el("span", "text-slate-600", "Belum ada " + (kind === "audio" ? "audio" : "gambar")));
         clr.hidden = true;
         return;
       }
@@ -217,7 +173,8 @@
     var input = root.querySelector("[data-rte-input]");
     var hidden = root.querySelector("[data-rte-value]");
     var preview = root.querySelector("[data-rte-preview]");
-    if (!input || !hidden) return;
+    if (!input || !hidden || root._rte) return;
+    root._rte = true;
 
     function sync() {
       hidden.value = input.innerHTML;
@@ -372,7 +329,7 @@
     }
     inp.type = "checkbox"; inp.className = "chk"; inp.value = "1";
     var lab = document.createElement("label");
-    lab.className = "flex items-center gap-2.5 text-sm font-semibold text-slate-700";
+    lab.className = "flex items-center gap-2.5";
     lab.appendChild(inp);
     lab.appendChild(document.createElement("span"));
     return lab;
@@ -447,12 +404,13 @@
     }
   });
 
-  function boot() {
-    document.querySelectorAll("[data-rte]").forEach(initEditor);
-    document.querySelectorAll("[data-media-field]").forEach(initMediaField);
-    document.querySelectorAll("[data-rte-view]").forEach(renderMath);
-    renumberAll(document);
+  function init(root) {
+    root.querySelectorAll("[data-rte]").forEach(initEditor);
+    root.querySelectorAll("[data-media-field]").forEach(initMediaField);
+    root.querySelectorAll("[data-rte-view]").forEach(renderMath);
+    renumberAll(root);
   }
+  function boot() { init(document); }
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);
@@ -460,5 +418,5 @@
     boot();
   }
 
-  window.NalarEditor = { renderMath: renderMath, pickMedia: pickMedia, renumber: renumberAll };
+  window.NalarEditor = { init: init, renderMath: renderMath, pickMedia: pickMedia, renumber: renumberAll };
 })();
