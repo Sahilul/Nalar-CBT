@@ -219,6 +219,19 @@ func TestIntegrationRoomMembersMove(t *testing.T) {
 	count(r1, 0)
 	count(r2, 1)
 	count(rx, 1)
+	here, from, err := f.svc.RoomsOfStudents(ctx, r1, []uuid.UUID{f.student})
+	if err != nil || len(here) != 0 || from[f.student] != "R2" {
+		t.Fatalf("penempatan dari R1 = %v %v (%v), mau R2", here, from, err)
+	}
+	if here, from, err = f.svc.RoomsOfStudents(ctx, r2, []uuid.UUID{f.student}); err != nil || !here[f.student] || len(from) != 0 {
+		t.Fatalf("penempatan dari R2 = %v %v (%v), mau di ruang ini", here, from, err)
+	}
+	if got, err := f.svc.AddRoomMembers(ctx, r1, []uuid.UUID{f.student}); err != nil || got.Added != 1 || got.Moved != 1 {
+		t.Fatalf("pindah lewat id = %+v (%v)", got, err)
+	}
+	if got, err := f.svc.AddRoomMembers(ctx, r2, []uuid.UUID{f.student}); err != nil || got.Moved != 1 {
+		t.Fatalf("pindah kembali = %+v (%v)", got, err)
+	}
 	if err := f.svc.RemoveRoomMembers(ctx, r2, []uuid.UUID{f.student}); err != nil {
 		t.Fatal(err)
 	}

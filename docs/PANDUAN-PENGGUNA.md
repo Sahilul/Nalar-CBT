@@ -92,9 +92,11 @@ diimpor tanpa diedit.
    Sesi tiap peserta diisi di form Peserta atau kolom **Kode Sesi** saat impor
    Excel.
 2. Buat **Event** sebagai wadah satu periode ujian, lalu buat **Ruang** di
-   detail event. Isi ruang lewat nomor ujian atau unggah daftar. Satu peserta
+   detail event. Untuk mengisi ruang, klik **Isi peserta** atau
+   **Atur peserta**, tempel nomor ujian (boleh satu kolom dari Excel), klik
+   **Cek peserta**, lalu **Tambahkan**. Bisa juga mengunggah daftar. Satu peserta
    hanya menempati satu ruang per event: menambahkannya ke ruang lain berarti
-   memindahkannya. Untuk melepas peserta, klik **Peserta** di baris ruang,
+   memindahkannya. Untuk melepas peserta, klik **Atur peserta** di kartu ruang,
    centang namanya, lalu **Keluarkan**.
 3. Buat **Jadwal**: pilih event, satu bank soal, tanggal ujian, jam mulai,
    durasi, dan apakah memakai token. Satu jadwal memakai satu bank soal dan

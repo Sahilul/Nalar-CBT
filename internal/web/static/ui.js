@@ -595,7 +595,8 @@
   document.addEventListener("change", function (e) {
     var t = e.target;
     if (!t.matches || !t.matches("[data-select-all], input[type=checkbox][name=ids]")) return;
-    var card = t.closest(".card");
+    // Langkah cek nomor ujian (members.js) menghitung centangnya sendiri.
+    var card = t.closest("[data-gm-result], .card");
     if (!card) return;
     if (t.matches("[data-select-all]")) {
       card.querySelectorAll("tbody tr:not([hidden]) input[type=checkbox][name=ids]").forEach(function (c) { c.checked = t.checked; });

@@ -486,7 +486,16 @@ func (s *EventService) AddRoomMembersByExamNo(ctx context.Context, roomID uuid.U
 	if len(ids) == 0 {
 		return res, nil
 	}
-	err = s.withTx(ctx, func(q *gen.Queries) error {
+	added, err := s.AddRoomMembers(ctx, roomID, ids)
+	res.Added, res.Moved = added.Added, added.Moved
+	return res, err
+}
+
+// AddRoomMembers menempatkan peserta di ruang. Peserta yang sudah di ruang
+// lain pada event yang sama dipindah.
+func (s *EventService) AddRoomMembers(ctx context.Context, roomID uuid.UUID, ids []uuid.UUID) (RoomAddResult, error) {
+	var res RoomAddResult
+	err := s.withTx(ctx, func(q *gen.Queries) error {
 		if err := q.LockRoomsOfSameEvent(ctx, roomID); err != nil {
 			return err
 		}
@@ -499,6 +508,35 @@ func (s *EventService) AddRoomMembersByExamNo(ctx context.Context, roomID uuid.U
 		return err
 	})
 	return res, err
+}
+
+// RoomsOfStudents memeriksa penempatan peserta pada event pemilik roomID: here
+// berisi yang sudah di ruang itu, from nama ruang lain yang ditempati.
+func (s *EventService) RoomsOfStudents(ctx context.Context, roomID uuid.UUID, ids []uuid.UUID) (here map[uuid.UUID]bool, from map[uuid.UUID]string, err error) {
+	here, from = map[uuid.UUID]bool{}, map[uuid.UUID]string{}
+	rows, err := s.pool.Query(ctx, `
+		SELECT m.student_id, r.id, r.name
+		FROM event_rooms t
+		JOIN event_rooms r ON r.event_id = t.event_id
+		JOIN event_room_members m ON m.room_id = r.id
+		WHERE t.id = $1 AND m.student_id = ANY($2)`, roomID, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var student, room uuid.UUID
+		var name string
+		if err := rows.Scan(&student, &room, &name); err != nil {
+			return nil, nil, err
+		}
+		if room == roomID {
+			here[student] = true
+		} else {
+			from[student] = name
+		}
+	}
+	return here, from, rows.Err()
 }
 
 // RemoveRoomMembers mengeluarkan peserta dari ruang.

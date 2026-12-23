@@ -35,6 +35,7 @@ func (a *App) registerEventRoutes(admin fiber.Router) {
 	g.Post("/ruang/:id/hapus", authmw.RequirePerm("event.update"), a.handleRoomDelete)
 	g.Get("/ruang/:id/anggota", authmw.RequirePerm("event.update"), a.handleRoomMembers)
 	g.Post("/ruang/:id/anggota", authmw.RequirePerm("event.update"), a.handleRoomMemberAdd)
+	g.Post("/ruang/:id/anggota/cek", authmw.RequirePerm("event.update"), a.handleRoomMemberCheck)
 	g.Post("/ruang/:id/anggota/hapus", authmw.RequirePerm("event.update"), a.handleRoomMemberRemove)
 	g.Post("/ruang/:id/unggah", authmw.RequirePerm("event.update"), a.handleRoomMemberUpload)
 	g.Get("/:id/kartu", a.handleEventPrintCards)
@@ -333,13 +334,56 @@ func (a *App) handleRoomMemberAdd(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Redirect(paths.Admin+"/event?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
 	}
-	examNos := strings.Split(c.FormValue("exam_nos"), ",")
-	res, err := a.events.AddRoomMembersByExamNo(c.UserContext(), roomID, examNos)
-	if err != nil {
-		return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+	back := paths.Admin + "/event/" + room.EventID.String()
+	ids := collectIDs(c)
+	if len(ids) == 0 {
+		return c.Redirect(back+"?err="+url.QueryEscape("Tidak ada peserta yang dicentang, tidak ada yang ditambahkan."), fiber.StatusSeeOther)
 	}
-	a.audit(c, "event.room.member.add", roomID.String(), map[string]any{"added": res.Added, "moved": res.Moved, "missing": len(res.Missing)})
-	return c.Redirect(paths.Admin+"/event/"+room.EventID.String()+"?ok="+url.QueryEscape(roomAddMessage(res)), fiber.StatusSeeOther)
+	res, err := a.events.AddRoomMembers(c.UserContext(), roomID, ids)
+	if err != nil {
+		return c.Redirect(back+"?err="+url.QueryEscape(eventErrMsg(err)), fiber.StatusSeeOther)
+	}
+	a.audit(c, "event.room.member.add", roomID.String(), map[string]any{"added": res.Added, "moved": res.Moved})
+	return c.Redirect(back+"?ok="+url.QueryEscape(room.Name+": "+roomAddMessage(res)), fiber.StatusSeeOther)
+}
+
+// handleRoomMemberCheck mencocokkan nomor ujian tempelan dengan data peserta
+// dan menandai yang sudah di ruang ini atau akan pindah dari ruang lain.
+func (a *App) handleRoomMemberCheck(c *fiber.Ctx) error {
+	roomID, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return fiber.NewError(fiber.StatusNotFound, "ruang tidak ditemukan")
+	}
+	if _, err := a.events.GetRoom(c.UserContext(), roomID); err != nil {
+		return a.eventNotFound(err)
+	}
+	_, _, _, csrf, ok := a.masterCtx(c, "event")
+	if !ok {
+		return fiber.ErrUnauthorized
+	}
+	nos, dup := splitExamNos(c.FormValue("raw"))
+	if len(nos) == 0 {
+		return modalFail(c, "Tempel minimal satu nomor ujian.")
+	}
+	if len(nos) > maxPasteNos {
+		return modalFail(c, "Maksimal "+strconv.Itoa(maxPasteNos)+" nomor ujian sekali tempel.")
+	}
+	found, err := a.students.BriefByExamNo(c.UserContext(), nos)
+	if err != nil {
+		return err
+	}
+	ids := make([]uuid.UUID, 0, len(found))
+	for _, b := range found {
+		ids = append(ids, b.ID)
+	}
+	here, from, err := a.events.RoomsOfStudents(c.UserContext(), roomID, ids)
+	if err != nil {
+		return err
+	}
+	v := buildMemberCheck(nos, found, here, from)
+	v.Action, v.HereText, v.Duplicates = paths.Admin+"/event/ruang/"+roomID.String()+"/anggota", "sudah di ruang ini", dup
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.MemberCheckPanel(v, csrf))
 }
 
 func roomAddMessage(res service.RoomAddResult) string {

@@ -8,12 +8,13 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
+	"nalar/internal/paths"
 	"nalar/internal/service"
 	"nalar/internal/web"
 )
 
-// maxGroupImportNos membatasi jumlah nomor ujian dalam satu tempelan.
-const maxGroupImportNos = 5000
+// maxPasteNos membatasi jumlah nomor ujian dalam satu tempelan.
+const maxPasteNos = 5000
 
 // splitExamNos memecah teks tempelan (satu kolom Excel, baris, koma, titik
 // koma, atau spasi) menjadi nomor ujian unik sesuai urutan, beserta jumlah
@@ -115,8 +116,8 @@ func (a *App) handleGroupImportCheck(c *fiber.Ctx) error {
 	if len(nos) == 0 {
 		return modalFail(c, "Tempel minimal satu nomor ujian.")
 	}
-	if len(nos) > maxGroupImportNos {
-		return modalFail(c, "Maksimal "+strconv.Itoa(maxGroupImportNos)+" nomor ujian sekali impor.")
+	if len(nos) > maxPasteNos {
+		return modalFail(c, "Maksimal "+strconv.Itoa(maxPasteNos)+" nomor ujian sekali tempel.")
 	}
 	found, err := a.students.BriefByExamNo(c.UserContext(), nos)
 	if err != nil {
@@ -130,22 +131,35 @@ func (a *App) handleGroupImportCheck(c *fiber.Ctx) error {
 	for _, m := range members {
 		inGroup[m.ID] = true
 	}
-	v := web.GroupImportCheckView{GroupID: id.String(), GroupName: name, Duplicates: dup}
+	v := buildMemberCheck(nos, found, inGroup, nil)
+	v.Action, v.HereText, v.Duplicates = paths.Admin+"/group/"+id.String()+"/anggota", "sudah anggota", dup
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return renderHTML(c, web.MemberCheckPanel(v, csrf))
+}
+
+// buildMemberCheck menyusun hasil cek nomor ujian menurut urutan tempelan.
+// here berisi peserta yang sudah ada di tujuan, from nama ruang asal peserta
+// yang akan dipindah.
+func buildMemberCheck(nos []string, found map[string]service.StudentBrief, here map[uuid.UUID]bool, from map[uuid.UUID]string) web.MemberCheckView {
+	var v web.MemberCheckView
 	for _, n := range nos {
 		b, ok := found[n]
 		if !ok {
 			v.Missing = append(v.Missing, n)
 			continue
 		}
-		row := web.GroupImportRow{ID: b.ID.String(), ExamNo: b.ExamNo, Name: b.Name, Major: b.MajorName, Active: b.IsActive}
-		if inGroup[b.ID] {
+		row := web.MemberCheckRow{ID: b.ID.String(), ExamNo: b.ExamNo, Name: b.Name, Major: b.MajorName, Active: b.IsActive}
+		switch {
+		case here[b.ID]:
 			row.Member = true
 			v.AlreadyMember++
-		} else {
+		case from[b.ID] != "":
+			row.From = from[b.ID]
+			v.Moved++
+		default:
 			v.New++
 		}
 		v.Rows = append(v.Rows, row)
 	}
-	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return renderHTML(c, web.GroupImportCheckPanel(v, csrf))
+	return v
 }

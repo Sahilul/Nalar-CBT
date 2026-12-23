@@ -5,25 +5,38 @@ import (
 	"strings"
 )
 
-// GroupImportRow adalah satu peserta hasil pencocokan nomor ujian.
-type GroupImportRow struct {
+// MemberCheckRow adalah satu peserta hasil pencocokan nomor ujian.
+type MemberCheckRow struct {
 	ID     string
 	ExamNo string
 	Name   string
 	Major  string
+	From   string // ruang asal bila peserta akan dipindah
 	Active bool
-	Member bool // sudah anggota group; tidak bisa dicentang
+	Member bool // sudah ada di tujuan; tidak bisa dicentang
 }
 
-// GroupImportCheckView adalah isi langkah 2 modal Impor anggota group.
-type GroupImportCheckView struct {
-	GroupID       string
-	GroupName     string
-	Rows          []GroupImportRow
+// MemberCheckView adalah isi langkah cek setelah menempel nomor ujian, dipakai
+// anggota group dan peserta ruang event.
+type MemberCheckView struct {
+	Action        string // alamat POST ids
+	HereText      string // "sudah anggota" atau "sudah di ruang ini"
+	Rows          []MemberCheckRow
 	Missing       []string
 	Duplicates    int
 	New           int
+	Moved         int
 	AlreadyMember int
+}
+
+func (v MemberCheckView) addable() int { return v.New + v.Moved }
+
+// sentence membesarkan huruf pertama.
+func sentence(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // groupMemberModals adalah modal Tambah (cari + centang) dan modal Impor
@@ -75,7 +88,7 @@ templ groupMemberModals(groupID, groupName string, majors []SelectOption, csrf s
 					<p class="mr-auto font-bold" aria-live="polite"><span class="font-mono font-bold text-slate-900" data-gm-n>0</span> dipilih</p>
 					<button type="button" class="btn" data-gm-close>Batal</button>
 					<button type="submit" class="btn btn-primary" disabled data-gm-submit>
-						Tambahkan <span data-gm-n>0</span> peserta
+						<span>Tambahkan <span data-gm-n>0</span> peserta</span>
 					</button>
 				</div>
 			</form>
@@ -89,15 +102,9 @@ templ groupMemberModals(groupID, groupName string, majors []SelectOption, csrf s
 					@templ.Raw(iconSVG("x", "size-5"))
 				</button>
 			</div>
-			<form method="post" action={ templ.SafeURL(paths.Admin + "/group/" + groupID + "/anggota/impor/cek") } class="imp-body" data-gm-paste>
+			<form method="post" action={ templ.SafeURL(paths.Admin + "/group/" + groupID + "/anggota/impor/cek") } class="imp-body" data-gm-paste data-gm-step>
 				@csrfField(csrf)
-				<div class="alert alert-err mb-4" role="alert" data-gm-err hidden></div>
-				<div class="flex flex-wrap items-end justify-between gap-2">
-					<label class="label" for="gm-raw">Nomor ujian</label>
-					<span class="mb-1.5 text-slate-600" aria-live="polite"><span data-gm-count>0</span> nomor terbaca</span>
-				</div>
-				<textarea id="gm-raw" name="raw" rows="10" required class="field w-full font-mono" placeholder="2026-001&#10;2026-002&#10;2026-003" aria-describedby="gm-raw-hint" data-gm-raw></textarea>
-				<p id="gm-raw-hint" class="mt-1.5 text-sm text-slate-600">Tempel satu kolom dari Excel, atau pisahkan dengan koma, spasi, atau baris baru. Nomor yang sama hanya dihitung sekali. Peserta baru ditambahkan setelah kamu memeriksanya di langkah berikutnya.</p>
+				@pasteNosField("Nomor ujian", "10", "Tempel satu kolom dari Excel, atau pisahkan dengan koma, spasi, atau baris baru. Nomor yang sama hanya dihitung sekali. Peserta baru ditambahkan setelah kamu memeriksanya di langkah berikutnya.")
 				<div class="imp-actions">
 					<button type="button" class="btn" data-gm-close>Batal</button>
 					<button type="submit" class="btn btn-primary" data-gm-check>
@@ -111,13 +118,29 @@ templ groupMemberModals(groupID, groupName string, majors []SelectOption, csrf s
 	</div>
 }
 
-// GroupImportCheckPanel adalah langkah 2 modal Impor: ringkasan, nomor yang
-// tidak ditemukan, dan tabel centang sebelum peserta ditambahkan.
-templ GroupImportCheckPanel(v GroupImportCheckView, csrf string) {
+// pasteNosField adalah kotak tempel nomor ujian beserta penghitungnya.
+templ pasteNosField(label, rows, hint string) {
+	<div class="alert alert-err mb-4" role="alert" data-gm-err hidden></div>
+	<div class="flex flex-wrap items-end justify-between gap-2">
+		<label class="label" for="gm-raw">{ label }</label>
+		<span class="mb-1.5 text-slate-600" aria-live="polite"><span data-gm-count>0</span> nomor terbaca</span>
+	</div>
+	<textarea id="gm-raw" name="raw" rows={ rows } required class="field w-full font-mono" placeholder="2026-001&#10;2026-002&#10;2026-003" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-describedby="gm-raw-hint" data-gm-raw></textarea>
+	<p id="gm-raw-hint" class="mt-1.5 text-sm text-slate-600">{ hint }</p>
+}
+
+// MemberCheckPanel adalah langkah cek: ringkasan, nomor yang tidak ditemukan,
+// dan tabel centang sebelum peserta ditambahkan. Perilaku: members.js.
+templ MemberCheckPanel(v MemberCheckView, csrf string) {
 	<div class="flex flex-wrap items-center gap-2">
-		<span class="badge badge-info">{ fmtInt(v.New) } baru</span>
+		if v.New > 0 || v.Moved == 0 {
+			<span class="badge badge-info">{ fmtInt(v.New) } baru</span>
+		}
+		if v.Moved > 0 {
+			<span class="badge badge-warn">{ fmtInt(v.Moved) } pindah ruang</span>
+		}
 		if v.AlreadyMember > 0 {
-			<span class="badge badge-off">{ fmtInt(v.AlreadyMember) } sudah anggota</span>
+			<span class="badge badge-off">{ fmtInt(v.AlreadyMember) } { v.HereText }</span>
 		}
 		if len(v.Missing) > 0 {
 			<span class="badge badge-err">{ fmtInt(len(v.Missing)) } tidak ditemukan</span>
@@ -133,18 +156,18 @@ templ GroupImportCheckPanel(v GroupImportCheckView, csrf string) {
 			<p class="mt-1 text-sm">Periksa salah ketik, atau tambahkan pesertanya dulu di menu Peserta.</p>
 		</div>
 	}
-	<form method="post" action={ templ.SafeURL(paths.Admin + "/group/" + v.GroupID + "/anggota") } data-gm-confirm>
+	<form method="post" action={ templ.SafeURL(v.Action) } data-gm-confirm>
 		@csrfField(csrf)
 		if len(v.Rows) == 0 {
 			<p class="mt-4 bg-slate-100 p-6 text-center">Tidak ada nomor ujian yang cocok dengan data peserta. Ubah daftar lalu cek lagi.</p>
 		} else {
 			<p class="mt-4 text-sm text-slate-600">Hilangkan centang pada peserta yang tidak ikut, lalu tambahkan.</p>
-			<div class="gm-scroll mt-2">
+			<div class="gm-scroll gm-check mt-2">
 				<table class="min-w-full text-left">
 					<thead>
 						<tr>
 							<th class="w-10">
-								<input type="checkbox" class="chk" checked?={ v.New > 0 } disabled?={ v.New == 0 } aria-label="Centang semua peserta baru" data-gm-all/>
+								<input type="checkbox" class="chk" checked?={ v.addable() > 0 } disabled?={ v.addable() == 0 } aria-label="Centang semua peserta" data-gm-all/>
 							</th>
 							<th>No ujian</th>
 							<th>Nama</th>
@@ -156,7 +179,7 @@ templ GroupImportCheckPanel(v GroupImportCheckView, csrf string) {
 							<tr class={ templ.KV("text-slate-600", r.Member) }>
 								<td>
 									if r.Member {
-										<input type="checkbox" class="chk" checked disabled aria-label={ r.Name + " sudah anggota" }/>
+										<input type="checkbox" class="chk" checked disabled aria-label={ r.Name + " " + v.HereText }/>
 									} else {
 										<input type="checkbox" class="chk" name="ids" value={ r.ID } checked aria-label={ "Tambahkan " + r.Name }/>
 									}
@@ -171,7 +194,9 @@ templ GroupImportCheckPanel(v GroupImportCheckView, csrf string) {
 								<td>
 									<div class="flex flex-wrap gap-1.5">
 										if r.Member {
-											<span class="badge badge-off">Sudah anggota</span>
+											<span class="badge badge-off">{ sentence(v.HereText) }</span>
+										} else if r.From != "" {
+											<span class="badge badge-warn">Pindah dari { r.From }</span>
 										} else {
 											<span class="badge badge-info">Baru</span>
 										}
@@ -191,9 +216,9 @@ templ GroupImportCheckPanel(v GroupImportCheckView, csrf string) {
 				@templ.Raw(iconSVG("chevron", "size-5 rotate-180"))
 				Ubah daftar
 			</button>
-			<button type="submit" class="btn btn-primary" disabled?={ v.New == 0 } data-gm-submit>
+			<button type="submit" class="btn btn-primary" disabled?={ v.addable() == 0 } data-gm-submit>
 				@templ.Raw(iconSVG("plus", "size-5"))
-				Tambahkan <span data-gm-n>{ fmtInt(v.New) }</span> peserta
+				<span>Tambahkan <span data-gm-n>{ fmtInt(v.addable()) }</span> peserta</span>
 			</button>
 		</div>
 	</form>

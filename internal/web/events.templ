@@ -210,8 +210,9 @@ templ roomFields() {
 	</div>
 }
 
-// RoomMembersDialog adalah isi modal peserta satu ruang: tambah lewat nomor
-// ujian atau berkas, dan keluarkan yang tercentang (ui.js data-create-form).
+// RoomMembersDialog adalah isi modal peserta satu ruang: tempel nomor ujian
+// lalu cek (members.js), unggah berkas, dan keluarkan yang tercentang (ui.js
+// data-create-form).
 templ RoomMembersDialog(roomName, roomID string, members []RoomMemberView, csrf string) {
 	<div class="imp imp-lg card" role="dialog" aria-modal="true" aria-labelledby="room-members-title">
 		<div class="imp-head">
@@ -220,25 +221,26 @@ templ RoomMembersDialog(roomName, roomID string, members []RoomMemberView, csrf 
 				@templ.Raw(iconSVG("x", "size-5"))
 			</button>
 		</div>
-		<div class="imp-body">
-			<div class="mb-6 flex flex-wrap items-end gap-2.5">
-				<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + roomID + "/anggota") } class="flex min-w-0 flex-1 basis-80 items-end gap-2.5">
+		<div class="imp-body" data-gm-step>
+			<div class="mb-7">
+				<form id="room-paste" method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + roomID + "/anggota/cek") } data-gm-paste>
 					@csrfField(csrf)
-					<div class="min-w-0 flex-1">
-						<label for="room-nos" class="label">Tambah lewat nomor ujian</label>
-						<input id="room-nos" name="exam_nos" class="field w-full font-mono" placeholder="2026-007, 2026-008" autocomplete="off" aria-describedby="room-nos-h"/>
-					</div>
-					<button type="submit" class="btn btn-primary">Tambahkan</button>
+					@pasteNosField("Tempel nomor ujian", "4", "Tempel satu kolom dari Excel, atau pisahkan dengan koma, spasi, atau baris baru. Peserta yang sudah di ruang lain pada event ini akan dipindah; kamu bisa memeriksanya dulu.")
 				</form>
-				<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + roomID + "/unggah") } enctype="multipart/form-data">
-					@csrfField(csrf)
-					<label class="btn">
-						@templ.Raw(iconSVG("upload", "size-5"))
-						Unggah .txt atau .csv
-						<input type="file" name="file" accept=".txt,.csv" class="sr-only" data-auto-submit/>
-					</label>
-				</form>
-				<p id="room-nos-h" class="hint mt-0! w-full">Pisahkan nomor dengan koma. Peserta yang sudah di ruang lain pada event ini ikut pindah.</p>
+				<div class="mt-3 flex flex-wrap gap-2.5">
+					<button type="submit" form="room-paste" class="btn btn-primary" data-gm-check>
+						Cek peserta
+						@templ.Raw(iconSVG("chevron", "size-5"))
+					</button>
+					<form method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + roomID + "/unggah") } enctype="multipart/form-data">
+						@csrfField(csrf)
+						<label class="btn">
+							@templ.Raw(iconSVG("upload", "size-5"))
+							Unggah .txt atau .csv
+							<input type="file" name="file" accept=".txt,.csv" class="sr-only" data-auto-submit/>
+						</label>
+					</form>
+				</div>
 			</div>
 			<form id="room-remove" method="post" action={ templ.SafeURL(paths.Admin + "/event/ruang/" + roomID + "/anggota/hapus") } data-create-form>
 				@csrfField(csrf)
@@ -280,9 +282,10 @@ templ RoomMembersDialog(roomName, roomID string, members []RoomMemberView, csrf 
 							<span>Keluarkan (<span data-selcount>0</span>)</span>
 						</button>
 					}
-					<button type="button" class="btn btn-primary" data-create-close>Selesai</button>
+					<button type="button" class="btn" data-create-close>Selesai</button>
 				</div>
 			</form>
 		</div>
+		<div class="imp-body" data-gm-result hidden></div>
 	</div>
 }

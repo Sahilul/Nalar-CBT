@@ -1,10 +1,8 @@
-// members.js: modal "Tambah" (cari + centang peserta) dan modal "Impor nomor
-// ujian" (tempel, cek, centang) di halaman Anggota group. Template:
-// internal/web/group_import.templ (groupMemberModals, GroupImportCheckPanel).
+// members.js: tempel nomor ujian lalu cek (Anggota group dan peserta ruang
+// event), serta modal Tambah (cari + centang peserta) di Anggota group.
+// Template: internal/web/group_import.templ dan RoomMembersDialog.
 (function () {
   "use strict";
-
-  if (!document.querySelector("[data-gm-open]")) return;
 
   function $(sel, el) { return (el || document).querySelector(sel); }
   function $$(sel, el) { return Array.prototype.slice.call((el || document).querySelectorAll(sel)); }
@@ -13,6 +11,117 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
+
+  // busy mengunci modal selama menunggu server; atributnya berbeda karena modal
+  // group ditutup di berkas ini dan modal ruang ditutup di ui.js.
+  function setBusy(el, on) {
+    var m = el.closest("[data-gm-modal]"), c = el.closest("[data-create-modal]");
+    if (m) m.toggleAttribute("data-busy", on);
+    if (c) c.toggleAttribute("data-create-busy", on);
+  }
+  function busy(form, btn, text) {
+    setBusy(form, true);
+    btn.disabled = true;
+    btn.textContent = text;
+  }
+
+  // Tempel nomor ujian: tempel, cek, centang, simpan. Satu .imp berisi langkah
+  // tempel [data-gm-step] dan langkah cek [data-gm-result]. Isi modal ruang
+  // dipasang belakangan oleh ui.js, jadi kejadian ditangkap di document.
+  function boxOf(el) { return el.closest && el.closest(".imp"); }
+  function countNos(box) {
+    var seen = {}, n = 0;
+    // Aturan pecah sama dengan splitExamNos di server.
+    $("[data-gm-raw]", box).value.split(/[\s,;]+/).forEach(function (v) {
+      v = v.replace(/^["']+|["']+$/g, "").toUpperCase();
+      if (v && !seen[v]) { seen[v] = 1; n++; }
+    });
+    $("[data-gm-count]", box).textContent = n;
+  }
+  function pasteErr(box, msg) {
+    var el = $("[data-gm-err]", box);
+    el.textContent = msg || "";
+    el.hidden = !msg;
+  }
+  function showPaste(box) {
+    var result = $("[data-gm-result]", box);
+    result.hidden = true;
+    result.innerHTML = "";
+    $("[data-gm-step]", box).hidden = false;
+    $("[data-gm-raw]", box).focus();
+  }
+  function pasteReset(box) {
+    $("[data-gm-paste]", box).reset();
+    pasteErr(box, "");
+    countNos(box);
+    showPaste(box);
+  }
+  function resultSync(box) {
+    var f = $("[data-gm-confirm]", box);
+    if (!f) return;
+    var boxes = $$("input[name=ids]", f);
+    var on = boxes.filter(function (b) { return b.checked; }).length;
+    $$("[data-gm-n]", f).forEach(function (el) { el.textContent = on; });
+    $("[data-gm-submit]", f).disabled = on === 0;
+    var all = $("[data-gm-all]", f);
+    if (all && boxes.length) { all.checked = on === boxes.length; all.indeterminate = on > 0 && on < boxes.length; }
+  }
+  function checkNos(form) {
+    var box = boxOf(form), btn = $("[data-gm-check]", box), label = btn.innerHTML;
+    pasteErr(box, "");
+    busy(form, btn, "Mengecek...");
+    function done() { setBusy(form, false); btn.disabled = false; btn.innerHTML = label; }
+    fetch(form.action, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-Nalar-Modal": "1" },
+      body: new URLSearchParams(new FormData(form))
+    }).then(function (r) {
+      var ct = r.headers.get("Content-Type") || "";
+      if (ct.indexOf("application/json") >= 0) {
+        return r.json().then(function (j) { pasteErr(box, j.error || "Gagal mengecek nomor ujian."); done(); });
+      }
+      if (!r.ok) { pasteErr(box, "Sesi berakhir atau server bermasalah. Muat ulang halaman lalu coba lagi."); done(); return; }
+      return r.text().then(function (html) {
+        done();
+        var result = $("[data-gm-result]", box);
+        result.innerHTML = html;
+        $("[data-gm-step]", box).hidden = true;
+        result.hidden = false;
+        resultSync(box);
+        var first = $("input[name=ids], [data-gm-back]", result);
+        if (first) first.focus();
+      });
+    }).catch(function () {
+      pasteErr(box, "Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.");
+      done();
+    });
+  }
+  document.addEventListener("input", function (e) {
+    if (e.target.matches && e.target.matches("[data-gm-raw]")) countNos(boxOf(e.target));
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-gm-back]");
+    if (b) showPaste(boxOf(b));
+  });
+  document.addEventListener("change", function (e) {
+    var f = e.target.closest && e.target.closest("[data-gm-confirm]");
+    if (!f) return;
+    if (e.target.matches("[data-gm-all]")) {
+      $$("input[name=ids]", f).forEach(function (b) { b.checked = e.target.checked; });
+    }
+    resultSync(boxOf(f));
+  });
+  document.addEventListener("submit", function (e) {
+    var f = e.target;
+    if (!f.matches) return;
+    if (f.matches("[data-gm-paste]")) { e.preventDefault(); checkNos(f); return; }
+    if (!f.matches("[data-gm-confirm]")) return;
+    if (!$$("input[name=ids]:checked", f).length) { e.preventDefault(); return; }
+    busy(f, $("[data-gm-submit]", f), "Menyimpan...");
+  });
+
+  if (!$("[data-gm-open]")) return;
 
   // Buka/tutup modal.
   var cur = null, opener = null;
@@ -23,7 +132,7 @@
     opener = btn;
     m.classList.remove("hidden");
     document.body.style.overflow = "hidden";
-    if (name === "tambah") addReset(); else pasteReset();
+    if (name === "tambah") addReset(); else pasteReset($(".imp", m));
   }
   function close() {
     if (!cur || cur.hasAttribute("data-busy")) return;
@@ -51,12 +160,6 @@
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
-  function busy(form, btn, text) {
-    cur.setAttribute("data-busy", "");
-    btn.disabled = true;
-    btn.textContent = text;
-  }
-
   // Modal Tambah: cari peserta, centang, simpan.
   var addForm = $("[data-gm-add]");
   var picked = {}; // id -> true, bertahan saat pencarian diganti
@@ -150,95 +253,6 @@
         return '<input type="hidden" name="ids" value="' + esc(id) + '">';
       }).join("");
       busy(addForm, $("[data-gm-submit]", addForm), "Menyimpan...");
-    });
-  }
-
-  // Modal Impor: tempel nomor ujian, cek, centang, simpan.
-  var paste = $("[data-gm-paste]");
-  var result = $("[data-gm-result]");
-  function countNos() {
-    var seen = {}, n = 0;
-    // Aturan pecah sama dengan splitExamNos di server.
-    $("[data-gm-raw]", paste).value.split(/[\s,;]+/).forEach(function (v) {
-      v = v.replace(/^["']+|["']+$/g, "");
-      if (v && !seen[v]) { seen[v] = 1; n++; }
-    });
-    $("[data-gm-count]", paste).textContent = n;
-  }
-  function pasteErr(msg) {
-    var box = $("[data-gm-err]", paste);
-    box.textContent = msg || "";
-    box.hidden = !msg;
-  }
-  function showPaste() {
-    result.hidden = true;
-    result.innerHTML = "";
-    paste.hidden = false;
-    $("[data-gm-raw]", paste).focus();
-  }
-  function pasteReset() {
-    paste.reset();
-    pasteErr("");
-    countNos();
-    showPaste();
-  }
-  function resultSync() {
-    var f = $("[data-gm-confirm]", result);
-    if (!f) return;
-    var boxes = $$("input[name=ids]", f);
-    var on = boxes.filter(function (b) { return b.checked; }).length;
-    $$("[data-gm-n]", f).forEach(function (el) { el.textContent = on; });
-    $("[data-gm-submit]", f).disabled = on === 0;
-    var all = $("[data-gm-all]", f);
-    if (all && boxes.length) { all.checked = on === boxes.length; all.indeterminate = on > 0 && on < boxes.length; }
-  }
-  if (paste) {
-    $("[data-gm-raw]", paste).addEventListener("input", countNos);
-    paste.addEventListener("submit", function (e) {
-      e.preventDefault();
-      pasteErr("");
-      var btn = $("[data-gm-check]", paste), label = btn.innerHTML;
-      busy(paste, btn, "Mengecek...");
-      function done() { cur && cur.removeAttribute("data-busy"); btn.disabled = false; btn.innerHTML = label; }
-      fetch(paste.action, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "X-Nalar-Modal": "1" },
-        body: new URLSearchParams(new FormData(paste))
-      }).then(function (r) {
-        var ct = r.headers.get("Content-Type") || "";
-        if (ct.indexOf("application/json") >= 0) {
-          return r.json().then(function (j) { pasteErr(j.error || "Gagal mengecek nomor ujian."); done(); });
-        }
-        if (!r.ok) { pasteErr("Sesi berakhir atau server bermasalah. Muat ulang halaman lalu coba lagi."); done(); return; }
-        return r.text().then(function (html) {
-          done();
-          result.innerHTML = html;
-          paste.hidden = true;
-          result.hidden = false;
-          resultSync();
-          var first = $("input[name=ids], [data-gm-back]", result);
-          if (first) first.focus();
-        });
-      }).catch(function () {
-        pasteErr("Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.");
-        done();
-      });
-    });
-    result.addEventListener("click", function (e) {
-      if (e.target.closest("[data-gm-back]")) showPaste();
-    });
-    result.addEventListener("change", function (e) {
-      var f = $("[data-gm-confirm]", result);
-      if (e.target.matches("[data-gm-all]")) {
-        $$("input[name=ids]", f).forEach(function (b) { b.checked = e.target.checked; });
-      }
-      resultSync();
-    });
-    result.addEventListener("submit", function (e) {
-      var f = e.target;
-      if (!$$("input[name=ids]:checked", f).length) { e.preventDefault(); return; }
-      busy(f, $("[data-gm-submit]", f), "Menyimpan...");
     });
   }
 })();

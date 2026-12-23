@@ -3073,6 +3073,44 @@
 :is(.adm-main, .imp) .gm-scroll table tbody tr.is-sel {
   background: var(--tipis);
 }
+/* Hasil cek nomor ujian di HP: keterangan turun ke bawah nama. */
+@media (max-width: 479px) {
+  .imp .gm-check table,
+  .imp .gm-check :is(thead, tbody) {
+    display: block;
+  }
+  .imp .gm-check tr {
+    display: grid;
+    grid-template-columns: 2.75rem auto 1fr;
+  }
+  .imp .gm-check thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .imp .gm-check th {
+    width: auto;
+  }
+  .imp .gm-check th:last-child {
+    display: none;
+  }
+  .imp .gm-check td:first-child {
+    grid-row: 1 / span 2;
+  }
+  .imp .gm-check td {
+    border-bottom: 0;
+  }
+  .imp .gm-check tbody tr {
+    border-bottom: 1px solid var(--garis);
+  }
+  .imp .gm-check td:last-child {
+    grid-column: 2 / -1;
+    padding-top: 0;
+  }
+  [data-gm-result] .imp-actions {
+    grid-template-columns: 1fr;
+  }
+}
 .imp-file {
   margin-bottom: 0.75rem;
   font-size: 0.9375rem;

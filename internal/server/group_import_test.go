@@ -3,7 +3,26 @@ package server
 import (
 	"reflect"
 	"testing"
+
+	"github.com/google/uuid"
+
+	"nalar/internal/service"
 )
+
+// Urutan tempelan dipertahankan; peserta di ruang lain ditandai pindah.
+func TestBuildMemberCheck(t *testing.T) {
+	a, b, c := uuid.New(), uuid.New(), uuid.New()
+	found := map[string]service.StudentBrief{
+		"A1": {ID: a, ExamNo: "A1"}, "A2": {ID: b, ExamNo: "A2"}, "A3": {ID: c, ExamNo: "A3"},
+	}
+	v := buildMemberCheck([]string{"A3", "X9", "A1", "A2"}, found, map[uuid.UUID]bool{a: true}, map[uuid.UUID]string{b: "Ruang 2"})
+	if v.New != 1 || v.Moved != 1 || v.AlreadyMember != 1 || !reflect.DeepEqual(v.Missing, []string{"X9"}) {
+		t.Fatalf("hitungan salah: %+v", v)
+	}
+	if len(v.Rows) != 3 || v.Rows[0].ExamNo != "A3" || !v.Rows[1].Member || v.Rows[2].From != "Ruang 2" {
+		t.Fatalf("baris salah: %+v", v.Rows)
+	}
+}
 
 func TestSplitExamNos(t *testing.T) {
 	cases := []struct {

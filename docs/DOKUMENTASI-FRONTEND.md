@@ -614,8 +614,9 @@ Kegiatan ujian.
 - **Isian form**: `code`, `name`, `starts_on`, `ends_on`, `description`, `is_active`.
 
 **Detail event** berisi daftar ruang (Nama, Lokasi, Kapasitas, Peserta) dengan aksi tambah
-ruang, hapus ruang, lihat dan keluarkan peserta, tambah peserta lewat nomor ujian dipisah
-koma, dan unggah daftar `.txt` atau `.csv`. Ada tautan ke Kartu ujian dan Administrasi event itu.
+ruang, hapus ruang, lihat dan keluarkan peserta, tempel daftar nomor ujian lalu periksa hasilnya (baru, pindah
+dari ruang lain, sudah di ruang ini, tidak ditemukan) seperti di Anggota group, dan unggah
+daftar `.txt` atau `.csv`. Ada tautan ke Kartu ujian dan Administrasi event itu.
 
 | Metode | Alamat | Izin | Keterangan |
 |---|---|---|---|
@@ -626,7 +627,8 @@ koma, dan unggah daftar `.txt` atau `.csv`. Ada tautan ke Kartu ujian dan Admini
 | POST | `/event/hapus` | event.delete | `ids` |
 | POST | `/event/:id/ruang` | event.update | `name`, `capacity`, `location` |
 | POST | `/event/ruang/:id/hapus` | event.update | Hapus ruang |
-| GET, POST | `/event/ruang/:id/anggota` | event.update | GET modal peserta; POST `exam_nos` |
+| GET, POST | `/event/ruang/:id/anggota` | event.update | GET modal peserta; POST `ids` |
+| POST | `/event/ruang/:id/anggota/cek` | event.update | `raw` (tempelan nomor ujian); balasan panel centang |
 | POST | `/event/ruang/:id/anggota/hapus` | event.update | `ids` |
 | POST | `/event/ruang/:id/unggah` | event.update | `file` |
 
