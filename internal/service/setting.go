@@ -86,7 +86,8 @@ type Shortcut struct {
 
 // SettingService mengelola setting bertipe.
 type SettingService struct {
-	q *gen.Queries
+	q      *gen.Queries
+	recent recentCache[string, string]
 }
 
 // NewSettingService membuat SettingService.
@@ -135,6 +136,11 @@ func (s *SettingService) Get(ctx context.Context, key string) (string, error) {
 	return row.Value, nil
 }
 
+// Recent seperti Get, tetapi boleh setua recentTTL.
+func (s *SettingService) Recent(ctx context.Context, key string) (string, error) {
+	return s.recent.load(key, func() (string, error) { return s.Get(ctx, key) })
+}
+
 // GetBool mengambil nilai boolean setting.
 func (s *SettingService) GetBool(ctx context.Context, key string) bool {
 	v, err := s.Get(ctx, key)
@@ -168,7 +174,11 @@ func (s *SettingService) Save(ctx context.Context, key, value string, by uuid.UU
 	if by != uuid.Nil {
 		uid = pgtype.UUID{Bytes: by, Valid: true}
 	}
-	return s.q.UpsertSetting(ctx, gen.UpsertSettingParams{Key: key, Value: value, UpdatedBy: uid})
+	if err := s.q.UpsertSetting(ctx, gen.UpsertSettingParams{Key: key, Value: value, UpdatedBy: uid}); err != nil {
+		return err
+	}
+	s.recent.drop(key)
+	return nil
 }
 
 // SaveMany menyimpan banyak setting sekaligus.

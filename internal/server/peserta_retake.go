@@ -34,6 +34,10 @@ func (a *App) retakeInfo(c *fiber.Ctx, cfg service.ScheduleConfig, att service.A
 	if !a.retakeApplies(c, cfg) {
 		return nil
 	}
+	return retakeData(cfg, att)
+}
+
+func retakeData(cfg service.ScheduleConfig, att service.Attempt) fiber.Map {
 	m := fiber.Map{
 		"kkm":         cfg.KKM,
 		"max_retakes": cfg.MaxRetakes,

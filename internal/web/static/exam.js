@@ -29,6 +29,7 @@
     deadline: 0,
     tick: null,
     poll: null,
+    polledAt: 0,      // cek status terakhir; performance.now() supaya tidak terpengaruh jam HP yang diubah
     broadcastAt: "",
     blurCount: 0,
     finishing: false,
@@ -1133,10 +1134,15 @@
       S.pita = {};
       S.audio = {};
       S.broadcastAt = "";
+      S.polledAt = performance.now();
       mergeQueue();
       applyStatus(st, true);
       S.tick = setInterval(tick, 1000);
-      S.poll = setInterval(pollStatus, 15000);
+      S.poll = setInterval(function () {
+        // Saat mengerjakan cukup sekitar 30 detik sekali. Layar jeda dan blokir menunggu pengawas, jadi tetap 15 detik.
+        if (S.status === "in_progress" && !S.offline && performance.now() - S.polledAt < 16000) return;
+        pollStatus();
+      }, 15000);
       flushQueue();
       checkFullscreen();
     });
@@ -1422,6 +1428,7 @@
   }
 
   function pollStatus() {
+    S.polledAt = performance.now();
     api("GET", "/status").then(function (st) {
       if (!S.tick) return; // sudah keluar dari layar ujian
       if (st._status === 401) { stopLoops(); showLogin("Login kamu sudah berakhir. Masuk lagi untuk melanjutkan."); return; }

@@ -1097,7 +1097,7 @@ Antrean harus kosong sebelum mengumpulkan dan sebelum keluar.
 ### 10.6 Waktu
 
 - Hitung dari `remaining_sec` dan `server_time`, bukan jam perangkat.
-- Ambil `/status` tiap 15 detik untuk menangkap tambahan waktu, jeda, blokir, dan pesan.
+- Ambil `/status` tiap 30 detik selama mengerjakan, dan tiap 15 detik saat dijeda, diblokir, pindah bagian, atau koneksi putus, untuk menangkap tambahan waktu, jeda, blokir, dan pesan. Setelan jadwal di jawabannya boleh terlambat 5 detik.
 - Saat waktu habis, kumpulkan otomatis dengan `auto: true`.
 - Waktu tetap berjalan walau siswa keluar atau menutup aplikasi. Ini disengaja.
 

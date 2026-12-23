@@ -38,8 +38,12 @@ func RequestIDFrom(c *fiber.Ctx) string {
 	return ""
 }
 
-// Logger mencatat satu baris log JSON per request berisi id, method, path,
-// status, dan durasi. Logger diambil dari slog.Default().
+// slowRequest adalah lama permintaan berhasil yang tetap dicatat.
+const slowRequest = time.Second
+
+// Logger mencatat permintaan yang gagal (status 400 ke atas) atau lambat:
+// id, method, path, status, dan durasi. Permintaan lain hanya dicatat pada
+// LOG_LEVEL debug, karena saat ujian ramai ada ratusan per detik.
 func Logger() fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		start := time.Now()
@@ -53,20 +57,30 @@ func Logger() fiber.Handler {
 				status = fiber.StatusInternalServerError
 			}
 		}
+		took := time.Since(start)
+		level := slog.LevelDebug
+		switch {
+		case err != nil:
+			level = slog.LevelError
+		case status >= fiber.StatusBadRequest || took >= slowRequest:
+			level = slog.LevelInfo
+		}
+		log := logx.FromContext(c.UserContext())
+		if !log.Enabled(c.UserContext(), level) {
+			return err
+		}
 		attrs := []any{
 			slog.String("request_id", RequestIDFrom(c)),
 			slog.String("method", c.Method()),
 			slog.String("path", c.Path()),
 			slog.Int("status", status),
-			slog.Duration("duration", time.Since(start)),
+			slog.Duration("duration", took),
 			slog.String("ip", c.IP()),
 		}
 		if err != nil {
 			attrs = append(attrs, slog.String("error", err.Error()))
-			logx.FromContext(c.UserContext()).Error("request", attrs...)
-		} else {
-			logx.FromContext(c.UserContext()).Info("request", attrs...)
 		}
+		log.Log(c.UserContext(), level, "request", attrs...)
 		return err
 	}
 }

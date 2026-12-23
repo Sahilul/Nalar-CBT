@@ -54,6 +54,7 @@ type ExamService struct {
 	pool   *pgxpool.Pool
 	store  *exam.Store
 	pidx   paketIndexCache
+	recent recentCache[uuid.UUID, ScheduleView]
 	notify func(ctx context.Context, attemptID uuid.UUID)
 }
 
@@ -713,6 +714,25 @@ func (s *ExamService) GetScheduleConfig(ctx context.Context, scheduleID uuid.UUI
 		MaxRetakes:    row.MaxRetakes,
 		AIGrading:     row.AiGrading,
 	}, nil
+}
+
+// ScheduleView adalah setelan jadwal untuk ditampilkan ke siswa.
+type ScheduleView struct {
+	ScheduleConfig
+	Retake bool // hasil RetakeApplies
+}
+
+// RecentScheduleView mengambil setelan jadwal yang boleh setua recentTTL.
+// Hanya untuk tampilan; pemeriksaan aturan memakai GetScheduleConfig.
+func (s *ExamService) RecentScheduleView(ctx context.Context, scheduleID uuid.UUID) (ScheduleView, error) {
+	return s.recent.load(scheduleID, func() (ScheduleView, error) {
+		cfg, err := s.GetScheduleConfig(ctx, scheduleID)
+		if err != nil {
+			return ScheduleView{}, err
+		}
+		retake, err := s.RetakeApplies(ctx, cfg)
+		return ScheduleView{ScheduleConfig: cfg, Retake: retake}, err
+	})
 }
 
 // Placement adalah sesi dan ruang peserta untuk satu jadwal.

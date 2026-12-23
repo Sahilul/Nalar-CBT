@@ -156,7 +156,7 @@ func minTimeMessage(openAt, now time.Time) string {
 // exam.finish_text, atau teks bawaan dari env bila kosong.
 func (a *App) finishText(c *fiber.Ctx) string {
 	if a.settings != nil {
-		if v, err := a.settings.Get(c.UserContext(), "exam.finish_text"); err == nil && strings.TrimSpace(v) != "" {
+		if v, err := a.settings.Recent(c.UserContext(), "exam.finish_text"); err == nil && strings.TrimSpace(v) != "" {
 			return v
 		}
 	}

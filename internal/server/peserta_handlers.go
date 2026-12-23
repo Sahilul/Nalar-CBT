@@ -952,9 +952,12 @@ func (a *App) handlePesertaStatus(c *fiber.Ctx) error {
 	transitionLeft := int64(0)
 	var openAt *time.Time
 	var retake fiber.Map
-	if cfg, cerr := a.exams.GetScheduleConfig(c.UserContext(), att.ScheduleID); cerr == nil {
+	if cfg, cerr := a.exams.RecentScheduleView(c.UserContext(), att.ScheduleID); cerr != nil {
+		a.log.Warn("setelan jadwal gagal dibaca", "err", cerr, "schedule", att.ScheduleID)
+	} else {
 		showResult, allowVoid = cfg.ShowResult, cfg.AllowVoid
-		if retake = a.retakeInfo(c, cfg, att); retake != nil {
+		if cfg.Retake {
+			retake = retakeData(cfg.ScheduleConfig, att)
 			showResult = true // ulang otomatis selalu menampilkan nilai
 		}
 		openAt = submitOpenAt(att.StartedAt, cfg.MinSubmitMin)

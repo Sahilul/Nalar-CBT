@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -76,6 +77,42 @@ func TestLoggerWritesJSON(t *testing.T) {
 	}
 	if entry["path"] != "/log" {
 		t.Errorf("path = %v, want /log", entry["path"])
+	}
+}
+
+func TestLoggerSkipsOrdinaryRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		wait   time.Duration
+		want   bool
+	}{
+		{"berhasil", fiber.StatusOK, 0, false},
+		{"dialihkan", fiber.StatusSeeOther, 0, false},
+		{"ditolak", fiber.StatusConflict, 0, true},
+		{"gagal", fiber.StatusInternalServerError, 0, true},
+		{"lambat", fiber.StatusOK, slowRequest, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&buf, nil))
+			app := fiber.New()
+			app.Use(func(c *fiber.Ctx) error {
+				c.SetUserContext(logx.WithLogger(c.UserContext(), logger))
+				return c.Next()
+			})
+			app.Use(Logger())
+			app.Get("/x", func(c *fiber.Ctx) error {
+				time.Sleep(tc.wait)
+				return c.SendStatus(tc.status)
+			})
+			if _, err := app.Test(httptest.NewRequest("GET", "/x", nil), 5000); err != nil {
+				t.Fatalf("app.Test() error = %v", err)
+			}
+			if got := buf.Len() > 0; got != tc.want {
+				t.Errorf("tercatat = %v, want %v (%q)", got, tc.want, buf.String())
+			}
+		})
 	}
 }
 
