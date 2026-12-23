@@ -7,6 +7,16 @@ Target: **100.000 peserta serentak**, Linux container.
 - Daftar task & DoD: [docs/TASKS.md](docs/TASKS.md)
 - Spesifikasi perilaku: [docs/spec/](docs/spec/)
 
+## Pasang di VPS baru
+
+Untuk VPS Linux (disarankan Ubuntu 24.04) yang belum berisi situs lain. Tempel di terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Sahilul/Nalar-CBT/main/installer/pasang.sh | sudo bash
+```
+
+Skrip ini memasang Docker, mengunduh image Nalar, lalu menampilkan alamat `http://IP-server`. Buka alamat itu dan isi **Setup awal**. Setelah itu server dikelola dengan perintah `nalar`: restart, hidupkan, matikan, status, update, cadangan, password admin, domain, dan log. Rinciannya di [docs/PANDUAN-DEPLOY.md](docs/PANDUAN-DEPLOY.md#15-pasang-di-satu-vps-dengan-perintah-nalar).
+
 ## Stack
 
 | Lapisan | Pilihan |
@@ -20,6 +30,22 @@ Target: **100.000 peserta serentak**, Linux container.
 | Exam client | TypeScript (Vite), di-embed ke binary |
 
 ## Development (Docker)
+
+Ambil dan jalankan kodenya:
+
+```sh
+git clone https://github.com/Sahilul/Nalar-CBT.git
+cd Nalar-CBT
+make up
+```
+
+Setelah menyala, buka `http://localhost:9989`.
+
+Kerjakan perubahan di branch sendiri (atau fork), lalu kirim pull request ke
+`main`. Jangan push langsung ke `main` atau `tampilan-baru`: `main` dipakai untuk
+membangun rilis, dan `tampilan-baru` bisa langsung terpasang di situs. Menu,
+peran, dan API untuk mengerjakan tampilan ada di
+[docs/DOKUMENTASI-FRONTEND.md](docs/DOKUMENTASI-FRONTEND.md).
 
 Host hanya butuh `docker` + `make`. Semua perintah Go/sqlc/templ/goose dijalankan
 di container `tools` (lihat PLAN §2.2a).
@@ -35,16 +61,6 @@ make reset   # hapus volume data dev
 
 Port dev: app `9989`, Postgres `5435`, PgBouncer `6435`, Redis `6380`,
 MinIO `9010` (API) / `9011` (console).
-
-## Pasang di VPS baru
-
-Untuk VPS Linux (disarankan Ubuntu 24.04) yang belum berisi situs lain. Tempel di terminal:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/Sahilul/nalar-installer/main/pasang.sh | sudo bash
-```
-
-Skrip ini memasang Docker, mengunduh image Nalar, lalu menampilkan alamat `http://IP-server`. Buka alamat itu dan isi **Setup awal**. Setelah itu server dikelola dengan perintah `nalar`: restart, hidupkan, matikan, status, update, cadangan, password admin, domain, dan log. Rinciannya di [docs/PANDUAN-DEPLOY.md](docs/PANDUAN-DEPLOY.md#15-pasang-di-satu-vps-dengan-perintah-nalar).
 
 ## Deploy ke Dokploy
 

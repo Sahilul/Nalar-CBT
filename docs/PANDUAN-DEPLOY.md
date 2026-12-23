@@ -289,7 +289,7 @@ Berkasnya ada di folder `installer/`:
 
 | Berkas | Isi |
 |---|---|
-| `pasang.sh` | pemasang yang ditempel di terminal; salinannya ada di repo publik `nalar-installer` |
+| `pasang.sh` | pemasang yang ditempel di terminal; perintahnya ada di [README](../README.md#pasang-di-vps-baru) |
 | `nalar` | menu pengelola, dipasang ke `/usr/local/bin/nalar` |
 | `compose.yml` | app, worker, Postgres, Redis, dan Caddy sebagai pintu masuk |
 
@@ -320,4 +320,4 @@ Setelah dipasang, situs dibuka lewat `http://IP` dan `COOKIE_SECURE=false`, kare
 
 ### 15.3 Rilis
 
-Setiap push ke `main` yang lulus CI membangun image `ghcr.io/sahilul/nalar-cbt:latest` (amd64 dan arm64) lewat `.github/workflows/rilis.yml`. Server memasangnya saat `nalar update` dijalankan. Bila `pasang.sh` berubah, salin juga ke repo `nalar-installer`.
+Setiap push ke `main` yang lulus CI membangun image `ghcr.io/sahilul/nalar-cbt:latest` (amd64 dan arm64) lewat `.github/workflows/rilis.yml`. Server memasangnya saat `nalar update` dijalankan. `pasang.sh` diambil langsung dari `main`, jadi perubahannya berlaku begitu di-push. Paket image itu harus publik supaya VPS bisa mengunduhnya tanpa login.
