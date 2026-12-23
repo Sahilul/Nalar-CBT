@@ -2102,12 +2102,13 @@
   function optImage(id) { return id ? '<img src="' + media(id) + '" alt="Gambar pilihan">' : ""; }
 
   // optionList menggambar pilihan ganda. Input aslinya tetap ada di dalam
-  // label, jadi keyboard dan pembaca layar bekerja seperti biasa.
+  // label, jadi keyboard dan pembaca layar bekerja seperti biasa. Hurufnya
+  // mengikuti urutan tampil; value tetap kunci asli, karena opsi bisa diacak.
   function optionList(type, opts, isOn) {
-    return '<div class="opsi' + (allImageOptions(opts) ? " opsi-gambar" : "") + '">' + opts.map(function (o) {
+    return '<div class="opsi' + (allImageOptions(opts) ? " opsi-gambar" : "") + '">' + opts.map(function (o, i) {
       var on = isOn(o.key);
       return '<label class="opt' + (type === "checkbox" ? " opt-kotak" : "") + (on ? " is-on" : "") + '"><input type="' + type + '" name="q" value="' + esc(o.key) + '"' + (on ? " checked" : "") + ' class="sr">' +
-        '<span class="bulat">' + esc(o.key) + '</span><span class="opt-teks rte-view">' + (o.text || "") + optImage(o.media_id) + "</span></label>";
+        '<span class="bulat">' + String.fromCharCode(65 + i) + '</span><span class="opt-teks rte-view">' + (o.text || "") + optImage(o.media_id) + "</span></label>";
     }).join("") + "</div>";
   }
 

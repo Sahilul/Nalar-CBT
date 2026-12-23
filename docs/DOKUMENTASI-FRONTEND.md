@@ -1053,6 +1053,7 @@ Durasi, jumlah bagian, ruang, sesi, batas minimal pengumpulan, dan isian token b
 
 - **Kepala**: nama ujian, sisa waktu (merah saat tersisa 5 menit atau kurang), status simpan dan koneksi.
 - **Soal**: satu soal per layar, tombol sebelumnya dan berikutnya, ragu-ragu, bilah progres.
+- **Huruf pilihan** (A, B, C, ...) mengikuti urutan tampil, bukan `key`, karena opsi bisa diacak. Yang dikirim ke server tetap `key`.
 - **Daftar nomor**: terjawab, ragu, kosong, sedang dibuka.
 - **Ukuran huruf**: enam tingkat, pilihan diingat.
 - **Pesan pengawas**: banner dari `broadcast` pada `/status`.
