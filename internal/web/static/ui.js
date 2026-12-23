@@ -66,6 +66,7 @@
     sel.setAttribute("aria-hidden", "true");
 
     var dd = { wrap: wrap, btn: btn, sel: sel, active: -1 };
+    sel._ddBtn = btn;
 
     // Pilih banyak: semua pilihan tampil sebagai chip yang membungkus ke
     // baris berikutnya, bukan "N dipilih".
@@ -160,6 +161,10 @@
       btn.setAttribute("aria-expanded", "true");
       var r = btn.getBoundingClientRect();
       wrap.classList.toggle("dd-up", window.innerHeight - r.bottom < 260 && r.top > 260);
+      // Geser ke kiri bila daftar melewati tepi kanan layar.
+      pop.style.left = "";
+      var over = pop.getBoundingClientRect().right - document.documentElement.clientWidth + 8;
+      if (over > 0) pop.style.left = -over + "px";
       openDD = dd;
       var its = items();
       var si = its.findIndex(function (el) { return el.classList.contains("dd-sel"); });
@@ -304,8 +309,19 @@
     }
   });
 
+  // Klik di dalam <label> diteruskan browser ke select asli dan membuka menu
+  // bawaannya. Ditahan di sini; klik tulisan label memfokus dropdown kustom.
+  // Fase capture: memilih opsi membangun ulang daftar sehingga targetnya lepas.
   document.addEventListener("click", function (e) {
-    if (openDD && !openDD.wrap.contains(e.target)) closeOpen();
+    var l = e.target.closest && e.target.closest("label");
+    var btn = l && l.control && l.control._ddBtn;
+    if (!btn || e.target.closest("a, button, input, select, textarea")) return;
+    e.preventDefault();
+    if (!btn.parentNode.contains(e.target)) btn.focus();
+  }, true);
+  // composedPath: chip yang diklik sudah diganti saat daftar dibuka.
+  document.addEventListener("click", function (e) {
+    if (openDD && e.composedPath().indexOf(openDD.wrap) < 0) closeOpen();
   });
   window.addEventListener("resize", closeOpen);
 
