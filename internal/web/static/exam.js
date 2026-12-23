@@ -2580,6 +2580,12 @@
     recordBlur("", kind);
   }
 
+  // Di iPhone dan iPad semua browser memakai WebKit, dan di sana fokus halaman
+  // hanya mengikuti keyboard: hilang begitu keyboard ditutup, tetapi tidak
+  // berubah saat panel notifikasi ditarik. Fokus tidak dipakai di perangkat
+  // itu; yang dihitung hanya halaman tersembunyi dan keluar layar penuh.
+  var IOS = !!(window.CSS && CSS.supports && CSS.supports("-webkit-touch-callout", "none"));
+
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "hidden") {
       // Fokus sudah hilang dan tercatat (mis. dari panel notifikasi lalu
@@ -2589,6 +2595,8 @@
       onLeave("tersembunyi");
       return;
     }
+    // Di iOS fokus belum tentu kembali sebelum layar diketuk.
+    if (IOS) focusBack();
     // Kembali dari pemilih gambar: change/cancel biasanya sudah mereset; ini cadangan.
     if (S.picking) setTimeout(function () { S.picking = 0; }, 1000);
   });
@@ -2606,7 +2614,7 @@
   // Layar ujian tidak memakai <select>, yang popup bawaannya bisa mengambil
   // fokus, jadi tidak ada jendela sah yang mengambil fokus.
   function focusLost() {
-    if (S.away || S.status !== "in_progress" || !S.tick) return;
+    if (IOS || S.away || S.status !== "in_progress" || !S.tick) return;
     // Kedipan fokus saat keyboard muncul, atau fokus dilaporkan hilang
     // padahal siswa sedang mengetik: periksa lagi setelah masa tenggang.
     // Hanya fokus yang tetap hilang yang dihitung.

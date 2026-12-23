@@ -1118,7 +1118,7 @@ Kejadian dilaporkan ke `POST /api/peserta/blur`. Server yang menghitung dan memb
 | Kejadian | Cara mendeteksi |
 |---|---|
 | Pindah tab atau aplikasi, layar mati | `visibilitychange` |
-| Panel notifikasi, jendela mengambang, layar terbagi | `blur` jendela dan `document.hasFocus()` tiap 1 detik, toleransi 300 ms |
+| Panel notifikasi, jendela mengambang, layar terbagi | `blur` jendela dan `document.hasFocus()` tiap 1 detik, toleransi 300 ms. Tidak dipakai di iPhone dan iPad |
 | Keluar layar penuh | `fullscreenchange`, bila `fullscreen` aktif |
 | Terjemahan otomatis browser | Deteksi perubahan halaman, tampilkan layar penutup |
 
@@ -1126,6 +1126,7 @@ Pengecualian yang sudah terbukti perlu:
 
 - Satu kejadian keluar dihitung sekali walau memicu beberapa event (jeda 1,5 detik).
 - Papan ketik HP yang muncul bukan pelanggaran (toleransi 2 detik).
+- Di iPhone dan iPad (semua browser memakai WebKit) `document.hasFocus()` menjadi `false` begitu papan ketik ditutup, dan tidak berubah saat panel notifikasi ditarik. Karena itu kehilangan fokus tidak dihitung di sana. Panel notifikasi di iPhone tidak bisa dideteksi dari halaman web.
 - Memilih gambar jawaban dikecualikan sampai 120 detik.
 - Memuat ulang halaman tidak dihitung.
 - Dropdown bawaan browser (`<select>`) bisa mencuri fokus dan terhitung keluar layar. Pakai dropdown buatan sendiri di aplikasi ujian.

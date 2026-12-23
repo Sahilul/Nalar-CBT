@@ -279,8 +279,8 @@ dilewati dan dilaporkan pada ringkasan akhir.
 |---|---|---|
 | Menu tidak muncul | Izin peran kurang | Periksa **Hak akses** |
 | Peserta tidak bisa login | Sesi lama masih aktif | **Monitor peserta**, tombol ⋯ di baris peserta, **Reset login** |
-| Peserta terblokir padahal merasa tidak pindah aplikasi | Panel notifikasi ditarik, jendela chat mengambang muncul, atau layar terbagi; semuanya dihitung keluar layar | Minta peserta menyalakan mode Jangan Ganggu sebelum mulai, lalu **Buka blokir** di **Monitor peserta** |
-| Peserta terblokir saat mengetik jawaban di HP | Keyboard yang muncul tidak dihitung keluar layar: browser yang keluar layar penuh atau fokus yang berkedip dalam 2 detik setelah kotak isian disentuh diabaikan. Bila tetap terjadi, log server mencatat jenis (`tersembunyi`, `layar_penuh`, `fokus`) dan browser peserta pada baris "keluar halaman dicatat" | **Buka blokir** di **Monitor peserta**, lalu kirim jenis HP dan browsernya ke pengembang |
+| Peserta terblokir padahal merasa tidak pindah aplikasi | Panel notifikasi ditarik, jendela chat mengambang muncul, atau layar terbagi; di Android dan laptop semuanya dihitung keluar layar | Minta peserta menyalakan mode Jangan Ganggu sebelum mulai, lalu **Buka blokir** di **Monitor peserta** |
+| Peserta terblokir saat mengetik jawaban di HP | Keyboard yang muncul tidak dihitung keluar layar: browser yang keluar layar penuh atau fokus yang berkedip dalam 2 detik setelah kotak isian disentuh diabaikan. Di iPhone dan iPad, hilang fokus tidak dihitung sama sekali karena di sana hanya mengikuti keyboard. Bila tetap terjadi, log server mencatat jenis (`tersembunyi`, `layar_penuh`, `fokus`) dan browser peserta pada baris "keluar halaman dicatat" | **Buka blokir** di **Monitor peserta**, lalu kirim jenis HP dan browsernya ke pengembang |
 | Token ditolak | Token sudah berganti dan lewat masa tenggang, atau dicabut | Buka **Token**, umumkan token yang tampil |
 | Nilai esai kosong | Belum dikoreksi | Buka **Koreksi** |
 | Cetak tanpa kop | Identitas sekolah kosong | Isi di menu **Instansi** |
