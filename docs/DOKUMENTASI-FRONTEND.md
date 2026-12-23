@@ -1112,7 +1112,7 @@ Antrean harus kosong sebelum mengumpulkan dan sebelum keluar.
 
 - Tampilkan `finish_text`, dan nilai bila `show_result`.
 - Bila nilai di bawah KKM dan `retake.state` adalah `can_retake`: tampilkan KKM dan nilai, dan **hanya** tombol Kerjakan ulang. Siswa baru boleh kembali ke jadwal setelah lulus atau kesempatannya habis.
-- Bila `grading` bernilai `ai_pending`: tampilkan keterangan menunggu dan ambil `/status` tiap 3 detik, maksimal 2 menit.
+- Bila `grading` bernilai `ai_pending`: tampilkan keterangan menunggu dan ambil `/status` dengan jarak yang makin renggang (3 sampai 15 detik), maksimal 2 menit.
 
 ### 10.9 Anti-curang
 

@@ -2144,7 +2144,13 @@
     // uraian masih dinilai AI): periksa lagi sampai nilai bisa ditampilkan.
     // Penantian AI berhenti setelah 2 menit; siswa melihatnya nanti di daftar.
     if (waiting && !aiLate) {
-      S.finPoll = setTimeout(function check() {
+      // Jaraknya makin renggang karena satu angkatan bisa menunggu nilai bersamaan.
+      var gap = aiWait ? 3000 : 5000;
+      var later = function () {
+        S.finPoll = setTimeout(check, gap * (0.9 + Math.random() * 0.2));
+        gap = Math.min(15000, gap * 1.5);
+      };
+      var check = function () {
         api("GET", "/status").then(function (st) {
           if (!document.getElementById("ex-fin")) return;
           if (st.ok && (st.status === "submitted" || st.status === "graded")) {
@@ -2156,9 +2162,10 @@
               return;
             }
           }
-          S.finPoll = setTimeout(check, aiWait ? 3000 : 5000);
+          later();
         });
-      }, aiWait ? 3000 : 5000);
+      };
+      later();
     }
     focusTitle();
     root.onclick = function (e) {
