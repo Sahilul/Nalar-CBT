@@ -1,0 +1,129 @@
+# Nalar CBT di satu VPS, dipasang oleh pasang.sh dan dikelola perintah `nalar`.
+# Berkas ini ditimpa setiap update. Setelan server ada di /opt/nalar/.env.
+name: nalar
+
+x-log: &log
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+x-nalar: &nalar
+  image: ${NALAR_IMAGE}
+  logging: *log
+  restart: unless-stopped
+  environment:
+    APP_ENV: production
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    TZ: ${TZ:-Asia/Jakarta}
+    HTTP_HOST: 0.0.0.0
+    HTTP_PORT: "9989"
+    # false selama situs dibuka lewat http://IP, true setelah memakai domain.
+    COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    DATABASE_URL_FILE: /run/nalar/database_url
+    DATABASE_MAX_CONNS: ${DATABASE_MAX_CONNS:-20}
+    DATABASE_MIN_CONNS: ${DATABASE_MIN_CONNS:-2}
+    REDIS_ADDR: redis:6379
+    REDIS_DB: "0"
+    STORAGE_DRIVER: local
+    STORAGE_DIR: /data/media
+    METRICS_TOKEN_FILE: /run/nalar/metrics_token
+    APP_KEY_FILE: /run/nalar/app_key
+    TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    ADMIN_RESET_PASSWORD: ${ADMIN_RESET_PASSWORD:-}
+
+services:
+  # Membuat password database dan kunci server sekali saja.
+  secrets:
+    image: postgres:16-alpine
+    user: root
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        cd /run/nalar
+        acak() { tr -dc 'A-Za-z0-9' < /dev/urandom | head -c "$$1"; }
+        [ -s db_password ] || acak 32 > db_password
+        [ -s metrics_token ] || acak 40 > metrics_token
+        [ -s app_key ] || head -c 32 /dev/urandom | base64 > app_key
+        printf 'postgres://nalar:%s@postgres:5432/nalar?sslmode=disable' "$$(cat db_password)" > database_url
+        chmod 644 db_password database_url metrics_token app_key
+    volumes: ["secrets:/run/nalar"]
+    logging: *log
+    restart: "no"
+
+  app:
+    <<: *nalar
+    volumes:
+      - secrets:/run/nalar:ro
+      - media:/data/media
+    depends_on:
+      secrets: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/app/tool", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+
+  worker:
+    <<: *nalar
+    entrypoint: ["/app/worker"]
+    volumes:
+      - secrets:/run/nalar:ro
+      - media:/data/media:ro
+    depends_on:
+      app: { condition: service_healthy }
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: nalar
+      POSTGRES_PASSWORD_FILE: /run/nalar/db_password
+      POSTGRES_DB: nalar
+      TZ: ${TZ:-Asia/Jakarta}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - secrets:/run/nalar:ro
+    depends_on:
+      secrets: { condition: service_completed_successfully }
+    healthcheck:
+      # -h: server sementara saat inisialisasi hanya membuka soket lokal.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U nalar -d nalar"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    logging: *log
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: ["redisdata:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    logging: *log
+    restart: unless-stopped
+
+  # Pintu masuk situs. Memasang dan memperpanjang sertifikat HTTPS sendiri.
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "${NALAR_PORT:-80}:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddydata:/data
+    logging: *log
+    restart: unless-stopped
+
+volumes:
+  secrets:
+  media:
+  pgdata:
+  redisdata:
+  caddydata:

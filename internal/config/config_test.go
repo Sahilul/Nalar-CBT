@@ -225,3 +225,26 @@ func TestAppKey(t *testing.T) {
 		}
 	}
 }
+
+func TestCookieSecure(t *testing.T) {
+	prod := func(v string) map[string]string {
+		return map[string]string{
+			"APP_ENV":        "production",
+			"DATABASE_URL":   "postgres://u:p@db:5432/nalar?sslmode=disable",
+			"STORAGE_DRIVER": "local",
+			"COOKIE_SECURE":  v,
+		}
+	}
+	for v, want := range map[string]bool{"": true, "true": true, "false": false} {
+		cfg, err := LoadFrom(envMap(prod(v)))
+		if err != nil {
+			t.Fatalf("COOKIE_SECURE=%q: %v", v, err)
+		}
+		if got := cfg.HTTPSOnly(); got != want {
+			t.Errorf("COOKIE_SECURE=%q: HTTPSOnly() = %v, want %v", v, got, want)
+		}
+	}
+	if _, err := LoadFrom(envMap(prod("mungkin"))); err == nil {
+		t.Error("COOKIE_SECURE yang bukan boolean harus ditolak")
+	}
+}

@@ -34,7 +34,7 @@ func (a *App) setFlash(c *fiber.Ctx, msg string) {
 		Value:    id,
 		Path:     paths.Admin,
 		HTTPOnly: true,
-		Secure:   a.cfg.IsProduction(),
+		Secure:   a.cfg.HTTPSOnly(),
 		SameSite: fiber.CookieSameSiteStrictMode,
 		MaxAge:   int(flashTTL.Seconds()),
 	})

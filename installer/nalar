@@ -1,0 +1,442 @@
+#!/bin/bash
+# nalar: menu pengelola Nalar CBT di VPS. Dipasang oleh pasang.sh.
+#   nalar            buka menu
+#   nalar 1          langsung jalankan pilihan nomor 1
+#   nalar restart    sama, dengan nama perintah
+set -uo pipefail
+
+DIR=/opt/nalar
+CAD=$DIR/cadangan
+SETELAN=$DIR/.env
+
+if [ -t 1 ]; then T=$'\033[1m' H=$'\033[1;32m' M=$'\033[1;31m' R=$'\033[0m'; else T='' H='' M='' R=''; fi
+info() { printf '%s==>%s %s\n' "$H" "$R" "$*"; }
+galat() { printf '%sGagal:%s %s\n' "$M" "$R" "$*" >&2; return 1; }
+
+dc() { docker compose --project-directory "$DIR" -f "$DIR/compose.yml" --env-file "$SETELAN" "$@"; }
+isi() { sed -n "s/^$1=//p" "$SETELAN" | tail -1; }
+setel() {
+  local baru
+  baru=$(umask 077; mktemp "$DIR/.env.XXXXXX") || return 1
+  grep -v "^$1=" "$SETELAN" >"$baru"
+  printf '%s=%s\n' "$1" "$2" >>"$baru"
+  mv "$baru" "$SETELAN"
+}
+# Tanpa </dev/null, docker menelan ketikan yang ditunggu pertanyaan berikutnya.
+di() { dc exec -T -e PGOPTIONS=--client-min-messages=warning "$@" </dev/null; }
+sql() { di postgres psql -U nalar -d "${DB:-nalar}" -v ON_ERROR_STOP=1 -qAt -c "$1"; }
+
+# tanya <pertanyaan>: 0 bila dijawab y. Tanpa terminal dianggap tidak.
+tanya() {
+  local j=''
+  read -r -p "$1 (y/t): " j || true
+  [[ $j == [yY]* ]]
+}
+
+ip_server() {
+  local ip
+  ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)
+  # IP privat berarti server di balik NAT penyedia, jadi tanya dari luar.
+  if [[ -z $ip || $ip =~ ^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.) ]]; then
+    ip=$(curl -4 -fsS -m 5 https://api.ipify.org 2>/dev/null || echo "$ip")
+  fi
+  echo "${ip:-IP-SERVER}"
+}
+
+alamat() {
+  local d p
+  d=$(isi NALAR_DOMAIN)
+  p=$(isi NALAR_PORT)
+  if [ -n "$d" ]; then echo "https://$d"; elif [ "${p:-80}" = 80 ]; then echo "http://$(ip_server)"; else echo "http://$(ip_server):$p"; fi
+}
+
+menyala() { [ -n "$(dc ps -q --status running app 2>/dev/null)" ]; }
+
+tunggu_sehat() {
+  local i id
+  for i in $(seq 1 "${1:-90}"); do
+    id=$(dc ps -q app 2>/dev/null)
+    [ -n "$id" ] && [ "$(docker inspect -f '{{.State.Health.Status}}' "$id" 2>/dev/null)" = healthy ] && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# aman_dihentikan: bertanya dulu bila ada siswa yang sedang mengerjakan.
+aman_dihentikan() {
+  local n
+  menyala || return 0
+  n=$(sql "SELECT count(*) FROM exam_attempts WHERE status IN ('in_progress','transition') AND deadline_at > now()" 2>/dev/null)
+  [ "${n:-0}" -gt 0 ] 2>/dev/null || return 0
+  echo "${T}Ada $n siswa yang sedang mengerjakan ujian.${R} Situs terputus sebentar bila dilanjutkan."
+  tanya "Tetap lanjutkan?" || { echo "Dibatalkan."; return 1; }
+}
+
+tulis_caddy() { # tulis_caddy <domain> <alihkan: ya|tidak>
+  local baru=$DIR/caddy/Caddyfile.baru
+  {
+    echo '# Ditulis oleh perintah nalar. Ubah lewat menu domain.'
+    if [ -n "$1" ]; then printf '%s {\n\treverse_proxy app:9989\n}\n' "$1"; fi
+    if [ "$2" = ya ]; then
+      printf ':80 {\n\tredir https://%s{uri}\n}\n' "$1"
+    else
+      printf ':80 {\n\treverse_proxy app:9989\n}\n'
+    fi
+  } >"$baru"
+  chmod 644 "$baru"
+  mv "$baru" "$DIR/caddy/Caddyfile"
+}
+muat_caddy() { di caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || dc restart caddy >/dev/null 2>&1; }
+
+nyalakan() {
+  dc up -d --remove-orphans >"$DIR/terakhir.log" 2>&1 && tunggu_sehat && return 0
+  galat "Nalar belum menyala. Lihat penyebabnya dengan: nalar log"
+}
+
+c_pertama() {
+  [ -s "$DIR/caddy/Caddyfile" ] || tulis_caddy "" tidak
+  nyalakan || return 1
+  if [ "$(sql "SELECT count(*) FROM users" 2>/dev/null)" != 0 ]; then
+    echo "Nalar versi $(versi) menyala di $(alamat). Data dan setelan tidak berubah. Versi terbaru dipasang dengan: nalar update"
+    return 0
+  fi
+  cat <<TEKS
+
+${H}Nalar sudah terpasang.${R}
+
+  Buka     : ${T}$(alamat)${R}
+  Kelola   : ketik ${T}nalar${R} di terminal ini
+
+Buka alamat itu sekarang dan isi Setup awal (data sekolah dan akun admin).
+Selama belum diisi, siapa pun yang membuka alamat itu bisa menjadi admin.
+Kalau halamannya tidak terbuka, buka port $(isi NALAR_PORT) dan 443 di firewall panel VPS.
+TEKS
+}
+
+c_restart() {
+  aman_dihentikan || return 1
+  info "Restart Nalar"
+  dc stop -t 20 app worker caddy >/dev/null 2>&1
+  nyalakan && echo "Nalar menyala lagi di $(alamat)"
+}
+
+c_hidupkan() {
+  info "Menghidupkan Nalar"
+  nyalakan && echo "Nalar menyala di $(alamat)"
+}
+
+c_matikan() {
+  aman_dihentikan || return 1
+  info "Mematikan Nalar"
+  dc stop -t 20 >/dev/null 2>&1 || { galat "Nalar tidak bisa dimatikan."; return 1; }
+  echo "Nalar mati, dan tetap mati walau server dinyalakan ulang. Hidupkan lagi dengan: nalar hidupkan"
+}
+
+versi() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$(isi NALAR_IMAGE)" 2>/dev/null; }
+
+c_status() {
+  local a b n s nama
+  local -A label=([app]=Aplikasi [worker]="Pekerja latar" [postgres]=Database [redis]="Jawaban sementara" [caddy]="Pintu masuk")
+  echo "Alamat  : $(alamat)"
+  echo "Versi   : $(versi)"
+  echo
+  for n in app worker postgres redis caddy; do
+    s=$(dc ps -a --format '{{.State}}' "$n" 2>/dev/null)
+    [ "$s" = running ] && s="${H}menyala${R}" || s="${M}mati${R}"
+    printf '  %-18s %s\n' "${label[$n]}" "$s"
+  done
+  read -r -a a </proc/stat
+  sleep 1
+  read -r -a b </proc/stat
+  echo
+  awk -v a="${a[*]}" -v b="${b[*]}" -v inti="$(nproc)" 'BEGIN{n=split(a,x," ");split(b,y," ");for(i=2;i<=9;i++)t+=y[i]-x[i];d=y[5]-x[5]+y[6]-x[6];printf "CPU     : %d%% dari %d inti\n",t?100*(t-d)/t:0,inti}'
+  awk '/MemTotal/{t=$2}/MemAvailable/{s=$2}END{printf "Memori  : %.1f GB terpakai dari %.1f GB\n",(t-s)/1048576,t/1048576}' /proc/meminfo
+  df -Pm "$DIR" | awk 'NR==2{printf "Disk    : sisa %.1f GB dari %.1f GB\n",$4/1024,$2/1024}'
+  menyala || return 0
+  echo "Siswa   : $(sql "SELECT count(*) FROM exam_attempts WHERE status IN ('in_progress','transition') AND deadline_at > now()" 2>/dev/null || echo '?') sedang mengerjakan"
+  echo
+  printf '  %-18s %8s  %s\n' "" CPU Memori
+  # shellcheck disable=SC2046 # satu ID per kata memang dikehendaki
+  docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' $(dc ps -q) 2>/dev/null | while read -r nama a b _; do
+    nama=${nama#nalar-}
+    nama=${nama%-1}
+    printf '  %-18s %8s  %s\n' "${label[$nama]:-$nama}" "$a" "$b"
+  done
+}
+
+# buat_cadangan <label>: menyimpan database, media, dan kunci server jadi satu
+# berkas. Nama berkasnya disimpan di BERKAS.
+buat_cadangan() {
+  local tmp db sisa
+  dc up -d postgres >/dev/null 2>&1
+  local i
+  for i in $(seq 1 30); do sql "SELECT 1" >/dev/null 2>&1 && break; sleep 1; done
+  db=$(sql "SELECT pg_database_size('nalar')/1048576" 2>/dev/null) || { galat "Database tidak bisa dibuka."; return 1; }
+  sisa=$(df -Pm "$CAD" | awk 'NR==2{print $4}')
+  [ "$sisa" -gt $((db * 2 + 300)) ] || { galat "Sisa disk ${sisa} MB, tidak cukup untuk membuat cadangan."; return 1; }
+  tmp=$CAD/.sedang-dibuat
+  install -d -m 700 "$tmp"
+  BERKAS=$CAD/nalar-$(date +%Y%m%d-%H%M%S)${1:+-$1}.tar
+  if (umask 077; di postgres pg_dump -Fc -U nalar nalar >"$tmp/db.dump") &&
+    docker run --rm -v nalar_media:/media:ro -v nalar_secrets:/rahasia:ro -v "$tmp:/hasil" postgres:16-alpine \
+      sh -c 'umask 077; tar -C / -cf /hasil/media.tar media && cp /rahasia/app_key /hasil/app_key' &&
+    (umask 077; tar -C "$tmp" -cf "$BERKAS" db.dump media.tar app_key); then
+    rm -f "$tmp/db.dump" "$tmp/media.tar" "$tmp/app_key"
+    return 0
+  fi
+  rm -f "$tmp/db.dump" "$tmp/media.tar" "$tmp/app_key" "$BERKAS"
+  galat "Cadangan tidak berhasil dibuat."
+}
+
+c_cadangkan() {
+  info "Membuat cadangan"
+  buat_cadangan "" || return 1
+  echo "Tersimpan: $BERKAS ($(du -h "$BERKAS" | cut -f1))"
+  echo "Salin juga ke komputer lain. Berkas ini berisi data siswa dan password, jadi simpan di tempat aman."
+}
+
+# pasang_cadangan <berkas>: mengisi ulang database, media, dan kunci. Database
+# lama baru diganti setelah yang baru berhasil diisi penuh.
+pasang_cadangan() {
+  local tmp=$CAD/.sedang-dipulihkan ok=1
+  install -d -m 700 "$tmp"
+  tar -C "$tmp" -xf "$1" db.dump media.tar app_key || return 1
+  dc up -d postgres redis >/dev/null 2>&1
+  dc stop -t 20 app worker >/dev/null 2>&1
+  DB=postgres sql "DROP DATABASE IF EXISTS nalar_baru" && DB=postgres sql "CREATE DATABASE nalar_baru OWNER nalar" &&
+    dc exec -T postgres pg_restore -U nalar -d nalar_baru --exit-on-error --single-transaction <"$tmp/db.dump" &&
+    docker run --rm -v nalar_media:/media -v "$tmp:/hasil:ro" postgres:16-alpine tar -C / -xf /hasil/media.tar &&
+    DB=postgres sql "DROP DATABASE IF EXISTS nalar_lama WITH (FORCE)" &&
+    DB=postgres sql "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='nalar'" >/dev/null &&
+    DB=postgres sql "ALTER DATABASE nalar RENAME TO nalar_lama; ALTER DATABASE nalar_baru RENAME TO nalar" && ok=0
+  if [ $ok = 0 ]; then
+    docker run --rm -v nalar_secrets:/rahasia -v "$tmp:/hasil:ro" postgres:16-alpine sh -c 'cat /hasil/app_key > /rahasia/app_key'
+    # Sesi login dan jawaban sementara milik database lama tidak berlaku lagi.
+    di redis redis-cli flushall >/dev/null
+    DB=postgres sql "DROP DATABASE IF EXISTS nalar_lama WITH (FORCE)"
+  fi
+  rm -f "$tmp/db.dump" "$tmp/media.tar" "$tmp/app_key"
+  return $ok
+}
+
+c_pulihkan() {
+  local f=${1:-} daftar i pilih j='' aman
+  if [ -z "$f" ]; then
+    mapfile -t daftar < <(ls -1t "$CAD"/*.tar 2>/dev/null)
+    [ ${#daftar[@]} -gt 0 ] || { echo "Belum ada cadangan di $CAD"; return 1; }
+    echo "Cadangan yang ada, terbaru di atas:"
+    for i in "${!daftar[@]}"; do printf ' %2d) %s  %s\n' $((i + 1)) "$(basename "${daftar[$i]}")" "$(du -h "${daftar[$i]}" | cut -f1)"; done
+    read -r -p "Nomor cadangan (kosong untuk batal): " pilih || true
+    [[ $pilih =~ ^[0-9]+$ ]] && [ "$pilih" -ge 1 ] && [ "$pilih" -le ${#daftar[@]} ] || { echo "Dibatalkan."; return 1; }
+    f=${daftar[$((pilih - 1))]}
+  fi
+  [ -s "$f" ] || { galat "Berkas $f tidak ada."; return 1; }
+  tar -tf "$f" db.dump media.tar app_key >/dev/null 2>&1 || { galat "$(basename "$f") rusak atau bukan cadangan Nalar."; return 1; }
+  aman_dihentikan || return 1
+  echo "Semua data sekarang diganti dengan isi ${T}$(basename "$f")${R}."
+  read -r -p "Ketik pulihkan untuk melanjutkan: " j || true
+  [ "$j" = pulihkan ] || { echo "Dibatalkan."; return 1; }
+  info "Mencadangkan data sekarang lebih dulu"
+  buat_cadangan sebelum-pulih || return 1
+  aman=$BERKAS
+  info "Memulihkan"
+  if pasang_cadangan "$f"; then
+    nyalakan || return 1
+    echo "Selesai. Semua orang perlu login lagi. Data sebelumnya tersimpan di $aman"
+  else
+    nyalakan
+    galat "Pemulihan gagal. Data yang lama tidak berubah."
+  fi
+}
+
+c_update() {
+  local img lama baru
+  img=$(isi NALAR_IMAGE)
+  lama=$(docker image inspect -f '{{.Id}}' "$img" 2>/dev/null)
+  info "Memeriksa versi baru"
+  docker pull -q "$img" >/dev/null || { galat "Tidak bisa mengunduh dari $img. Periksa koneksi internet server."; return 1; }
+  baru=$(docker image inspect -f '{{.Id}}' "$img")
+  if [ "$lama" = "$baru" ] && [ "$(docker inspect -f '{{.Image}}' "$(dc ps -aq app)" 2>/dev/null)" = "$baru" ]; then
+    echo "Sudah versi terbaru: $(versi)"
+    return 0
+  fi
+  lama=$(docker inspect -f '{{.Image}}' "$(dc ps -aq app)" 2>/dev/null || echo "$lama")
+  # Bila batal, nama image dikembalikan ke versi lama supaya restart tidak ikut
+  # memasang versi baru tanpa cadangan.
+  aman_dihentikan || { docker tag "$lama" "$img"; return 1; }
+  info "Mencadangkan data"
+  buat_cadangan sebelum-update || { docker tag "$lama" "$img"; return 1; }
+  local aman=$BERKAS cid
+  # Cadangan otomatis disimpan lima yang terbaru saja.
+  ls -1t "$CAD"/*-sebelum-update.tar 2>/dev/null | tail -n +6 | while read -r cid; do rm -f "$cid"; done
+  docker tag "$lama" nalar-cbt:sebelumnya
+  cp "$DIR/compose.yml" "$DIR/compose.sebelumnya.yml"
+  cid=$(docker create "$img") && docker cp -q "$cid:/app/installer/." "$DIR/unduhan"
+  docker rm "$cid" >/dev/null
+  install -m 644 "$DIR/unduhan/compose.yml" "$DIR/compose.yml"
+
+  info "Memasang versi $(versi)"
+  if dc up -d --remove-orphans >"$DIR/terakhir.log" 2>&1 && tunggu_sehat; then
+    install -m 755 "$DIR/unduhan/nalar" /usr/local/bin/.nalar.baru && mv /usr/local/bin/.nalar.baru /usr/local/bin/nalar
+    echo "Nalar sudah versi $(versi), menyala di $(alamat)"
+    return 0
+  fi
+  { cat "$DIR/terakhir.log"; dc logs --tail 40 app; } >"$DIR/update-gagal.log" 2>&1
+  info "Versi baru tidak menyala. Kembali ke versi lama"
+  docker tag "$lama" "$img"
+  mv "$DIR/compose.sebelumnya.yml" "$DIR/compose.yml"
+  if pasang_cadangan "$aman" && nyalakan; then
+    galat "Update dibatalkan, Nalar kembali ke versi lama. Penyebabnya di $DIR/update-gagal.log"
+  else
+    galat "Nalar belum bisa kembali ke versi lama. Data aman di $aman. Penyebabnya di $DIR/update-gagal.log"
+  fi
+}
+
+c_password() {
+  local pw
+  aman_dihentikan || return 1
+  pw=$(tr -dc 'a-hjkmnp-z2-9' </dev/urandom | head -c 12)
+  info "Mengganti password admin"
+  ADMIN_RESET_PASSWORD=$pw dc up -d app >"$DIR/terakhir.log" 2>&1 && tunggu_sehat || { nyalakan; galat "Password belum diganti."; return 1; }
+  # Dijalankan ulang tanpa setelan reset, supaya password tidak tersisa di container.
+  nyalakan || return 1
+  cat <<TEKS
+
+  Halaman  : $(alamat)/dapur
+  Username : ${T}admin${R}
+  Password : ${T}$pw${R}
+
+Ganti password ini setelah login, lewat menu Profil.
+TEKS
+}
+
+c_domain() {
+  local d=${1:-} kini ip tuju i ok=1
+  kini=$(isi NALAR_DOMAIN)
+  if [ -z "$d" ]; then
+    echo "Alamat sekarang: $(alamat)"
+    echo "Arahkan dulu domainmu ke $(ip_server) lewat catatan DNS jenis A."
+    [ -n "$kini" ] && echo "Ketik hapus untuk kembali memakai IP."
+    read -r -p "Domain baru (kosong untuk batal): " d || true
+  fi
+  [ -n "$d" ] || { echo "Dibatalkan."; return 1; }
+  if [ "$d" = hapus ]; then
+    [ -n "$kini" ] || { echo "Nalar memang belum memakai domain."; return 0; }
+    aman_dihentikan || return 1
+    tulis_caddy "" tidak
+    setel NALAR_DOMAIN "" && setel COOKIE_SECURE false
+    nyalakan && muat_caddy && echo "Nalar kembali memakai $(alamat). Semua orang perlu login lagi."
+    return
+  fi
+
+  d=${d,,}
+  d=${d#http://}
+  d=${d#https://}
+  d=${d%%/*}
+  [[ $d =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || { galat "$d bukan nama domain. Contoh yang benar: ujian.sekolah.sch.id"; return 1; }
+  [ "$(isi NALAR_PORT)" = 80 ] || { galat "Domain butuh port 80, sedangkan Nalar memakai port $(isi NALAR_PORT)."; return 1; }
+  ip=$(ip_server)
+  tuju=$(getent ahostsv4 "$d" | awk 'NR==1{print $1}')
+  if [ -z "$tuju" ]; then
+    galat "$d belum mengarah ke mana pun. Tambahkan catatan DNS jenis A ke $ip, tunggu beberapa menit, lalu coba lagi."
+    return 1
+  elif [ "$tuju" != "$ip" ]; then
+    echo "$d mengarah ke $tuju, sedangkan server ini $ip."
+    tanya "Tetap lanjutkan? Pilih y hanya bila memakai proxy seperti Cloudflare." || { echo "Dibatalkan."; return 1; }
+  fi
+  aman_dihentikan || return 1
+
+  # Alamat lama tetap melayani selama sertifikat dibuat.
+  info "Membuat sertifikat HTTPS untuk $d, paling lama dua menit"
+  tulis_caddy "$d" tidak
+  muat_caddy
+  for i in $(seq 1 60); do
+    curl -fsS -m 5 --resolve "$d:443:127.0.0.1" "https://$d/healthz" >/dev/null 2>&1 && { ok=0; break; }
+    sleep 2
+  done
+  if [ $ok != 0 ]; then
+    if [ -n "$kini" ]; then tulis_caddy "$kini" ya; else tulis_caddy "" tidak; fi
+    muat_caddy
+    galat "Sertifikat untuk $d tidak berhasil dibuat, jadi alamat lama tetap dipakai. Pastikan port 80 dan 443 terbuka di firewall panel VPS dan DNS-nya sudah benar."
+    return 1
+  fi
+  tulis_caddy "$d" ya
+  setel NALAR_DOMAIN "$d" && setel COOKIE_SECURE true
+  nyalakan && muat_caddy && echo "Nalar sekarang di ${T}$(alamat)${R}. Semua orang perlu login lagi."
+}
+
+c_log() {
+  if [ "${1:-}" = -f ]; then dc logs --tail 50 -f app worker caddy; else dc logs --tail 80 app worker caddy; fi
+}
+
+bantuan() {
+  cat <<'TEKS'
+Pemakaian: nalar [nomor atau nama perintah]
+
+   1  restart      restart Nalar
+   2  hidupkan     hidupkan Nalar
+   3  matikan      matikan Nalar
+   4  status       status dan beban server
+   5  update       pasang versi terbaru
+   6  cadangkan    simpan database dan media jadi satu berkas
+   7  pulihkan     kembalikan data dari cadangan
+   8  password     buat password admin baru
+   9  domain       pasang, ganti, atau hapus domain
+  10  log          catatan aplikasi (nalar log -f untuk mengikuti)
+TEKS
+}
+
+jalankan() {
+  local p=$1
+  shift
+  case "$p" in
+    1 | restart) c_restart ;;
+    2 | hidupkan) c_hidupkan ;;
+    3 | matikan) c_matikan ;;
+    4 | status) c_status ;;
+    5 | update) c_update ;;
+    6 | cadangkan) c_cadangkan ;;
+    7 | pulihkan) c_pulihkan "$@" ;;
+    8 | password) c_password ;;
+    9 | domain) c_domain "$@" ;;
+    10 | log) c_log "$@" ;;
+    pertama) c_pertama ;;
+    bantuan | -h | --help) bantuan ;;
+    *) galat "Pilihan $p tidak ada."; bantuan; return 2 ;;
+  esac
+}
+
+menu() {
+  local p keadaan
+  while :; do
+    menyala && keadaan="${H}menyala${R}" || keadaan="${M}mati${R}"
+    cat <<TEKS
+
+${T}Nalar CBT${R}  $(alamat)  $keadaan
+
+  1) Restart             6) Cadangkan data
+  2) Hidupkan            7) Pulihkan cadangan
+  3) Matikan             8) Password admin baru
+  4) Status dan beban    9) Pasang atau ganti domain
+  5) Update             10) Lihat log
+  0) Keluar
+
+TEKS
+    read -r -p "Ketik nomor: " p || return 0
+    case "$p" in
+      '') continue ;;
+      0) return 0 ;;
+    esac
+    echo
+    jalankan "$p"
+  done
+}
+
+utama() {
+  if [ "$(id -u)" != 0 ]; then exec sudo "$0" "$@"; fi
+  [ -s "$SETELAN" ] || { galat "Nalar belum terpasang di server ini."; exit 1; }
+  if [ $# = 0 ]; then menu; else jalankan "$@"; fi
+}
+
+# exit di baris yang sama: berkas ini bisa berganti saat update berjalan.
+utama "$@"; exit

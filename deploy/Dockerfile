@@ -46,6 +46,11 @@ COPY --from=build /out/server /app/server
 COPY --from=build /out/worker /app/worker
 COPY --from=build /out/tool /app/tool
 COPY --from=build --chown=65532:65532 /out/data /data
+# Dipakai pasang.sh dan `nalar update` di VPS.
+COPY installer/compose.yml installer/nalar /app/installer/
+
+ARG VERSION=dev
+LABEL org.opencontainers.image.version=${VERSION}
 
 USER nonroot:nonroot
 EXPOSE 9989

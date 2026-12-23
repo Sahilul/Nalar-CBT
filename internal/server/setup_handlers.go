@@ -134,7 +134,7 @@ func (a *App) handleSetupDone(c *fiber.Ctx) error {
 		return c.Redirect(paths.Admin, fiber.StatusFound)
 	}
 	scheme := c.Protocol()
-	if a.cfg.IsProduction() {
+	if a.cfg.HTTPSOnly() {
 		scheme = "https"
 	}
 	base := scheme + "://" + c.Hostname()

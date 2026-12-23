@@ -283,4 +283,41 @@ helm upgrade --install nalar deploy/helm/nalar \
 - Container berjalan sebagai non-root dengan root filesystem read-only; satu
   `emptyDir` dipasang di `/tmp`.
 
+## 15. Pasang di satu VPS dengan perintah nalar
 
+Berkasnya ada di folder `installer/`:
+
+| Berkas | Isi |
+|---|---|
+| `pasang.sh` | pemasang yang ditempel di terminal; salinannya ada di repo publik `nalar-installer` |
+| `nalar` | menu pengelola, dipasang ke `/usr/local/bin/nalar` |
+| `compose.yml` | app, worker, Postgres, Redis, dan Caddy sebagai pintu masuk |
+
+`nalar` dan `compose.yml` ikut di dalam image (`/app/installer`), jadi `nalar update` selalu memasang pasangan yang cocok. Setelan dan cadangan server ada di `/opt/nalar`.
+
+### 15.1 Menu
+
+| Nomor | Perintah | Keterangan |
+|---|---|---|
+| 1 | `nalar restart` | restart app, worker, dan Caddy |
+| 2 | `nalar hidupkan` | |
+| 3 | `nalar matikan` | tetap mati setelah server dinyalakan ulang |
+| 4 | `nalar status` | alamat, versi, beban server dan tiap bagian |
+| 5 | `nalar update` | cadangkan, pasang versi baru, kembali ke versi lama bila tidak menyala |
+| 6 | `nalar cadangkan` | satu berkas `.tar` berisi database, media, dan kunci server |
+| 7 | `nalar pulihkan` | pilih dari daftar, atau `nalar pulihkan <berkas>` |
+| 8 | `nalar password` | password baru untuk akun `admin` |
+| 9 | `nalar domain` | pasang, ganti, atau hapus domain |
+| 10 | `nalar log` | `nalar log -f` untuk mengikuti |
+
+Perintah yang memutus situs bertanya dulu bila ada siswa yang sedang mengerjakan.
+
+### 15.2 Tanpa domain dan dengan domain
+
+Setelah dipasang, situs dibuka lewat `http://IP` dan `COOKIE_SECURE=false`, karena browser tidak mengirim cookie `Secure` lewat http. Password terkirim tanpa enkripsi, jadi pakai domain sebelum dipakai untuk ujian sungguhan.
+
+`nalar domain` memeriksa DNS, membuat sertifikat Let's Encrypt lewat Caddy, lalu mengalihkan alamat IP ke domain dan memakai `COOKIE_SECURE=true`. Selama sertifikat belum jadi, alamat lama tetap melayani. Port 80 dan 443 harus terbuka.
+
+### 15.3 Rilis
+
+Setiap push ke `main` yang lulus CI membangun image `ghcr.io/sahilul/nalar-cbt:latest` (amd64 dan arm64) lewat `.github/workflows/rilis.yml`. Server memasangnya saat `nalar update` dijalankan. Bila `pasang.sh` berubah, salin juga ke repo `nalar-installer`.

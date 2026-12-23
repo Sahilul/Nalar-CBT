@@ -83,6 +83,9 @@ type HTTP struct {
 	// (dipisah koma) yang header X-Forwarded-For-nya dipercaya. Kosong = IP
 	// klien diambil dari koneksi langsung (deploy LAN tanpa proxy).
 	TrustedProxies []string
+	// PlainHTTP (COOKIE_SECURE=false) mengizinkan login lewat http:// di mode
+	// produksi, untuk server yang diakses lewat IP tanpa domain.
+	PlainHTTP bool
 }
 
 // Addr mengembalikan alamat listen, mis. "0.0.0.0:9989".
@@ -350,6 +353,15 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
+	if v, ok := lookup("COOKIE_SECURE"); ok && strings.TrimSpace(v) != "" {
+		b, err := strconv.ParseBool(strings.TrimSpace(v))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("COOKIE_SECURE: %q bukan boolean (true/false)", v))
+		} else {
+			cfg.HTTP.PlainHTTP = !b
+		}
+	}
+
 	if v, ok := lookup("APP_KEY"); ok && strings.TrimSpace(v) != "" {
 		key, err := parseAppKey(v)
 		if err != nil {
@@ -418,3 +430,7 @@ func (c Config) Validate() error {
 
 // IsProduction melaporkan apakah aplikasi berjalan di mode produksi.
 func (c Config) IsProduction() bool { return c.Env == EnvProduction }
+
+// HTTPSOnly melaporkan apakah situs hanya dibuka lewat https://, sehingga
+// cookie login diberi tanda Secure.
+func (c Config) HTTPSOnly() bool { return c.IsProduction() && !c.HTTP.PlainHTTP }

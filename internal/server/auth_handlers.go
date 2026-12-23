@@ -122,7 +122,7 @@ func (a *App) setSessionCookie(c *fiber.Ctx, sessionID string) {
 		Name:     authmw.CookieName,
 		Value:    sessionID,
 		HTTPOnly: true,
-		Secure:   a.cfg.IsProduction(),
+		Secure:   a.cfg.HTTPSOnly(),
 		SameSite: fiber.CookieSameSiteLaxMode,
 		Path:     "/",
 		MaxAge:   int(a.auth.SessionTTL().Seconds()),

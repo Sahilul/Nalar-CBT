@@ -86,7 +86,7 @@ func (a *App) setPesertaCookie(c *fiber.Ctx, token string) {
 		Name:     pesertaCookie,
 		Value:    token,
 		HTTPOnly: true,
-		Secure:   a.cfg.IsProduction(),
+		Secure:   a.cfg.HTTPSOnly(),
 		SameSite: fiber.CookieSameSiteLaxMode,
 		Path:     "/",
 		MaxAge:   int((8 * time.Hour).Seconds()),
