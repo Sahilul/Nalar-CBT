@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime"
 	"strings"
 
 	"golang.org/x/crypto/argon2"
@@ -37,6 +38,17 @@ var DefaultParams = Params{
 	KeyLength:   32,
 }
 
+// hashSlots membatasi hash yang dihitung bersamaan. Satu hash memakai 19 MiB,
+// jadi ratusan login serentak tanpa batas menghabiskan memori server. Satu
+// inti disisakan agar jawaban peserta lain tetap tersimpan cepat.
+var hashSlots = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)-1))
+
+func idKey(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+	hashSlots <- struct{}{}
+	defer func() { <-hashSlots }()
+	return argon2.IDKey(password, salt, time, memory, threads, keyLen)
+}
+
 // HashPassword menghasilkan hash argon2id dalam format PHC.
 func HashPassword(password string) (string, error) {
 	return HashPasswordWithParams(password, DefaultParams)
@@ -49,7 +61,7 @@ func HashPasswordWithParams(password string, p Params) (string, error) {
 		return "", fmt.Errorf("baca salt acak: %w", err)
 	}
 
-	key := argon2.IDKey([]byte(password), salt, p.Iterations, p.Memory, p.Parallelism, p.KeyLength)
+	key := idKey([]byte(password), salt, p.Iterations, p.Memory, p.Parallelism, p.KeyLength)
 
 	return fmt.Sprintf(
 		"$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
@@ -66,7 +78,7 @@ func VerifyPassword(password, encoded string) (bool, error) {
 		return false, err
 	}
 
-	other := argon2.IDKey([]byte(password), salt, p.Iterations, p.Memory, p.Parallelism, p.KeyLength)
+	other := idKey([]byte(password), salt, p.Iterations, p.Memory, p.Parallelism, p.KeyLength)
 	if subtle.ConstantTimeCompare(key, other) == 1 {
 		return true, nil
 	}

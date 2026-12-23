@@ -3,6 +3,7 @@ package auth
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHashAndVerify(t *testing.T) {
@@ -50,5 +51,37 @@ func TestVerifyInvalidHash(t *testing.T) {
 		if _, err := VerifyPassword("x", in); err == nil {
 			t.Errorf("VerifyPassword(%q) seharusnya error", in)
 		}
+	}
+}
+
+// Login di luar slot harus menunggu, bukan ikut memakai memori.
+func TestVerifyPasswordMenungguSlot(t *testing.T) {
+	hash, err := HashPassword("rahasia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range cap(hashSlots) {
+		hashSlots <- struct{}{}
+	}
+	done := make(chan bool, 1)
+	go func() {
+		ok, err := VerifyPassword("rahasia", hash)
+		done <- ok && err == nil
+	}()
+	select {
+	case <-done:
+		t.Fatal("verifikasi berjalan padahal semua slot terpakai")
+	case <-time.After(200 * time.Millisecond):
+	}
+	for range cap(hashSlots) {
+		<-hashSlots
+	}
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatal("password benar ditolak setelah menunggu")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("verifikasi tidak berjalan setelah slot kosong")
 	}
 }
