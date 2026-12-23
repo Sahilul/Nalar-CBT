@@ -14,6 +14,8 @@ x-nalar: &nalar
     APP_ENV: production
     LOG_LEVEL: ${LOG_LEVEL:-info}
     TZ: ${TZ:-Asia/Jakarta}
+    # Tanpa huge page Linux: memori yang sudah dilepas ikut terhitung terpakai lagi.
+    GODEBUG: disablethp=1
     HTTP_HOST: 0.0.0.0
     HTTP_PORT: "9989"
     # false selama situs dibuka lewat http://IP, true setelah memakai domain.
@@ -115,6 +117,7 @@ services:
     # membuka halaman bersamaan bisa menghabiskan memori VPS kecil.
     environment:
       GOGC: "50"
+      GODEBUG: disablethp=1
     ports:
       - "${NALAR_PORT:-80}:80"
       - "443:443"
