@@ -10,6 +10,7 @@ import (
 	"math"
 	"runtime"
 	"strings"
+	"sync/atomic"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -43,8 +44,19 @@ var DefaultParams = Params{
 // inti disisakan agar jawaban peserta lain tetap tersimpan cepat.
 var hashSlots = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)-1))
 
+// hashWaiting menghitung hash yang masih menunggu slot.
+var hashWaiting atomic.Int64
+
+// HashSlots adalah jumlah hash yang dihitung bersamaan.
+func HashSlots() int { return cap(hashSlots) }
+
+// HashWaiting adalah jumlah pemeriksaan password yang belum mendapat slot.
+func HashWaiting() int { return int(hashWaiting.Load()) }
+
 func idKey(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+	hashWaiting.Add(1)
 	hashSlots <- struct{}{}
+	hashWaiting.Add(-1)
 	defer func() { <-hashSlots }()
 	return argon2.IDKey(password, salt, time, memory, threads, keyLen)
 }

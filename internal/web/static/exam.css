@@ -572,6 +572,168 @@ body[data-warna] .app {
   line-height: 1.4;
 }
 
+/* Layar tunggu login: kepala login yang sama, kisinya diisi pensil (antre.js) */
+.an-atas .lg-sekolah {
+  margin-bottom: 46px;
+}
+.an-atas svg {
+  overflow: visible;
+}
+.an-pensil {
+  --badan: var(--tinta);
+  --sisi: var(--tinta-tua);
+  --mata: #fff;
+}
+.an-badan {
+  fill: var(--badan);
+}
+.an-sisi {
+  fill: var(--sisi);
+}
+.an-garis-mata {
+  fill: none;
+  stroke: var(--mata);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.an-kata {
+  min-height: 1.4em;
+  margin-top: 20px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.an-kata.an-tanya {
+  color: var(--abu);
+  font-weight: 400;
+}
+.an-baris {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 28px;
+}
+.an-kotak {
+  display: flex;
+  flex: none;
+  border: 2px solid var(--tinta);
+  background: #fff;
+}
+.an-kotak > span {
+  position: relative;
+  width: 50px;
+  height: 64px;
+  overflow: hidden;
+}
+.an-kotak > span + span {
+  border-left: 1px solid var(--garis);
+}
+.an-kotak b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 42px;
+  font-weight: 800;
+  line-height: 1;
+}
+.an-lama {
+  line-height: 1.35;
+}
+.an-lama span {
+  display: block;
+  color: var(--abu);
+}
+.an-lama strong {
+  font-size: 20px;
+  font-weight: 800;
+}
+.an-garis {
+  display: flex;
+  justify-content: space-between;
+  max-width: 420px;
+  margin-top: 18px;
+}
+.an-garis i {
+  width: 6px;
+  height: 16px;
+  background: var(--garis);
+}
+.an-garis i.isi {
+  background: var(--pensil);
+}
+.an-aman {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--garis);
+}
+.an-isi .tb {
+  margin-top: 18px;
+}
+.an-isi .lg-kaki {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.an-isi .lg-kaki .tb-teks {
+  padding: 0;
+}
+.an-putus .an-kotak {
+  border-color: var(--mati-garis);
+}
+.an-putus .an-kotak b {
+  color: var(--mati-teks);
+}
+.an-putus .an-garis i.isi {
+  background: var(--mati-teks);
+}
+.an-tutup {
+  position: fixed;
+  z-index: 90;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: #fff;
+  font-size: 19px;
+  text-align: center;
+  transition: opacity 0.25s;
+}
+.an-tutup p {
+  position: relative;
+}
+.an-tutup b {
+  display: block;
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.an-buka {
+  position: fixed;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  background: var(--tinta);
+}
+.an-pudar {
+  opacity: 0;
+}
+@media (max-width: 359px) {
+  .an-baris {
+    gap: 12px;
+  }
+  .an-kotak > span {
+    width: 38px;
+    height: 54px;
+  }
+  .an-kotak b {
+    font-size: 32px;
+  }
+}
+
 /* Hanya tampil di layar lebar */
 .lg-lembar,
 .akun-sekolah,
@@ -3174,6 +3336,41 @@ input:checked + .pil::before {
   .lg-isi form {
     gap: 22px;
     margin-top: 28px;
+  }
+  .an-atas .lg-sekolah {
+    margin-bottom: 36px;
+  }
+  .an-atas .lg-lembar {
+    padding-bottom: 0;
+  }
+  .an-pensil {
+    --badan: #fff;
+    --sisi: var(--di-tinta);
+    --mata: var(--pensil);
+  }
+  .an-kata {
+    margin: 22px 40px 0 0;
+    padding-bottom: 30px;
+    font-size: 24px;
+  }
+  .an-kata.an-tanya {
+    color: var(--di-tinta);
+  }
+  .an-isi > [role="status"] {
+    margin-top: auto;
+  }
+  .an-kotak > span {
+    width: 62px;
+    height: 78px;
+  }
+  .an-kotak b {
+    font-size: 52px;
+  }
+  .an-lama strong {
+    font-size: 24px;
+  }
+  .an-garis {
+    max-width: none;
   }
   .lg-isi .kh {
     --k: 36px;

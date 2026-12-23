@@ -1149,6 +1149,7 @@ Di area soal, salin, potong, klik kanan, dan seleksi teks dimatikan. Halaman mem
 |---|---|---|---|
 | GET | `/config` | - | `theme`, `color`, `welcome_text`, `finish_text`, `school_name`, `school_city`, `school_logo`, `logout_code` (ya/tidak), `fullscreen`, `answer_upload` |
 | POST | `/login` | `exam_no`, `password`, `device_id`, `device_os`, `device_name` | `exam_no`, `name` |
+| POST | `/antrean` | `exam_no` | `ahead`, `wait_ms` (lihat antrean login di bawah) |
 | POST | `/logout` | `code` bila `logout_code` aktif | - |
 | GET | `/jadwal` | - | `schedules[]`, `server_time` |
 | GET | `/hasil` | - | `results[]` |
@@ -1166,6 +1167,13 @@ Di area soal, salin, potong, klik kanan, dan seleksi teks dimatikan. Halaman mem
 | GET | `/status` | - | Lihat di bawah |
 | GET | `/media/:id` | - | Gambar atau audio soal |
 | POST | `/upload` | `file` multipart: JPG, PNG, GIF, WEBP, maksimal 5 MB | `id` |
+
+**Antrean login**: saat ramai, `/login` menjawab 202 dengan `ok: false`, `code: "QUEUED"`, `exam_no`,
+`ahead` (jumlah siswa di depan), dan `wait_ms` (perkiraan menunggu). Kirim `POST /antrean` dengan
+`exam_no` itu sampai `ahead` 0, lalu ulangi `/login`. Nomor antrean melekat pada nomor ujian selama
+30 menit sejak terakhir dilihat, jadi memuat ulang halaman tidak menggeser posisi. Bila antreannya
+di bawah 3 detik, aplikasi menunggu tanpa layar tunggu. Pengatur lajunya `internal/exam/login_queue.go`;
+pensil di layar tunggu ada di `static/antre.js`.
 
 **Isi `schedules[]`**: `id`, `name`, `event_name`, `session_name`, `open_session`, `session_open`,
 `room_name`, `start_time`, `duration_min`, `min_submit_min`, `use_token`, `show_result`,
@@ -1187,7 +1195,7 @@ Di area soal, salin, potong, klik kanan, dan seleksi teks dimatikan. Halaman mem
 
 | Alamat | Kode |
 |---|---|
-| `/login` | `BAD_REQUEST`, `LOGIN_FAILED`, `INACTIVE`, `TOO_MANY`, `BUSY`, `BROWSER_DENIED`, `DEVICE_UNVERIFIED`, `ALREADY_LOGGED_IN`, `SERVER` |
+| `/login` | `BAD_REQUEST`, `QUEUED` (202, bukan galat: lihat antrean login), `LOGIN_FAILED`, `INACTIVE`, `TOO_MANY`, `BROWSER_DENIED`, `DEVICE_UNVERIFIED`, `ALREADY_LOGGED_IN`, `SERVER` |
 | `/logout` | `LOGOUT_CODE` |
 | `/token` | `TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_ENROLLED`, `NOT_FOUND` |
 | `/mulai` | `NOT_OPEN`, `OTHER_SESSION`, `PAUSED`, `ALREADY_SUBMITTED`, `REMEDIAL_PENDING`, `NOT_ENROLLED`, dan kode token |

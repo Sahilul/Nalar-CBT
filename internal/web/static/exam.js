@@ -46,6 +46,7 @@
     pita: {},         // pesan di bawah kepala ujian, per jenis
     audio: {},        // pemutar rekaman per soal
     finishSheet: null, // lembar kumpulkan yang sedang terbuka
+    queue: null,      // antrean login yang sedang ditunggu
   };
 
   function serverNow() { return Date.now() + (S.skew || 0); }
@@ -143,6 +144,7 @@
     clearInterval(S.poll); S.poll = null;
     clearTimeout(S.refresh); S.refresh = null;
     clearTimeout(S.finPoll); S.finPoll = null;
+    if (S.queue) S.queue.stop();
   }
 
   // Kerangka layar
@@ -299,11 +301,13 @@
 
   // Login
 
-  // nalarGrid menggambar kata NALAR yang diisi di kisi nama lembar jawaban.
-  function nalarGrid() {
+  // nalarGrid menggambar kisi nama lembar jawaban dengan kata NALAR terisi.
+  // kosong: kisinya saja, untuk diisi pensil di layar tunggu.
+  function nalarGrid(kosong) {
     var abc = "ABCDEFGHIJKLMNOPQR", h = "";
     "NALAR".split("").forEach(function (c, i) {
       var y = 29 * i;
+      if (kosong) c = "";
       h += '<rect x="1" y="' + (y + 1) + '" width="21" height="21" fill="#fff" stroke="var(--tinta)" stroke-width="2"/>' +
         '<text x="11.5" y="' + (y + 17) + '" text-anchor="middle" font-size="15" font-weight="800" fill="var(--pensil)">' + c + "</text>";
       for (var k = 0; k < abc.length; k++) {
@@ -318,10 +322,10 @@
 
   // nalarSheet: kisi yang sama untuk layar lebar, satu kolom untuk satu huruf
   // seperti lembar jawaban sungguhan. Kolomnya sengaja lebih dari lebar panel.
-  function nalarSheet() {
+  function nalarSheet(kosong) {
     var abc = "ABCDEFGHIJKLMNOPQR", h = "", isi = "";
     for (var k = 0; k < 26; k++) {
-      var c = "NALAR"[k] || "", x = 22 + 44 * k;
+      var c = (!kosong && "NALAR"[k]) || "", x = 22 + 44 * k;
       h += '<rect x="' + (x - 18) + '" y="1.5" width="36" height="42"/>';
       if (c) isi += '<rect x="' + (x - 18) + '" y="1.5" width="36" height="42" fill="#fff"/><text x="' + x + '" y="32" font-size="27" font-weight="800" fill="var(--pensil)">' + c + "</text>";
       for (var i = 0; i < abc.length; i++) {
@@ -337,31 +341,46 @@
     LOGIN_FAILED: "Nomor ujian atau password salah. Cocokkan lagi dengan kartu ujianmu.",
     INACTIVE: "Akunmu sedang nonaktif. Minta pengawas mengaktifkannya.",
     TOO_MANY: "Terlalu banyak percobaan. Tunggu beberapa menit, lalu coba lagi.",
-    BUSY: "Server sedang sibuk. Tunggu sebentar, lalu coba lagi.",
     NETWORK: "Koneksi ke server terputus. Periksa jaringan, lalu coba lagi.",
   };
 
-  // sendLogin mengirim nomor dan password; bila diterima, langsung ke jadwal.
-  function sendLogin(no, pw) {
+  function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+
+  function postLogin(no, pw) {
     var dev = deviceInfo();
-    return api("POST", "/login", { exam_no: no, password: pw, device_id: dev.id, device_os: dev.os, device_name: dev.name }).then(function (r) {
-      if (r.ok) {
-        S.user = { exam_no: r.exam_no, name: r.name };
-        sessionStorage.setItem("nalar_user", JSON.stringify(S.user));
-        showSchedules(null, "jadwal", hashSchedule());
-      }
+    return api("POST", "/login", { exam_no: no, password: pw, device_id: dev.id, device_os: dev.os, device_name: dev.name });
+  }
+
+  function enter(r) {
+    S.user = { exam_no: r.exam_no, name: r.name };
+    sessionStorage.setItem("nalar_user", JSON.stringify(S.user));
+    showSchedules(null, "jadwal", hashSchedule());
+  }
+
+  // sendLogin mengirim nomor dan password; bila diterima, langsung ke jadwal.
+  // Antrean yang pendek ditunggu di layar yang sama.
+  function sendLogin(no, pw) {
+    return postLogin(no, pw).then(function (r) {
+      if (r.ok) enter(r);
+      if (r.code === "QUEUED" && r.wait_ms <= 3000) return wait(r.wait_ms + Math.random() * 300).then(function () { return sendLogin(no, pw); });
       return r;
     });
+  }
+
+  function loginHead(kosong) {
+    var c = S.config;
+    return '<header class="lg-atas' + (kosong ? " an-atas" : "") + '"><div class="lg-sekolah">' +
+      (c.school_logo ? '<img src="' + esc(c.school_logo) + '" alt="" width="48" height="48">' : "") +
+      '<div><p class="lg-nama">' + esc(c.school_name || "Nalar CBT") + "</p>" +
+      '<p class="lg-kota">' + esc(c.school_city || (c.school_name ? "" : "Ujian berbasis komputer")) + "</p></div></div>" +
+      nalarGrid(kosong) + nalarSheet(kosong) + (kosong ? '<p class="an-kata" aria-hidden="true"></p>' : "") + "</header>";
   }
 
   function showLogin(err, no) {
     stopLoops();
     S.user = null;
     var c = S.config;
-    paint('<header class="lg-atas"><div class="lg-sekolah">' +
-      (c.school_logo ? '<img src="' + esc(c.school_logo) + '" alt="" width="48" height="48">' : "") +
-      '<div><p class="lg-nama">' + esc(c.school_name || "Nalar CBT") + "</p>" +
-      '<p class="lg-kota">' + esc(c.school_city || (c.school_name ? "" : "Ujian berbasis komputer")) + "</p></div></div>" + nalarGrid() + nalarSheet() + "</header>" +
+    paint(loginHead() +
       '<main class="lg-isi"><h1>Masuk ke ujian</h1>' +
       '<p class="lg-sambut">' + esc(c.welcome_text || "Selamat datang. Kerjakan dengan tenang dan jujur.") + "</p>" +
       '<div data-role="err">' + (err ? alertBox(err) : "") + "</div>" +
@@ -401,6 +420,7 @@
       btn.textContent = "Memeriksa…";
       sendLogin(exam, pw).then(function (r) {
         if (r.ok) return;
+        if (r.code === "QUEUED") { showQueue(exam, pw, r); return; }
         if (DEVICE_TEXT[r.code]) { showDevice(r.code, exam, pw); return; }
         btn.disabled = false;
         btn.textContent = "Masuk";
@@ -409,6 +429,190 @@
       });
     });
     if (window.matchMedia && window.matchMedia("(hover: hover)").matches) (no ? f.password : f.exam_no).focus();
+  }
+
+  // Layar tunggu login
+
+  var QUEUE_TEXT = {
+    tunggu: ["Tunggu giliranmu", "Kamu masuk otomatis saat giliranmu tiba. Jangan tutup halaman ini."],
+    dekat: ["Sebentar lagi", "Siapkan dirimu. Kamu masuk otomatis."],
+    putus: ["Koneksi terputus", "Tempatmu di antrean masih disimpan. Periksa jaringanmu, halaman ini mencoba lagi sendiri."],
+  };
+
+  function waitText(sec) {
+    if (sec > 90) return "Sekitar " + Math.round(sec / 60) + " menit";
+    return sec > 5 ? "Sekitar " + Math.ceil(sec / 5) * 5 + " detik" : "Beberapa detik";
+  }
+
+  // rollDigits mengganti angka antrean; angka lama bergulir ke atas.
+  function rollDigits(box, n) {
+    var s = String(n), still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (box.dataset.n === s) return;
+    if (box.children.length !== s.length) {
+      box.innerHTML = s.split("").map(function (c) { return "<span><b>" + c + "</b></span>"; }).join("");
+    } else {
+      s.split("").forEach(function (c, i) {
+        var cell = box.children[i], old = cell.lastElementChild, b = document.createElement("b");
+        if (old.textContent === c) return;
+        while (cell.firstChild !== old) cell.removeChild(cell.firstChild);
+        b.textContent = c;
+        cell.appendChild(b);
+        if (still || !b.animate) { old.remove(); return; }
+        old.animate([{ transform: "none" }, { transform: "translateY(-100%)" }], { duration: 260, easing: "ease-in-out", fill: "forwards" });
+        b.animate([{ transform: "translateY(100%)" }, { transform: "none" }], { duration: 260, easing: "ease-in-out" }).onfinish = function () { old.remove(); };
+      });
+    }
+    box.dataset.n = s;
+  }
+
+  // showQueue menahan login sampai giliran siswa tiba, lalu masuk sendiri.
+  // Password hanya disimpan di memori halaman ini. r: jawaban QUEUED.
+  function showQueue(no, pw, r) {
+    stopLoops();
+    paint(loginHead(true) +
+      '<main class="lg-isi an-isi"><div role="status"><h1></h1><p class="lg-sambut"></p></div>' +
+      '<div class="an-baris"><div class="an-kotak mono"></div><p class="an-lama"><span></span><strong></strong></p></div>' +
+      '<div class="an-garis" aria-hidden="true">' + new Array(25).join("<i></i>") + "</div>" +
+      '<button type="button" data-act="retry" class="tb" hidden>Coba sekarang</button>' +
+      '<p class="an-aman">Waktu ujianmu belum berjalan. Hitungannya mulai saat kamu menekan <b>Mulai</b>.</p>' +
+      '<div class="lg-kaki"><span>Nomor ujian <b class="mono">' + esc(r.exam_no) + '</b></span><button type="button" data-act="change" class="tb-teks">Ganti nomor ujian</button></div></main>',
+      { kolom: "masuk" });
+    function q(s) { return root.querySelector(s); }
+    var box = q(".an-kotak"), eta = q(".an-lama strong"), bars = q(".an-garis").children;
+    var art = window.NalarAntre ? window.NalarAntre.buka(q(".lg-atas")) : null;
+    // first: jarak saat mulai mengantre; shown: angka di layar, tidak pernah naik.
+    var first = r.ahead, shown = r.ahead, rate = r.ahead / r.wait_ms, t0 = Date.now(), seen = t0, ahead = r.ahead;
+    var mode = "", fails = 0, busy = false, over = false, timer = 0, lock = null;
+
+    function setMode(m) {
+      if (mode === m) return;
+      mode = m;
+      q("h1").textContent = QUEUE_TEXT[m][0];
+      q(".lg-sambut").textContent = QUEUE_TEXT[m][1];
+      q(".an-isi").classList.toggle("an-putus", m === "putus");
+      q("[data-act=retry]").hidden = m !== "putus";
+      eta.hidden = m === "putus";
+      q(".an-lama span").textContent = m === "putus" ? "saat terakhir tersambung" : "siswa di depanmu";
+      if (!art) return;
+      art.laju(m === "dekat" ? 1.5 : 1);
+      art.atur(m === "putus" ? "tidur" : "tulis");
+    }
+
+    // draw menurunkan angka di antara dua jawaban server.
+    function draw() {
+      if (mode === "putus") return;
+      shown = Math.max(1, Math.min(shown, Math.ceil(ahead - rate * (Date.now() - seen))));
+      rollDigits(box, shown);
+      eta.textContent = waitText(shown / rate / 1000);
+      var on = Math.round(bars.length * (1 - shown / first));
+      for (var i = 0; i < bars.length; i++) bars[i].classList.toggle("isi", i < on);
+      setMode(shown / rate < 4000 ? "dekat" : "tunggu");
+    }
+
+    function update(a) {
+      ahead = a.ahead;
+      seen = Date.now();
+      // Laju nyata dipakai bila server lebih lambat dari perkiraannya.
+      if (seen - t0 > 4000) rate = Math.min(a.ahead / a.wait_ms, Math.max(first - ahead, 1) / (seen - t0)) || rate;
+      fails = 0;
+      if (mode === "putus") mode = "";
+      draw();
+      next();
+    }
+
+    // next menjadwalkan pertanyaan berikutnya: makin dekat makin sering.
+    function next() {
+      var left = Math.max(0, ahead / rate - (Date.now() - seen));
+      var ms = left < 1500 ? left + 100 : Math.max(1500, Math.min(10000, left / 2));
+      clearTimeout(timer);
+      timer = setTimeout(left < 1500 ? login : ask, ms * (0.9 + Math.random() * 0.2));
+    }
+
+    function failed() {
+      if (over) return;
+      fails++;
+      if (fails > 1 || navigator.onLine === false) setMode("putus");
+      clearTimeout(timer);
+      timer = setTimeout(ask, Math.min(8000, 1500 * fails) * (0.8 + Math.random() * 0.4));
+    }
+
+    function ask() {
+      if (busy || over) return;
+      busy = true;
+      Promise.race([api("POST", "/antrean", { exam_no: r.exam_no }), wait(12000)]).then(function (a) {
+        busy = false;
+        if (S.queue !== me) return;
+        if (!a || !a.ok) { failed(); return; }
+        if (a.ahead > 0) { update(a); return; }
+        login();
+      });
+    }
+
+    function login() {
+      if (busy || over) return;
+      busy = true;
+      clearTimeout(timer);
+      postLogin(no, pw).then(function (a) {
+        busy = false;
+        if (S.queue !== me) return;
+        if (a.code === "QUEUED") { update(a); return; }
+        if (a.ok) { done(a); return; }
+        if (a._status === 0 || a._status >= 500) { failed(); return; }
+        if (DEVICE_TEXT[a.code]) { stopLoops(); showDevice(a.code, no, pw); return; }
+        showLogin((LOGIN_TEXT[a.code] || a.error || "Gagal masuk. Coba lagi.") + (a.code === "LOGIN_FAILED" ? " Kamu tidak perlu mengantre lagi." : ""), no);
+      });
+    }
+
+    // done: login diterima. Sejak ini tidak ada permintaan antrean lagi.
+    function done(a) {
+      var opened = false;
+      over = true;
+      function open(reveal) {
+        if (!opened) enter(a);
+        opened = true;
+        if (reveal) reveal();
+      }
+      if (!art) { open(); return; }
+      clearInterval(tick);
+      art.giliran().then(open, function () { open(); });
+      setTimeout(open, 2500); // animasi tidak boleh menahan siswa
+    }
+
+    function wake() { if (!document.hidden) { keepOn(); ask(); } }
+    // Layar HP dijaga tetap menyala supaya siswa bisa masuk otomatis.
+    function keepOn() {
+      if (!navigator.wakeLock || lock) return;
+      navigator.wakeLock.request("screen").then(function (l) {
+        if (S.queue !== me) { l.release(); return; }
+        lock = l;
+        l.addEventListener("release", function () { lock = null; });
+      }).catch(function () { /* ditolak saat baterai hemat */ });
+    }
+
+    var tick = setInterval(draw, 1000);
+    var me = S.queue = {
+      stop: function () {
+        S.queue = null;
+        clearInterval(tick);
+        clearTimeout(timer);
+        document.removeEventListener("visibilitychange", wake);
+        window.removeEventListener("online", ask);
+        window.removeEventListener("offline", failed);
+        if (art) art.henti();
+        if (lock) lock.release();
+      },
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", ask);
+    window.addEventListener("offline", failed);
+    root.onclick = function (e) {
+      if (e.target.closest("[data-act=change]")) showLogin();
+      if (e.target.closest("[data-act=retry]")) ask();
+    };
+    keepOn();
+    draw();
+    next();
+    focusTitle();
   }
 
   // DEV: sebutan perangkat siswa di teks layar.
@@ -440,6 +644,7 @@
       b.textContent = "Memeriksa…";
       sendLogin(no, pw).then(function (r) {
         if (r.ok) return;
+        if (r.code === "QUEUED") { showQueue(no, pw, r); return; }
         if (r.code !== code && DEVICE_TEXT[r.code]) { showDevice(r.code, no, pw); return; }
         if (r.code !== code && r._status !== 0) { showLogin(LOGIN_TEXT[r.code] || r.error, no); return; }
         b.disabled = false;

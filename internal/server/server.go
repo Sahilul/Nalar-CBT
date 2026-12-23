@@ -38,28 +38,28 @@ import (
 type App struct {
 	// setupDone bernilai true setelah setup awal selesai; halaman setup awal
 	// tidak perlu dicek lagi (lihat needsSetup).
-	setupDone atomic.Bool
-	cfg       config.Config
-	log       *slog.Logger
-	pool      *pgxpool.Pool
-	replica   *pgxpool.Pool
-	rdb       *redis.Client
-	met       *metrics.Metrics
-	auth      *service.AuthService
-	users     *service.UserService
-	perms     *service.PermissionService
-	audits    *service.AuditService
-	master    *service.MasterService
-	students  *service.StudentService
-	banks     *service.BankService
-	questions *service.QuestionService
-	supports  *service.SupportService
-	media     *service.MediaService
-	events    *service.EventService
-	tokens    *service.TokenService
-	exams     *service.ExamService
-	examStore *exam.Store
-	loginGate *exam.LoginGate
+	setupDone  atomic.Bool
+	cfg        config.Config
+	log        *slog.Logger
+	pool       *pgxpool.Pool
+	replica    *pgxpool.Pool
+	rdb        *redis.Client
+	met        *metrics.Metrics
+	auth       *service.AuthService
+	users      *service.UserService
+	perms      *service.PermissionService
+	audits     *service.AuditService
+	master     *service.MasterService
+	students   *service.StudentService
+	banks      *service.BankService
+	questions  *service.QuestionService
+	supports   *service.SupportService
+	media      *service.MediaService
+	events     *service.EventService
+	tokens     *service.TokenService
+	exams      *service.ExamService
+	examStore  *exam.Store
+	loginQueue *exam.LoginQueue
 	// pesertaLimiter membatasi tebakan password per nomor ujian (bukan per IP:
 	// satu lab sekolah umumnya berbagi satu IP NAT).
 	pesertaLimiter *auth.LoginLimiter
@@ -165,7 +165,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 
 	app := &App{cfg: cfg, log: log, pool: pool, replica: replica, rdb: rdb, met: met, auth: authSvc, users: userSvc, perms: permSvc, audits: auditSvc, master: masterSvc, students: studentSvc, banks: bankSvc, questions: questionSvc, supports: supportSvc, media: service.NewMediaService(pool, store), events: service.NewEventService(pool), store: store}
 	app.examStore = exam.NewStore(rdb)
-	app.loginGate = exam.NewLoginGate(rdb, 2000, time.Second)
+	loginRate := loginPerSlot * auth.HashSlots()
+	app.loginQueue = exam.NewLoginQueue(rdb, float64(loginRate), int64(2*loginRate), func() bool {
+		return auth.HashWaiting() > 2*auth.HashSlots()
+	})
 	app.pesertaLimiter = auth.NewLoginLimiter(rdb, 10, 5*time.Minute)
 	app.exams = service.NewExamService(pool, app.examStore)
 	app.monitors = service.NewMonitorService(gen.New(pool))

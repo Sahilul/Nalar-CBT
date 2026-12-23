@@ -35,6 +35,7 @@ func (a *App) registerPesertaRoutes(f *fiber.App) {
 
 	g.Get("/config", a.handleExamConfig)
 	g.Post("/login", a.handlePesertaLogin)
+	g.Post("/antrean", a.handlePesertaLoginTurn)
 	g.Post("/logout", a.handlePesertaLogout)
 	g.Get("/jadwal", a.handlePesertaSchedules)
 	g.Get("/hasil", a.handlePesertaResults)
@@ -104,7 +105,12 @@ func apiOK(c *fiber.Ctx, data fiber.Map) error {
 	return c.JSON(data)
 }
 
-// handlePesertaLogin memproses login peserta.
+// loginPerSlot adalah laju antrean login per slot hash. Satu login sekitar
+// 110 ms CPU saat ramai, jadi antrean memakai sekitar separuh kemampuan slot.
+const loginPerSlot = 5
+
+// handlePesertaLogin memproses login peserta. Saat ramai jawabannya QUEUED dan
+// peserta mengirim ulang ketika gilirannya tiba.
 func (a *App) handlePesertaLogin(c *fiber.Ctx) error {
 	var in struct {
 		ExamNo     string `json:"exam_no"`
@@ -119,14 +125,21 @@ func (a *App) handlePesertaLogin(c *fiber.Ctx) error {
 	if !a.browserAllowed(c) {
 		return apiErr(c, fiber.StatusForbidden, "BROWSER_DENIED", "Browser ini tidak diizinkan untuk ujian")
 	}
-	if err := a.loginGate.Wait(c.UserContext()); err != nil {
-		return apiErr(c, fiber.StatusServiceUnavailable, "BUSY", "Server sibuk, coba lagi")
-	}
 	limKey := "peserta:" + strings.ToUpper(strings.TrimSpace(in.ExamNo))
 	if ok, err := a.pesertaLimiter.Allowed(c.UserContext(), limKey); err == nil && !ok {
 		return apiErr(c, fiber.StatusTooManyRequests, "TOO_MANY", "Terlalu banyak percobaan login. Coba lagi dalam 5 menit atau hubungi pengawas.")
 	}
-	p, err := a.exams.LoginParticipant(c.UserContext(), in.ExamNo, in.Password)
+	var p service.ExamParticipant
+	cand, err := a.exams.FindParticipant(c.UserContext(), in.ExamNo)
+	if err == nil {
+		if turn := a.loginQueue.Enter(c.UserContext(), cand.ExamNo); turn.Ahead > 0 {
+			return c.Status(fiber.StatusAccepted).JSON(fiber.Map{
+				"ok": false, "code": "QUEUED", "error": "Server sedang ramai. Tunggu sebentar, lalu tekan Masuk lagi.",
+				"exam_no": cand.ExamNo, "ahead": turn.Ahead, "wait_ms": turn.Wait.Milliseconds(),
+			})
+		}
+		p, err = cand.Verify(in.Password)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInactive):
@@ -172,11 +185,27 @@ func (a *App) handlePesertaLogin(c *fiber.Ctx) error {
 	}, 8*time.Hour); err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal masuk. Coba lagi")
 	}
+	if err := a.loginQueue.Leave(ctx, p.ExamNo); err != nil {
+		a.log.Warn("hapus nomor antrean login gagal", "err", err)
+	}
 	a.setPesertaCookie(c, token)
 	return apiOK(c, fiber.Map{
 		"exam_no": p.ExamNo,
 		"name":    p.Name,
 	})
+}
+
+// handlePesertaLoginTurn memberi posisi antrean login. Dipanggil berulang oleh
+// layar tunggu, jadi hanya membaca Redis.
+func (a *App) handlePesertaLoginTurn(c *fiber.Ctx) error {
+	var in struct {
+		ExamNo string `json:"exam_no"`
+	}
+	if err := c.BodyParser(&in); err != nil || in.ExamNo == "" || len(in.ExamNo) > 64 {
+		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Permintaan tidak valid")
+	}
+	turn := a.loginQueue.Position(c.UserContext(), in.ExamNo)
+	return apiOK(c, fiber.Map{"ahead": turn.Ahead, "wait_ms": turn.Wait.Milliseconds()})
 }
 
 // handlePesertaLogout menghapus sesi peserta.

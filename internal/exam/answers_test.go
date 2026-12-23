@@ -54,30 +54,3 @@ func TestIntegrationResetClientSeq(t *testing.T) {
 		t.Fatalf("urutan dalam satu perangkat tetap diperiksa: err = %v", err)
 	}
 }
-
-func TestIntegrationLoginGateExpiry(t *testing.T) {
-	ctx := context.Background()
-	rdb := newTestRedis(t)
-	// Sisa versi lama: hitungan penuh tanpa masa berlaku.
-	if err := rdb.Set(ctx, loginGateKey, 1000, 0).Err(); err != nil {
-		t.Fatal(err)
-	}
-	g := NewLoginGate(rdb, 5, 100*time.Millisecond)
-	start := time.Now()
-	if err := g.Wait(ctx); err != nil {
-		t.Fatalf("Wait: %v", err)
-	}
-	if time.Since(start) > 2*time.Second {
-		t.Fatalf("Wait terlalu lama: %v", time.Since(start))
-	}
-	if ttl := rdb.PTTL(ctx, loginGateKey).Val(); ttl <= 0 {
-		t.Fatalf("kunci gate harus punya masa berlaku, PTTL = %v", ttl)
-	}
-
-	// Kuota penuh terus: Wait berhenti setelah batas tunggu.
-	g = NewLoginGate(rdb, 0, time.Minute)
-	g.maxWait = 200 * time.Millisecond
-	if err := g.Wait(ctx); !errors.Is(err, ErrGateBusy) {
-		t.Fatalf("Wait saat penuh: err = %v, mau ErrGateBusy", err)
-	}
-}

@@ -496,8 +496,16 @@ var ErrLoginFailed = errors.New("nomor ujian atau password salah")
 // ErrInactive dikembalikan bila peserta nonaktif.
 var ErrInactive = errors.New("peserta tidak aktif")
 
-// LoginParticipant memverifikasi nomor ujian dan password peserta.
-func (s *ExamService) LoginParticipant(ctx context.Context, examNo, password string) (ExamParticipant, error) {
+// LoginCandidate adalah peserta yang ditemukan tetapi passwordnya belum
+// diperiksa.
+type LoginCandidate struct {
+	ExamParticipant
+	hash string
+}
+
+// FindParticipant mencari peserta menurut nomor ujian. Tidak menghitung hash,
+// jadi nomor yang salah bisa ditolak tanpa ikut antrean login.
+func (s *ExamService) FindParticipant(ctx context.Context, examNo string) (LoginCandidate, error) {
 	no := NormalizeExamNo(examNo)
 	row, err := s.q.GetStudentByExamNo(ctx, no)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -507,16 +515,33 @@ func (s *ExamService) LoginParticipant(ctx context.Context, examNo, password str
 		}
 	}
 	if err != nil {
-		return ExamParticipant{}, ErrLoginFailed
+		return LoginCandidate{}, ErrLoginFailed
 	}
-	ok, err := auth.VerifyPassword(password, row.PasswordHash)
+	return LoginCandidate{
+		ExamParticipant: ExamParticipant{ID: row.ID, ExamNo: row.ExamNo, Name: row.Name, IsActive: row.IsActive},
+		hash:            row.PasswordHash,
+	}, nil
+}
+
+// Verify memeriksa password peserta (argon2id, berat di CPU).
+func (c LoginCandidate) Verify(password string) (ExamParticipant, error) {
+	ok, err := auth.VerifyPassword(password, c.hash)
 	if err != nil || !ok {
 		return ExamParticipant{}, ErrLoginFailed
 	}
-	if !row.IsActive {
+	if !c.IsActive {
 		return ExamParticipant{}, ErrInactive
 	}
-	return ExamParticipant{ID: row.ID, ExamNo: row.ExamNo, Name: row.Name, IsActive: row.IsActive}, nil
+	return c.ExamParticipant, nil
+}
+
+// LoginParticipant memverifikasi nomor ujian dan password peserta.
+func (s *ExamService) LoginParticipant(ctx context.Context, examNo, password string) (ExamParticipant, error) {
+	c, err := s.FindParticipant(ctx, examNo)
+	if err != nil {
+		return ExamParticipant{}, err
+	}
+	return c.Verify(password)
 }
 
 // TodaySchedule adalah jadwal peserta hari ini.
