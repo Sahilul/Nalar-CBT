@@ -111,6 +111,10 @@ services:
   # Pintu masuk situs. Memasang dan memperpanjang sertifikat HTTPS sendiri.
   caddy:
     image: caddy:2-alpine
+    # Memori bekas pakai dibersihkan lebih sering. Tanpa ini, ribuan siswa yang
+    # membuka halaman bersamaan bisa menghabiskan memori VPS kecil.
+    environment:
+      GOGC: "50"
     ports:
       - "${NALAR_PORT:-80}:80"
       - "443:443"

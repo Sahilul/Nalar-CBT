@@ -37,11 +37,10 @@ func DiskStatic() bool { return devDir != "" }
 func Asset(name string) string {
 	assetVerMu.Lock()
 	defer assetVerMu.Unlock()
-	v, ok := assetVer[name]
-	if !ok || devDir != "" {
-		b, err := fs.ReadFile(StaticFS(), name)
-		if err == nil {
-			sum := sha256.Sum256(b)
+	v, seen := assetVer[name]
+	if !seen || devDir != "" {
+		if f, ok := ReadStatic(name); ok {
+			sum := sha256.Sum256(f.Data)
 			v = hex.EncodeToString(sum[:4])
 		}
 		assetVer[name] = v

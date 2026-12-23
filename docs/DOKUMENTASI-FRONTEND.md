@@ -43,7 +43,8 @@ Nalar CBT adalah aplikasi ujian sekolah berbasis web. Ada dua aplikasi dalam sat
 | Backend | Go 1.26, Fiber v2, PostgreSQL 16, Redis 7 |
 | Halaman admin | HTML dari server (templ), Tailwind v4, JavaScript tanpa framework |
 | Aplikasi ujian | Satu halaman, seluruh layar digambar `exam.js` dari API JSON, gaya di `exam.css` (tanpa Tailwind) |
-| Rumus | KaTeX, disimpan di server sendiri |
+| Rumus | KaTeX, disimpan di server sendiri. Di aplikasi ujian baru dimuat setelah siswa masuk |
+| Berkas halaman ujian | Digabung server menjadi `ujian.css`, `ujian.js`, dan `matematika.js`, dikirim dengan gzip (`internal/web/static_file.go`) |
 
 ### Kesiapan API
 
@@ -1383,7 +1384,7 @@ dibedakan warna, dan target sentuh minimal 44 px di aplikasi ujian.
 
 | Yang dicari | Letak |
 |---|---|
-| Aplikasi ujian siswa | `internal/web/static/exam.js`, `internal/web/static/exam.css`, kerangka `internal/web/exam.templ` |
+| Aplikasi ujian siswa | `internal/web/static/exam.js`, `internal/web/static/exam.css`, kerangka `internal/web/exam.templ`. Berkas baru untuk halaman ini ditambahkan ke daftar `bundles` di `internal/web/static_file.go` |
 | Halaman admin | `internal/web/*.templ` |
 | Menu | `internal/web/menu.go` |
 | JS halaman operasional (Monitor, Koreksi, Hasil, Analisis, Ledger, Setting) | `internal/web/static/pages.js` |

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"nalar/internal/paths"
 	"net/http"
@@ -261,23 +260,7 @@ func (a *App) buildFiber() *fiber.App {
 	f.Get("/readyz", a.handleReadyz)
 	f.Get("/metrics", a.metricsGuard(), a.met.Handler())
 
-	f.Get("/static/*", func(c *fiber.Ctx) error {
-		name := strings.TrimPrefix(c.Params("*"), "/")
-		if name == "" || strings.Contains(name, "..") {
-			return fiber.ErrNotFound
-		}
-		data, err := fs.ReadFile(web.StaticFS(), name)
-		if err != nil {
-			return fiber.ErrNotFound
-		}
-		c.Set(fiber.HeaderContentType, contentTypeFor(name))
-		if web.DiskStatic() {
-			c.Set(fiber.HeaderCacheControl, "no-store")
-		} else {
-			c.Set(fiber.HeaderCacheControl, "public, max-age=3600")
-		}
-		return c.Send(data)
-	})
+	f.Get("/static/*", handleStatic)
 
 	f.Get("/", func(c *fiber.Ctx) error {
 		if a.needsSetup(c.UserContext()) {

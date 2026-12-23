@@ -65,12 +65,9 @@ func (a *App) handlePublicLogo(c *fiber.Ctx) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "logo tidak ditemukan")
 	}
-	defer rc.Close()
-	data, err := io.ReadAll(rc)
-	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "gagal membaca logo")
-	}
 	c.Set(fiber.HeaderContentType, m.Mime)
 	c.Set(fiber.HeaderCacheControl, "public, max-age=3600")
-	return c.Send(data)
+	// Dialirkan dari penyimpanan, bukan dibaca utuh ke memori: semua siswa
+	// memuat logo saat membuka halaman login. SendStream menutup rc.
+	return c.SendStream(rc, int(m.SizeBytes))
 }

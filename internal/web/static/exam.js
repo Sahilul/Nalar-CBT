@@ -123,6 +123,26 @@
     } catch (e) { /* abaikan */ }
   }
 
+  // KaTeX diambil setelah siswa masuk, bukan saat halaman dibuka: ukurannya
+  // hampir separuh unduhan halaman, dan ribuan siswa membukanya bersamaan.
+  // Soal yang sudah tampil sebelum KaTeX tiba dirender ulang.
+  var mathTag = null, mathRetry = 3000;
+  function loadMath() {
+    if (mathTag) return;
+    mathTag = document.createElement("script");
+    mathTag.src = root.getAttribute("data-rumus");
+    mathTag.onload = function () {
+      root.querySelectorAll("#ex-q, #ex-baki").forEach(math);
+    };
+    mathTag.onerror = function () {
+      mathTag.remove();
+      mathTag = null;
+      setTimeout(loadMath, mathRetry);
+      mathRetry = Math.min(mathRetry * 2, 60000);
+    };
+    document.head.appendChild(mathTag);
+  }
+
   function fmtTime(sec) {
     sec = Math.max(0, Math.floor(sec));
     var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
@@ -916,6 +936,7 @@
   // daftar dimuat (dari #jadwal-ID saat halaman dibuka).
   function showSchedules(msg, tab, openId) {
     stopLoops();
+    loadMath();
     if (!openId) clearHash();
     tab = tab === "hasil" ? "hasil" : "jadwal";
     S.tab = tab;
@@ -1077,6 +1098,7 @@
 
   function startExam() {
     S.tab = "exam";
+    loadMath();
     clearHash();
     paint('<main class="layar">' + loadingBox("Memuat soal…") + "</main>");
     if (!S.schedule) {
