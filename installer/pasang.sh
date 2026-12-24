@@ -6,9 +6,15 @@ set -euo pipefail
 
 DIR=/opt/nalar
 IMAGE_BAWAAN=ghcr.io/sahilul/nalar-cbt:latest
+DISK_MIN=3000
+SWAP=/swapfile
+SWAP_MB=2048
 
 info() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
+peringatan() { printf '\033[1;33mPeringatan:\033[0m %s\n' "$*" >&2; }
 gagal() { printf '\n\033[1;31mGagal:\033[0m %s\n' "$*" >&2; exit 1; }
+
+memori() { awk '/MemTotal/{print int($2/1024)}' /proc/meminfo; }
 
 cek_server() {
   [ "$(uname -s)" = Linux ] || gagal "Nalar hanya bisa dipasang di Linux."
@@ -19,10 +25,10 @@ cek_server() {
   esac
   command -v curl >/dev/null || gagal "Perintah curl belum ada. Pasang dulu, misalnya: apt install curl"
   local mem sisa
-  mem=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
+  mem=$(memori)
   [ "$mem" -ge 900 ] || gagal "Memori server ${mem} MB. Nalar butuh minimal 1 GB."
   sisa=$(df -Pm /var/lib 2>/dev/null | awk 'NR==2{print $4}')
-  [ "${sisa:-9999}" -ge 3000 ] || gagal "Sisa disk ${sisa} MB. Nalar butuh minimal 3 GB."
+  [ "${sisa:-9999}" -ge "$DISK_MIN" ] || gagal "Sisa disk ${sisa} MB. Nalar butuh minimal 3 GB."
 }
 
 # Port 80 dan 443 dipakai situs. Pemasangan ulang melewati cek ini karena
@@ -38,6 +44,36 @@ cek_port() {
       gagal "Port $p sudah dipakai program lain. Matikan dulu program itu, atau pakai port lain dengan menulis NALAR_PORT=8080 di depan bash."
     fi
   done
+}
+
+# Tanpa swap, server 1 GB bisa kehabisan memori saat ujian ramai.
+siapkan_swap() {
+  local sisa pesan baru=$SWAP.baru
+  # Batasnya 1800 karena server 2 GB melaporkan sekitar 1900 MB.
+  [ "$(memori)" -lt 1800 ] || return 0
+  [ -z "$(swapon --show 2>/dev/null)" ] || return 0
+  if [ -e "$SWAP" ]; then
+    peringatan "$SWAP sudah ada tetapi tidak aktif, jadi tidak diubah. Aktifkan dengan: swapon $SWAP"
+    return 0
+  fi
+  # Sisa pemasangan yang terputus saat berkas swap sedang ditulis.
+  rm -f "$baru"
+  sisa=$(df -Pm / 2>/dev/null | awk 'NR==2{print $4}')
+  if [ "${sisa:-0}" -lt $((DISK_MIN + SWAP_MB)) ]; then
+    peringatan "Swap 2 GB tidak dibuat karena sisa disk ${sisa:-0} MB, sedangkan butuh $((DISK_MIN + SWAP_MB)) MB. Server bisa kehabisan memori saat ujian ramai."
+    return 0
+  fi
+  info "Membuat swap 2 GB"
+  if ! pesan=$( (umask 077; dd if=/dev/zero of="$baru" bs=1M count="$SWAP_MB" status=none &&
+    mkswap "$baru" >/dev/null && mv "$baru" "$SWAP" && swapon "$SWAP") 2>&1); then
+    rm -f "$baru" "$SWAP"
+    peringatan "Swap tidak bisa dibuat di server ini ($pesan). Pemasangan dilanjutkan, tetapi server bisa kehabisan memori saat ujian ramai."
+    return 0
+  fi
+  grep -qs "^[[:space:]]*$SWAP[[:space:]]" /etc/fstab && return 0
+  # Baris terakhir fstab belum tentu diakhiri baris baru.
+  { [ -z "$(tail -c1 /etc/fstab 2>/dev/null)" ] || echo; echo "$SWAP none swap sw 0 0"; } >>/etc/fstab ||
+    peringatan "Swap aktif, tetapi /etc/fstab tidak bisa diubah. Setelah server dinyalakan ulang, aktifkan lagi dengan: swapon $SWAP"
 }
 
 pasang_docker() {
@@ -76,6 +112,7 @@ utama() {
   local image lama=""
   [ -s "$DIR/.env" ] && lama=ya
   [ -n "$lama" ] || cek_port
+  siapkan_swap
   pasang_docker
 
   image=${NALAR_IMAGE:-}

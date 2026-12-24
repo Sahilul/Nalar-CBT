@@ -295,6 +295,10 @@ Berkasnya ada di folder `installer/`:
 
 `nalar` dan `compose.yml` ikut di dalam image (`/app/installer`), jadi `nalar update` selalu memasang pasangan yang cocok. Setelan dan cadangan server ada di `/opt/nalar`.
 
+Di server dengan memori di bawah 2 GB yang belum punya swap aktif, `pasang.sh` membuat `/swapfile` berukuran 2 GB dan mendaftarkannya di `/etc/fstab`. Swap yang sudah ada tidak diubah. Bila sisa disk di bawah 5 GB atau VPS tidak mengizinkan swap, misalnya kontainer LXC dan OpenVZ, `pasang.sh` menampilkan peringatan dan melanjutkan pemasangan tanpa swap.
+
+`nalar update` tidak membuat swap. Untuk server yang dipasang sebelum fitur ini ada, jalankan `pasang.sh` sekali lagi; data dan setelannya tidak berubah. Periksa hasilnya dengan `swapon --show`.
+
 ### 15.1 Menu
 
 | Nomor | Perintah | Keterangan |

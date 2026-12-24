@@ -70,7 +70,7 @@ Pemasang butuh minimal memori 1 GB dan sisa disk 3 GB, di prosesor x86-64 atau A
 | 5.000 | t3.small: 2 vCPU, 2 GB | Semua jawaban tersimpan. CPU penuh saat login dan mengumpulkan |
 | 10.000 | c5.2xlarge: 8 vCPU, 16 GB | Semua jawaban tersimpan. CPU tertinggi 56% |
 
-Server dengan memori 1 GB perlu swap: pada uji 2.000 siswa, sekitar 500 MB swap terpakai. Pemasang belum membuat swap, jadi siapkan sendiri sebelum ujian.
+Server dengan memori 1 GB perlu swap: pada uji 2.000 siswa, sekitar 500 MB swap terpakai. Di server dengan memori di bawah 2 GB, pemasang membuat swap 2 GB bila belum ada swap yang aktif, jadi siapkan sisa disk sekitar 5 GB. Bila disknya kurang atau penyedia VPS tidak mengizinkan swap, pemasang menampilkan peringatan dan Nalar tetap dipasang tanpa swap.
 
 Di server 1 atau 2 vCPU, Nalar memproses sekitar 5 login per detik dan siswa lainnya menunggu giliran. Pada uji 2.000 siswa, semuanya membuka halaman dalam satu menit dan siswa terakhir menunggu sekitar 5,5 menit. Untuk 5.000 siswa, sediakan sekitar 17 menit sampai semuanya masuk.
 
