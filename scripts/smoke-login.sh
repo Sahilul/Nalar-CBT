@@ -1,6 +1,8 @@
 #!/bin/sh
 # Smoke test alur login (dipakai manual di container tools).
+# Pakai: ADMIN_PASSWORD=<password admin> scripts/smoke-login.sh
 set -e
+: "${ADMIN_PASSWORD:?isi dengan password admin}"
 J=/tmp/cj.txt
 rm -f "$J"
 
