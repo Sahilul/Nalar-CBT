@@ -47,4 +47,4 @@ Menu, izin, dan API dijelaskan di [docs/DOKUMENTASI-FRONTEND.md](docs/DOKUMENTAS
 2. Jalankan `make check` sampai lulus. Ikutkan berkas hasil `make templ` dan `make css`.
 3. Kirim pull request ke `main`, lengkap dengan tangkapan layar bila tampilannya berubah.
 
-Setiap perubahan yang masuk `main` dan lulus CI langsung menjadi image rilis.
+Setiap perubahan yang masuk `main` dan lulus CI langsung menjadi image rilis. Kode yang Anda kirim dirilis dengan lisensi yang sama dengan repo ini, [AGPL v3](LICENSE).

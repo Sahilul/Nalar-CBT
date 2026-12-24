@@ -10,6 +10,7 @@ Siswa mengerjakan lewat browser HP atau laptop, pengawas memantau langsung.
 [![CI](https://github.com/Sahilul/Nalar-CBT/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Sahilul/Nalar-CBT/actions/workflows/ci.yml)
 [![Rilis](https://github.com/Sahilul/Nalar-CBT/actions/workflows/rilis.yml/badge.svg)](https://github.com/Sahilul/Nalar-CBT/actions/workflows/rilis.yml)
 [![Go](https://img.shields.io/github/go-mod/go-version/Sahilul/Nalar-CBT?label=Go)](go.mod)
+[![Lisensi](https://img.shields.io/github/license/Sahilul/Nalar-CBT?label=Lisensi)](LICENSE)
 
 [Pasang](#pasang) · [Fitur](#fitur) · [Panduan pengguna](docs/PANDUAN-PENGGUNA.md) · [Panduan server](docs/PANDUAN-DEPLOY.md) · [Laporkan bug](https://github.com/Sahilul/Nalar-CBT/issues)
 
@@ -96,4 +97,8 @@ Go dan Fiber, PostgreSQL, Redis, templ, dan Tailwind CSS. Layar siswa memakai Ja
 
 ## Lisensi
 
-Lisensi belum ditetapkan. Sampai ada berkas `LICENSE`, hak cipta kode ini tetap pada pemilik repo.
+Hak cipta © 2026 Sahilul. Nalar CBT dirilis dengan [GNU Affero General Public License v3.0](LICENSE).
+
+Sekolah dan siapa pun boleh memasang, memakai, dan mengubahnya. Bila versi yang sudah diubah dibagikan atau dijalankan sebagai situs untuk orang lain, kode sumber perubahannya wajib dibuka kepada penggunanya dengan lisensi yang sama.
+
+Pustaka dan huruf di `internal/web/static/vendor` memakai lisensinya masing-masing, yang disertakan di folder itu.
