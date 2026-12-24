@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- Ulang otomatis di bawah KKM (docs/spec/ulang-otomatis.md). Attempt tetap
+-- Ulang otomatis di bawah KKM. Attempt tetap
 -- satu baris per peserta per jadwal; percobaan yang selesai disalin ke
 -- attempt_tries lalu baris attempt dipakai untuk percobaan berikutnya.
 ALTER TABLE exam_schedules

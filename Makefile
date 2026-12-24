@@ -1,4 +1,4 @@
-# Nalar CBT — semua perintah dijalankan DI DALAM container (PLAN §2.2a).
+# Nalar CBT — semua perintah dijalankan DI DALAM container.
 # Host hanya butuh docker + make.
 SHELL := /bin/bash
 COMPOSE := docker compose -f compose.yml

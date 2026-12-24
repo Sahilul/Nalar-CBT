@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// ChannelMonitor adalah kanal Redis Pub/Sub untuk fan-out antar node (F6S.3).
+// ChannelMonitor adalah kanal Redis Pub/Sub untuk fan-out antar node.
 const ChannelMonitor = "nalar:monitor"
 
 // Message adalah pesan yang dikirim ke klien monitor.

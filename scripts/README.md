@@ -2,9 +2,9 @@
 
 Skrip uji di folder ini:
 
-- `k6/exam.js`: uji beban alur ujian (F6.12).
-- `e2e/exam.spec.js`: uji end-to-end Playwright (F6.13).
-- `chaos/run.sh`: uji chaos, k6 sambil mematikan app, Redis, atau Postgres (F6S.7).
+- `k6/exam.js`: uji beban alur ujian.
+- `e2e/exam.spec.js`: uji end-to-end Playwright.
+- `chaos/run.sh`: uji chaos, k6 sambil mematikan app, Redis, atau Postgres.
 
 ## Uji beban k6
 
@@ -68,7 +68,7 @@ delete from essay_reviews;
 delete from exam_attempts;
 ```
 
-### Uji terdistribusi 50k sampai 100k VU (F6S.6)
+### Uji terdistribusi 50k sampai 100k VU
 
 Satu proses k6 praktis dibatasi jumlah koneksi dan CPU host. Untuk beban
 50.000 sampai 100.000 VU, jalankan beberapa instance k6 sekaligus dan bagi
@@ -169,7 +169,7 @@ npx playwright test scripts/e2e
 Uji admin memakai halaman UI. Uji peserta memakai API `/api/peserta` karena
 halaman ujian peserta dibangun terpisah.
 
-## Uji chaos (F6S.7)
+## Uji chaos
 
 `chaos/run.sh` menjalankan k6 sambil mematikan komponen secara sengaja, lalu
 membandingkan jumlah baris `attempt_answers` sebelum dan sesudah gangguan.

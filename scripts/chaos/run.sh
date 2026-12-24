@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Uji chaos Nalar CBT (F6S.7).
+# Uji chaos Nalar CBT.
 #
 # Tujuan: membuktikan tidak ada jawaban peserta yang hilang saat satu replika
 # aplikasi dimatikan, Redis di-failover, atau Postgres di-restart di tengah

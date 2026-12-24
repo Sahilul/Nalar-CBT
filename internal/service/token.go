@@ -16,7 +16,7 @@ import (
 	"nalar/internal/db/gen"
 )
 
-// Token ujian global (docs/spec/token-global.md): satu token untuk semua
+// Token ujian global: satu token untuk semua
 // jadwal yang wajib token. Mode otomatis berganti tiap N menit; mode manual
 // (N = 0) berganti hanya lewat tombol. Token sebelumnya diterima selama satu
 // interval setelah diganti (masa tenggang).

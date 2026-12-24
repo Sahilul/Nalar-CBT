@@ -16,7 +16,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Type adalah kode tipe soal 1..16 sesuai PLAN.md §1.4.
+// Type adalah kode tipe soal 1..16.
 type Type int16
 
 // Daftar tipe soal.
@@ -35,8 +35,7 @@ const (
 	TypeMatrixCheck    Type = 12 // Table matrix checkbox
 	TypeCategorize     Type = 13 // Mengelompokkan
 	TypeCloze          Type = 14 // Put blank space
-	// Kode 15 (pilihan ganda citra) dihapus 2026-12-03 dan digabung ke PG;
-	// lihat LegacyType dan docs/spec/import-word.md §5.
+	// Kode 15 (pilihan ganda citra) digabung ke PG, lihat LegacyType.
 	TypeImageLabel Type = 16 // Image labeling
 )
 

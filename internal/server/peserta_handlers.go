@@ -376,7 +376,7 @@ func (a *App) handlePesertaValidateToken(c *fiber.Ctx) error {
 	return apiOK(c, nil)
 }
 
-// checkExamToken memeriksa token ujian global (docs/spec/token-global.md).
+// checkExamToken memeriksa token ujian global.
 // Lolos tanpa token bila jadwal tidak wajib token atau peserta sudah mulai
 // (melanjutkan ujian). ok=false berarti respons penolakan sudah ditulis.
 func (a *App) checkExamToken(c *fiber.Ctx, scheduleID uuid.UUID, att service.Attempt, token string) (uuid.UUID, bool, error) {
@@ -454,8 +454,7 @@ func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memulai ujian")
 	}
 	// Peserta baru hanya bisa mulai saat sesinya dibuka; yang sudah
-	// mengerjakan tetap bisa melanjutkan walau sesinya ditutup
-	// (docs/spec/sesi-ulang.md keputusan 6).
+	// mengerjakan tetap bisa melanjutkan walau sesinya ditutup.
 	cur, err := a.exams.FindAttempt(c.UserContext(), scheduleID, studentID)
 	if err != nil {
 		a.log.Error("attempt gagal dibaca", "err", err)

@@ -1,4 +1,4 @@
-# Aturan alert Prometheus Nalar CBT (F6S.5).
+# Aturan alert Prometheus Nalar CBT.
 #
 # Semua ekspresi memakai metrik yang benar-benar diekspor aplikasi:
 #   nalar_http_requests_total{method,route,status}

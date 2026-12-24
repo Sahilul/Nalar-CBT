@@ -7,9 +7,9 @@ menyiapkan data sampai menerbitkan hasil ujian.
 
 | Peran | Kode | Kewenangan utama |
 |---|---|---|
-| Super admin | `EVIL` | Semua menu, semua bank soal, pengaturan sistem |
-| Operator | `OPRA` | Data peserta, jadwal, token, monitor, hasil |
-| Guru | `EVAL` | Bank soal miliknya, koreksi, summary |
+| Admin | `admin` | Semua menu, semua bank soal, pengaturan sistem |
+| Operator | `operator` | Data peserta, jadwal, token, monitor, hasil |
+| Guru | `guru` | Bank soal miliknya, koreksi, summary |
 
 Izin per peran diatur di menu **Hak akses**. Bila sebuah menu tidak muncul,
 periksa izin peran tersebut.

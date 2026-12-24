@@ -1,4 +1,4 @@
--- Token ujian global (docs/spec/token-global.md).
+-- Token ujian global.
 
 -- name: LockExamTokens :exec
 -- Kunci transaksi supaya pergantian token tidak dibuat ganda oleh beberapa node.

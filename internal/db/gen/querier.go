@@ -220,7 +220,7 @@ type Querier interface {
 	ListEvents(ctx context.Context, dollar_1 string) ([]ListEventsRow, error)
 	// is_active berarti jadwal sedang membuka satu sesi.
 	ListExamSchedules(ctx context.Context, dollar_1 uuid.UUID) ([]ListExamSchedulesRow, error)
-	// Master sesi ujian (docs/spec/sesi-ulang.md): sif peserta, berlaku untuk
+	// Master sesi ujian: sif peserta, berlaku untuk
 	// semua event.
 	ListExamSessions(ctx context.Context, arg ListExamSessionsParams) ([]ListExamSessionsRow, error)
 	ListExamTokens(ctx context.Context, arg ListExamTokensParams) ([]ListExamTokensRow, error)
@@ -311,7 +311,7 @@ type Querier interface {
 	// Mengunci baris attempt supaya reset atau percobaan ulang menunggu koreksi
 	// selesai disimpan.
 	LockAttemptSubmission(ctx context.Context, id uuid.UUID) (LockAttemptSubmissionRow, error)
-	// Token ujian global (docs/spec/token-global.md).
+	// Token ujian global.
 	// Kunci transaksi supaya pergantian token tidak dibuat ganda oleh beberapa node.
 	LockExamTokens(ctx context.Context) error
 	// Jadwal dan sub-group baru yang merujuk group ini menunggu kunci (foreign key).
@@ -368,7 +368,7 @@ type Querier interface {
 	// Hanya attempt yang sudah dikumpulkan; attempt yang baru di-reset tidak
 	// boleh menjadi 'graded'. Nilai ulang (koreksi esai) tetap boleh.
 	// Nilai akhir adalah yang tertinggi dari percobaan sekarang dan riwayatnya
-	// (ulang otomatis, docs/spec/ulang-otomatis.md keputusan A).
+	// (ulang otomatis).
 	SetAttemptScore(ctx context.Context, arg SetAttemptScoreParams) (int64, error)
 	SetAttemptTryScore(ctx context.Context, arg SetAttemptTryScoreParams) error
 	SetDeviceVerified(ctx context.Context, arg SetDeviceVerifiedParams) error

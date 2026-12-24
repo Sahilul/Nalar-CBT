@@ -258,7 +258,7 @@
     if (e.key === "Escape" && !e.defaultPrevented && !modal.classList.contains("hidden")) closeModal();
   });
 
-  // Footer tabel: info jumlah data (pola Desain UI).
+  // Footer tabel: info jumlah data.
   // barOf: footer paginasi ([data-pager-bar], lihat opsPagerBar) milik elemen el.
   function barOf(el) { return el && el.closest ? el.closest("[data-pager-bar]") : null; }
   function setInfo(text, el) {

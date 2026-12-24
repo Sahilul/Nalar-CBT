@@ -1,5 +1,5 @@
 -- Token ujian global yang berganti otomatis menggantikan token per jadwal.
--- Lihat docs/spec/token-global.md. Token per jadwal lama berumur pendek,
+-- Token per jadwal lama berumur pendek,
 -- jadi tidak dipindahkan; riwayatnya ikut dihapus.
 
 -- +goose Up

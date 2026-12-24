@@ -1,7 +1,6 @@
 package attempt
 
-// RetakeStatus adalah keadaan ulang otomatis attempt yang sudah dinilai
-// (docs/spec/ulang-otomatis.md).
+// RetakeStatus adalah keadaan ulang otomatis attempt yang sudah dinilai.
 type RetakeStatus string
 
 // Keadaan ulang otomatis.

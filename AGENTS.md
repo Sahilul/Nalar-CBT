@@ -19,8 +19,6 @@ Before starting, follow the core's "Two Usage Modes" section: explicit session i
 
 Sumber pedoman tampilan halaman admin adalah halaman **Acuan UI** (`/dapur/acuan-ui`, tidak ada di menu, template `internal/web/styleguide*.templ`): palet warna, teks, tombol, tautan, ikon, form, badge & alert, tabel, paginasi, modal, dan daftar pola lama yang diganti. Ikuti kelas yang tertulis di sana. Kalau komponen yang dibutuhkan belum ada, tambahkan dulu ke Acuan UI, baru pakai di halaman lain.
 
-Folder `Desain UI/` berisi mockup lama. Bila berbeda dengan Acuan UI, yang dipakai adalah Acuan UI.
-
 Utamakan modal (popup) daripada halaman terpisah. Kalau isi sebuah halaman bisa muat di modal (form tambah/ubah yang pendek, import, konfirmasi, pilih peserta, detail ringkas), buka sebagai modal di halaman asalnya memakai komponen modal di Acuan UI (CreateDialog, ImportDialog, pola `imp`). Halaman terpisah hanya untuk isi yang memang besar: editor soal, form panjang dengan banyak bagian, atau tampilan yang perlu alamat sendiri (cetak, laporan).
 
 Satu aksi dengan beberapa varian (misalnya Cetak naskah tanpa/dengan kunci) cukup satu tombol yang memunculkan menu pilihan (`details.menu`), bukan tombol berderet.

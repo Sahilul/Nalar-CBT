@@ -13,7 +13,7 @@ import (
 	"nalar/internal/domain/attempt"
 )
 
-// Ulang otomatis bila nilai di bawah KKM (docs/spec/ulang-otomatis.md).
+// Ulang otomatis bila nilai di bawah KKM.
 
 // ErrRetakeNotAllowed dikembalikan bila attempt tidak boleh diulang:
 // jadwal tanpa ulang otomatis, belum dinilai, sudah mencapai KKM,

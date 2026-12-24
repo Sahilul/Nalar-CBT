@@ -187,7 +187,7 @@ WHERE id = ANY($1::uuid[]);
 -- Hanya attempt yang sudah dikumpulkan; attempt yang baru di-reset tidak
 -- boleh menjadi 'graded'. Nilai ulang (koreksi esai) tetap boleh.
 -- Nilai akhir adalah yang tertinggi dari percobaan sekarang dan riwayatnya
--- (ulang otomatis, docs/spec/ulang-otomatis.md keputusan A).
+-- (ulang otomatis).
 UPDATE exam_attempts
 SET score = GREATEST(sqlc.arg(score)::numeric,
                      (SELECT max(t.score) FROM attempt_tries t WHERE t.attempt_id = sqlc.arg(id)::uuid)),

@@ -40,7 +40,7 @@ type SettingDef struct {
 
 // settingRegistry adalah daftar setting bertipe yang dikenal sistem.
 var settingRegistry = []SettingDef{
-	// Identitas sekolah (F10.2).
+	// Identitas sekolah.
 	{Key: "school.name", Label: "Nama sekolah", Group: "identitas", Kind: SettingText, Default: ""},
 	{Key: "school.city", Label: "Kota", Group: "identitas", Kind: SettingText, Default: ""},
 	{Key: "school.address", Label: "Alamat", Group: "identitas", Kind: SettingText, Default: ""},
@@ -50,13 +50,13 @@ var settingRegistry = []SettingDef{
 	{Key: "school.head_nip", Label: "NIP kepala sekolah", Group: "identitas", Kind: SettingText, Default: ""},
 	{Key: "school.head_title", Label: "Jabatan penanda tangan kartu", Group: "identitas", Kind: SettingText, Default: "Kepala Sekolah", Help: "Mis. Kepala Madrasah."},
 
-	// Tampilan ujian (F10.3).
+	// Tampilan ujian.
 	{Key: "exam.theme", Label: "Tema ujian", Group: "tampilan", Kind: SettingText, Default: "terang"},
 	{Key: "exam.color", Label: "Warna utama", Group: "tampilan", Kind: SettingColor, Default: "#2563eb"},
 	{Key: "exam.welcome_text", Label: "Teks sambutan", Group: "tampilan", Kind: SettingText, Default: ""},
 	{Key: "exam.finish_text", Label: "Teks selesai", Group: "tampilan", Kind: SettingText, Default: ""},
 
-	// Keamanan (F10.1).
+	// Keamanan.
 	{Key: "security.login_once", Label: "Login sekali", Group: "keamanan", Kind: SettingBool, Default: "false"},
 	{Key: "security.verify_device", Label: "Verifikasi device", Group: "keamanan", Kind: SettingBool, Default: "false"},
 	{Key: "security.logout_code", Label: "Kode logout", Group: "keamanan", Kind: SettingText, Default: ""},

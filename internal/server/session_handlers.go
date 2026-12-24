@@ -17,7 +17,7 @@ import (
 	"nalar/internal/web"
 )
 
-// Sesi adalah data master (Master > Sesi, docs/spec/sesi-ulang.md). Jadwal
+// Sesi adalah data master (Master > Sesi). Jadwal
 // membuka satu sesi dari daftar jadwal, detail jadwal, atau Monitor.
 
 func (a *App) registerSessionRoutes(admin fiber.Router) {

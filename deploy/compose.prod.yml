@@ -1,4 +1,4 @@
-# Nalar CBT: compose produksi (PLAN §3.5, F6S.1).
+# Nalar CBT: compose produksi.
 #
 # Profil:
 #   single  <= 3k peserta   : app, worker, postgres, redis, minio
@@ -261,7 +261,7 @@ services:
       - miniodata:/bitnami/minio/data
     restart: unless-stopped
 
-  # observability (F6S.5)
+  # observability
   # Prometheus + Grafana. Aktifkan dengan profil "observability", mis.:
   #   docker compose -f deploy/compose.prod.yml --profile single \
   #     --profile observability up -d

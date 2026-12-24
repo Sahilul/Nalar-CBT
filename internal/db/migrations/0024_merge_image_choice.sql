@@ -1,7 +1,6 @@
 -- Tipe 15 (pilihan ganda citra) digabung ke tipe 1 (pilihan ganda).
 -- Gambar opsi (media_id) dipindah ke teks opsi sebagai tag <img> yang sama
 -- dengan sisipan editor, supaya bisa disunting di editor PG.
--- Lihat docs/spec/import-word.md §5.
 
 -- +goose Up
 -- +goose StatementBegin

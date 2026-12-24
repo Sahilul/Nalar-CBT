@@ -110,7 +110,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 
-	// Pool replika dipakai untuk query laporan/hasil (F6S.2). Bila
+	// Pool replika dipakai untuk query laporan/hasil. Bila
 	// DATABASE_REPLICA_URL kosong, laporan memakai pool utama.
 	var replica *pgxpool.Pool
 	if cfg.Postgres.ReplicaURL != "" {
@@ -357,7 +357,7 @@ func isUnknownPageVisit(c *fiber.Ctx) bool {
 }
 
 // readPool mengembalikan pool replika bila tersedia, selain itu pool utama.
-// Dipakai service laporan/hasil yang hanya membaca (F6S.2).
+// Dipakai service laporan/hasil yang hanya membaca.
 func readPool(primary, replica *pgxpool.Pool) *pgxpool.Pool {
 	if replica != nil {
 		return replica

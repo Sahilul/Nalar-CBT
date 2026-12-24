@@ -1,4 +1,4 @@
-# Konfigurasi Prometheus Nalar CBT (F6S.5).
+# Konfigurasi Prometheus Nalar CBT.
 #
 # Target app mengikuti nama service compose. Pada profil medium/large app
 # berjalan sebagai `app-lb` yang di-scale, sehingga DNS Docker mengembalikan

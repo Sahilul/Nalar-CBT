@@ -5,7 +5,7 @@ import (
 	"strconv"
 )
 
-// Urutan soal dan opsi per percobaan (docs/spec/ulang-otomatis.md 4.3).
+// Urutan soal dan opsi per percobaan.
 //
 // Percobaan 1 memakai seed lama (ID attempt + kunci deret) dan mengikuti
 // setting acak jadwal, jadi ujian yang berjalan saat rilis tidak berubah

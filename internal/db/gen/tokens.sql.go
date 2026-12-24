@@ -204,7 +204,7 @@ const lockExamTokens = `-- name: LockExamTokens :exec
 SELECT pg_advisory_xact_lock(7311001)
 `
 
-// Token ujian global (docs/spec/token-global.md).
+// Token ujian global.
 // Kunci transaksi supaya pergantian token tidak dibuat ganda oleh beberapa node.
 func (q *Queries) LockExamTokens(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockExamTokens)

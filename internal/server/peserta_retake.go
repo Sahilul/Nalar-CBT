@@ -15,7 +15,7 @@ import (
 	"nalar/internal/service"
 )
 
-// Ulang otomatis bila nilai di bawah KKM (docs/spec/ulang-otomatis.md).
+// Ulang otomatis bila nilai di bawah KKM.
 
 // retakeApplies melaporkan apakah ulang otomatis berlaku untuk jadwal
 // (lihat ExamService.RetakeApplies).

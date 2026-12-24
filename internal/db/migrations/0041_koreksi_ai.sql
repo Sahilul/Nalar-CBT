@@ -1,4 +1,4 @@
--- Koreksi AI (docs/spec/koreksi-ai.md): centang per jadwal, sumber nilai
+-- Koreksi AI: centang per jadwal, sumber nilai
 -- koreksi (guru atau AI), dan antrean pekerjaan penilaian.
 
 -- +goose Up

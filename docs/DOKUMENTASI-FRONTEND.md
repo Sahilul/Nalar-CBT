@@ -1,4 +1,4 @@
-# Dokumentasi Nalar CBT untuk pembuat frontend baru
+# Dokumentasi menu, izin, dan API
 
 Dokumen ini berisi semua menu, peran, izin, fungsi, dan API Nalar CBT, dibaca
 langsung dari kode per 23 Desember 2026. Tampilan siswa dan admin sudah dibangun ulang
@@ -91,9 +91,6 @@ lalu admin dengan cara A atau B.
 
 Siswa (peserta) bukan peran admin. Siswa login di aplikasi ujian memakai nomor
 ujian dan password, dan tidak bisa membuka area admin.
-
-`docs/PANDUAN-PENGGUNA.md` masih menulis kode lama `EVIL`, `OPRA`, `EVAL`. Yang
-berlaku di kode adalah `admin`, `operator`, `guru`.
 
 ### Aturan izin
 
@@ -1447,6 +1444,5 @@ templat, `make css` membangun CSS, `make check` menjalankan semua pemeriksaan.
 
 Dokumen lain yang terkait:
 
-- `docs/PANDUAN-PENGGUNA.md`: cara pakai tiap menu dari sisi pengguna
-- `docs/spec/monitor-ulang.md`, `koreksi-ai.md`, `ulang-otomatis.md`, `token-global.md`, `sesi-ulang.md`, `kartu-administrasi.md`, `import-word.md`: rincian fitur
-- `docs/spec/FEATURES.md`: aplikasi rujukan lama, **bukan** gambaran aplikasi sekarang
+- [Panduan pengguna](PANDUAN-PENGGUNA.md): cara pakai tiap menu dari sisi pengguna
+- [Panduan deploy](PANDUAN-DEPLOY.md): pemasangan dan perawatan server

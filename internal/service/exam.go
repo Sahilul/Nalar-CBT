@@ -680,7 +680,7 @@ type ScheduleConfig struct {
 	TransitionSec int32
 	AllowVoid     bool
 	UseToken      bool
-	// Ulang otomatis bila nilai di bawah KKM (docs/spec/ulang-otomatis.md).
+	// Ulang otomatis bila nilai di bawah KKM.
 	RetakeEnabled bool
 	KKM           float64
 	MaxRetakes    int32

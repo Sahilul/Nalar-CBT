@@ -1,4 +1,4 @@
--- Master sesi ujian (docs/spec/sesi-ulang.md): sif peserta, berlaku untuk
+-- Master sesi ujian: sif peserta, berlaku untuk
 -- semua event.
 
 -- name: ListExamSessions :many

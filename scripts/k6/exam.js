@@ -1,7 +1,7 @@
-// Uji beban Nalar CBT (F6.12).
+// Uji beban Nalar CBT.
 //
 // Skenario: login peserta, ambil paket soal, autosave tiap 10 detik, lalu
-// submit. Target PLAN §3.5: p95 autosave < 100 ms pada profil single,
+// submit. Target: p95 autosave < 100 ms pada profil single,
 // galat < 0,1 persen, dan tidak ada jawaban hilang.
 //
 // Jalankan:

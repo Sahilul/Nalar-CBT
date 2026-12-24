@@ -266,8 +266,7 @@ templ opsBody(p OpsPage) {
 	</div>
 }
 
-// opsTableCard adalah kartu tabel halaman operasional, sama dengan pola
-// DataTable di Desain UI: toolbar (cari + aksi), tabel, footer (info + halaman).
+// opsTableCard adalah kartu tabel halaman operasional: toolbar (cari + aksi), tabel, footer (info + halaman).
 // searchPH kosong berarti tanpa kolom cari; extra boleh nil.
 templ opsTableCard(searchPH string, extra templ.Component) {
 	<div class="card card-flat">

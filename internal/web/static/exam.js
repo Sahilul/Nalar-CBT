@@ -766,7 +766,7 @@
   }
 
   // scheduleState menurunkan satu keadaan tampilan dari status attempt dan
-  // sesi yang dibuka pengawas (docs/spec/sesi-ulang.md).
+  // sesi yang dibuka pengawas.
   function scheduleState(s) {
     if (s.retake_open) return "retake";
     if (s.locked_by && s.status === "not_started") return "locked";

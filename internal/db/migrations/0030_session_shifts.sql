@@ -1,4 +1,4 @@
--- Sesi menjadi sif peserta di dalam event (docs/spec/sesi-ulang.md).
+-- Sesi menjadi sif peserta di dalam event.
 -- Sesi tidak lagi punya tanggal; jadwal punya tanggal ujian dan sesi yang
 -- sedang dibuka (menggantikan is_active). Jam lama dibaca di zona
 -- Asia/Jakarta, zona bawaan aplikasi.

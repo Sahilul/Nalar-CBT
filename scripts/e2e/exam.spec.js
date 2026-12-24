@@ -1,4 +1,4 @@
-// Uji E2E Nalar CBT (F6.13).
+// Uji E2E Nalar CBT.
 //
 // Alur: admin login, buka dashboard dan jadwal, peserta login lewat API,
 // mengerjakan satu soal, menyelesaikan ujian, lalu admin melihat hasil.

@@ -87,12 +87,11 @@ type Schedule struct {
 	TransitionSec    int32      `json:"transition_sec"`
 	AllowVoid        bool       `json:"allow_void"`
 	UseToken         bool       `json:"use_token"`
-	// Ulang otomatis bila nilai di bawah KKM (docs/spec/ulang-otomatis.md).
+	// Ulang otomatis bila nilai di bawah KKM.
 	RetakeEnabled bool    `json:"retake_enabled"`
 	KKM           float64 `json:"kkm"`
 	MaxRetakes    int32   `json:"max_retakes"` // 0 = tanpa batas
-	// AIGrading: jawaban Uraian dan Setuju/Tidak dinilai Koreksi AI
-	// (docs/spec/koreksi-ai.md).
+	// AIGrading: jawaban Uraian dan Setuju/Tidak dinilai Koreksi AI.
 	AIGrading bool `json:"ai_grading"`
 
 	// Rentang tanggal event, untuk cek kesiapan (diisi GetSchedule).

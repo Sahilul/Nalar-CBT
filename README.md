@@ -1,92 +1,99 @@
+<div align="center">
+
+<img src="docs/gambar/logo.svg" width="88" alt="Logo Nalar CBT">
+
 # Nalar CBT
 
-Aplikasi Computer Based Test (CBT) untuk sekolah, ditulis dari nol dengan Go.
-Target: **100.000 peserta serentak**, Linux container.
+Aplikasi ujian berbasis komputer untuk sekolah, dipasang di server sendiri.<br>
+Siswa mengerjakan lewat browser HP atau laptop, pengawas memantau langsung.
 
-- Rencana & arsitektur: [PLAN.md](PLAN.md)
-- Daftar task & DoD: [docs/TASKS.md](docs/TASKS.md)
-- Spesifikasi perilaku: [docs/spec/](docs/spec/)
+[![CI](https://github.com/Sahilul/Nalar-CBT/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Sahilul/Nalar-CBT/actions/workflows/ci.yml)
+[![Rilis](https://github.com/Sahilul/Nalar-CBT/actions/workflows/rilis.yml/badge.svg)](https://github.com/Sahilul/Nalar-CBT/actions/workflows/rilis.yml)
+[![Go](https://img.shields.io/github/go-mod/go-version/Sahilul/Nalar-CBT?label=Go)](go.mod)
 
-## Pasang di VPS baru
+[Pasang](#pasang) · [Fitur](#fitur) · [Panduan pengguna](docs/PANDUAN-PENGGUNA.md) · [Panduan server](docs/PANDUAN-DEPLOY.md) · [Laporkan bug](https://github.com/Sahilul/Nalar-CBT/issues)
 
-Untuk VPS Linux (disarankan Ubuntu 24.04) yang belum berisi situs lain. Tempel di terminal:
+<img src="docs/gambar/sampul.png" alt="Halaman Monitor peserta di laptop dan layar ujian siswa di HP">
+
+</div>
+
+## Fitur
+
+**Soal dan jadwal**
+
+- 15 tipe soal, dari pilihan ganda, uraian, dan menjodohkan sampai listening, matriks, dan label gambar.
+- Guru mengisi soal di aplikasi atau di Word memakai templat yang bisa diunduh. Soal yang salah format ditunjukkan letaknya sebelum disimpan.
+- Peserta diimpor dari Excel dan dibagi ke ruang dan sesi. Kartu ujian, daftar hadir, dan berita acara dicetak dari aplikasi.
+
+**Saat ujian**
+
+- Jawaban tersimpan otomatis. Saat internet putus siswa tetap bisa mengerjakan, dan jawabannya dikirim setelah tersambung lagi.
+- Pengawas melihat status setiap siswa, lalu bisa menambah waktu, menjeda, membuka blokir, atau mengirim pesan.
+- Keluar dari layar ujian dicatat dan bisa memblokir siswa. Token masuk, wajib layar penuh, dan pembatasan perangkat diatur sesuai kebutuhan sekolah.
+
+**Setelah ujian**
+
+- Uraian dikoreksi guru, atau dinilai AI dari penyedia pilihan sekolah. Nilai dari guru selalu yang dipakai.
+- Siswa di bawah KKM bisa langsung mengulang dengan urutan soal yang diacak lagi.
+- Hasil, ledger nilai, dan analisis butir soal tersedia di aplikasi. Hasil dan ledger bisa diunduh ke Excel.
+
+## Tampilan
+
+| Siswa di HP | Bank soal |
+|---|---|
+| <img src="docs/gambar/siswa.png" alt="Daftar jadwal dan layar mengerjakan soal di HP"> | <img src="docs/gambar/soal.png" alt="Editor soal pilihan ganda dengan daftar nomor"> |
+| **Koreksi uraian** | **Hasil ujian** |
+| <img src="docs/gambar/koreksi.png" alt="Halaman koreksi jawaban uraian per soal"> | <img src="docs/gambar/hasil.png" alt="Ringkasan nilai dan daftar hasil peserta"> |
+
+Nama sekolah dan siswa pada gambar adalah data contoh.
+
+## Pasang
+
+Siapkan VPS Linux yang belum berisi situs lain, disarankan Ubuntu 24.04, lalu tempel di terminal:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Sahilul/Nalar-CBT/main/installer/pasang.sh | sudo bash
 ```
 
-Skrip ini memasang Docker, mengunduh image Nalar, lalu menampilkan alamat `http://IP-server`. Buka alamat itu dan isi **Setup awal**. Setelah itu server dikelola dengan perintah `nalar`: restart, hidupkan, matikan, status, update, cadangan, password admin, domain, dan log. Rinciannya di [docs/PANDUAN-DEPLOY.md](docs/PANDUAN-DEPLOY.md#15-pasang-di-satu-vps-dengan-perintah-nalar).
+Setelah selesai, buka alamat yang ditampilkan dan isi **Setup awal**. Siswa masuk di `/`, sedangkan admin, guru, dan operator masuk di `/dapur`.
 
-## Stack
+Pasang domain dengan `nalar domain` sebelum dipakai ujian sungguhan, supaya password terkirim lewat HTTPS.
 
-| Lapisan | Pilihan |
+### Ukuran server
+
+Pemasang butuh minimal memori 1 GB dan sisa disk 3 GB, di prosesor x86-64 atau ARM64. Angka di bawah berasal dari uji dengan siswa simulasi, 50 soal per siswa, dan semuanya mengumpulkan dalam satu menit. Pada uji 10.000 siswa, yang mengerjakan bersamaan paling banyak sekitar 8.000.
+
+| Jumlah siswa | Server | Hasil uji |
+|---|---|---|
+| 5.000 | 2 inti, 2 GB | Semua jawaban tersimpan. CPU penuh saat login dan mengumpulkan |
+| 10.000 | 4 inti, 16 GB | Semua jawaban tersimpan. CPU tertinggi 56% |
+
+### Mengelola server
+
+Ketik `nalar` untuk membuka menu, atau jalankan perintahnya langsung:
+
+| Perintah | Kegunaan |
 |---|---|
-| Bahasa | Go 1.26 |
-| HTTP | Fiber v2 |
-| DB | PostgreSQL 16 + pgx/v5 + sqlc + goose |
-| Cache/antrian | Redis 7 (cache, sesi, Streams) |
-| Storage | Folder lokal (Dokploy, satu server) atau MinIO / S3 |
-| UI admin | templ + htmx + Alpine.js + Tailwind |
-| Exam client | TypeScript (Vite), di-embed ke binary |
+| `nalar status` | alamat, versi, dan beban server |
+| `nalar update` | membuat cadangan, lalu memasang versi terbaru |
+| `nalar cadangkan` | menyimpan database, media, dan kunci server dalam satu berkas |
+| `nalar password` | membuat password admin baru |
 
-## Development (Docker)
+Daftar lengkapnya ada di [panduan server](docs/PANDUAN-DEPLOY.md#15-pasang-di-satu-vps-dengan-perintah-nalar). Nalar juga bisa dipasang lewat [Dokploy](docs/PANDUAN-DEPLOY.md#16-deploy-ke-dokploy) atau [Kubernetes](docs/PANDUAN-DEPLOY.md#14-deployment-kubernetes-helm).
 
-Ambil dan jalankan kodenya:
+## Dokumentasi
 
-```sh
-git clone https://github.com/Sahilul/Nalar-CBT.git
-cd Nalar-CBT
-make up
-```
+| Dokumen | Untuk siapa |
+|---|---|
+| [Panduan pengguna](docs/PANDUAN-PENGGUNA.md) | admin, operator, dan guru |
+| [Panduan server](docs/PANDUAN-DEPLOY.md) | yang memasang dan merawat server |
+| [Menu, izin, dan API](docs/DOKUMENTASI-FRONTEND.md) | pengembang |
+| [Ikut mengembangkan](CONTRIBUTING.md) | pengembang |
 
-Setelah menyala, buka `http://localhost:9989`.
+## Teknologi
 
-Kerjakan perubahan di branch sendiri (atau fork), lalu kirim pull request ke
-`main`. Jangan push langsung ke `main` atau `tampilan-baru`: `main` dipakai untuk
-membangun rilis, dan `tampilan-baru` bisa langsung terpasang di situs. Menu,
-peran, dan API untuk mengerjakan tampilan ada di
-[docs/DOKUMENTASI-FRONTEND.md](docs/DOKUMENTASI-FRONTEND.md).
+Go dan Fiber, PostgreSQL, Redis, templ, dan Tailwind CSS. Layar siswa memakai JavaScript tanpa framework. Berkas media disimpan di folder server atau di penyimpanan S3.
 
-Host hanya butuh `docker` + `make`. Semua perintah Go/sqlc/templ/goose dijalankan
-di container `tools` (lihat PLAN §2.2a).
+## Lisensi
 
-```sh
-make up      # nyalakan postgres, redis, minio, app, worker
-make dev     # up + ikuti log app
-make check   # go vet + golangci-lint + go test ./...
-make sh      # shell di container tools
-make down    # matikan
-make reset   # hapus volume data dev
-```
-
-Port dev: app `9989`, Postgres `5435`, PgBouncer `6435`, Redis `6380`,
-MinIO `9010` (API) / `9011` (console).
-
-## Deploy ke Dokploy
-
-Tidak ada yang perlu diisi di tab Environment.
-
-1. Buat aplikasi **Compose** dari repo ini. Compose path: `./docker-compose.yml` (bawaan Dokploy).
-2. Tab **Domains**: tambahkan domain untuk service `app`, port `9989`, HTTPS aktif.
-3. Klik **Deploy**. Password database dibuat acak dan disimpan di volume `secrets`, migrasi database berjalan otomatis, dan file media disimpan di volume `media` (tanpa MinIO).
-4. Buka domainnya. Halaman **Setup awal** meminta data sekolah dan akun admin. Setelah disimpan, halaman berikutnya menjelaskan alamat login siswa (`/`) dan admin (`/dapur`). Halaman setup tertutup setelah akun pertama dibuat.
-
-Lupa password admin: isi `ADMIN_RESET_PASSWORD` di tab Environment, deploy, login di `/dapur` dengan username `admin` dan password itu, lalu kosongkan lagi isian tersebut. Sesi login akun admin yang lama ikut berakhir. Cara ini juga dipakai bila semua akun admin terhapus: halaman setup tidak terbuka lagi setelah setup pertama.
-
-IP siswa dan admin di log, audit, dan batas salah password diambil dari header `X-Forwarded-For` hanya bila koneksi datang dari proxy di `TRUSTED_PROXIES` (daftar IP/CIDR dipisah koma). `docker-compose.yml` mengisinya dengan jaringan privat Docker (`10.0.0.0/8,172.16.0.0/12`) karena app hanya dijangkau Traefik. Untuk server LAN tanpa proxy biarkan kosong.
-
-`/metrics` memakai token Bearer `METRICS_TOKEN`. Bila tidak diisi, `docker-compose.yml` membuat token acak di volume `secrets` (`/run/nalar/metrics_token` di dalam container app).
-
-Untuk banyak replika, MinIO, PgBouncer, dan observability pakai `deploy/compose.prod.yml`. Penyimpanan dipilih lewat `STORAGE_DRIVER` (`s3` bawaan, atau `local` dengan `STORAGE_DIR`).
-
-## Struktur
-
-```
-cmd/server   HTTP + WebSocket (stateless, bisa banyak replika)
-cmd/worker   job latar: flush jawaban, auto-submit, statistik
-cmd/tool     CLI: migrate, seed, import-legacy, backup
-internal/    config, db, domain, service, http, worker, storage, legacy
-web/         templ components + exam client
-deploy/      Dockerfile produksi & dev
-docs/        spec perilaku + ADR
-```
+Lisensi belum ditetapkan. Sampai ada berkas `LICENSE`, hak cipta kode ini tetap pada pemilik repo.

@@ -163,7 +163,7 @@
       "id": 12,
       "type": "timeseries",
       "title": "Latensi autosave jawaban (p95)",
-      "description": "Target F6S.6: p95 /api/peserta/jawab di bawah 150 ms.",
+      "description": "Target: p95 /api/peserta/jawab di bawah 150 ms.",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [

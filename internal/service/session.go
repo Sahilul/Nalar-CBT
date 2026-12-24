@@ -16,7 +16,7 @@ import (
 )
 
 // Sesi adalah data master (Master > Sesi): sif peserta yang berlaku untuk
-// semua event (docs/spec/sesi-ulang.md). Setiap peserta punya satu sesi;
+// semua event. Setiap peserta punya satu sesi;
 // jadwal membuka satu sesi pada satu waktu.
 
 // ErrNotReady dikembalikan saat sesi jadwal dibuka tetapi cek kesiapan gagal.

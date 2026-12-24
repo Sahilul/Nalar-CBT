@@ -207,8 +207,7 @@ templ countBoxes(n int64) {
 	</span>
 }
 
-// pageBack adalah tombol kembali ikon di kiri judul halaman turunan (Desain UI:
-// Anggota group, Referensi). label menjadi nama aksesibel dan tooltip.
+// pageBack adalah tombol kembali ikon di kiri judul halaman turunan. label menjadi nama aksesibel dan tooltip.
 templ pageBack(href, label string) {
 	<a href={ templ.SafeURL(href) } class="btn btn-icon shrink-0" aria-label={ label } title={ label }>
 		@templ.Raw(iconSVG("chevron", "size-5 rotate-180"))

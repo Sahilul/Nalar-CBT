@@ -1,5 +1,4 @@
-# Nalar CBT: development environment (PLAN §2.2a).
-# Project name `nalar` agar tidak bentrok dengan container referensi (exocbt-app/exocbt-db).
+# Nalar CBT: development environment.
 name: nalar
 
 x-tools: &tools

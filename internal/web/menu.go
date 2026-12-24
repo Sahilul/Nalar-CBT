@@ -2,7 +2,7 @@ package web
 
 import "nalar/internal/paths"
 
-// MenuGroups mengembalikan struktur menu admin sesuai FEATURES §6B.
+// MenuGroups mengembalikan struktur menu admin.
 // Setiap item punya izin; menu difilter oleh can().
 // Grup Persiapan dihapus 2026-12-03; Banksoal dan Event masuk Pelaksanaan.
 // Halaman Acuan UI sengaja tidak ada di menu: isinya untuk pengembang.

@@ -63,7 +63,7 @@ INSERT INTO questions (bank_id, question_type, payload, answer_key, sequence)
 SELECT b.id, q.qtype, q.payload, q.akey, q.seq
 FROM demo_q q JOIN demo_bank b ON b.code = q.bank;
 
--- Kegiatan ujian hari ini dengan dua sif (Master > Sesi, docs/spec/sesi-ulang.md).
+-- Kegiatan ujian hari ini dengan dua sif (Master > Sesi).
 -- DEMO001 ikut Sesi 1.
 INSERT INTO events (code, name, starts_on, ends_on, is_active)
 VALUES ('DEMO-PAS', 'Penilaian Akhir Semester (Demo)', CURRENT_DATE - 1, CURRENT_DATE + 7, true);
@@ -134,7 +134,7 @@ FROM (VALUES ('sej', 'graded',    interval '0',          85.5::numeric),
 JOIN demo_sched s ON s.key = a.sk
 CROSS JOIN students st WHERE st.exam_no = 'DEMO001';
 
--- Token ujian global DEMO01 (docs/spec/token-global.md): token aktif lama
+-- Token ujian global DEMO01: token aktif lama
 -- diganti; berganti otomatis sesuai setting interval.
 UPDATE exam_tokens SET replaced_at = now() WHERE replaced_at IS NULL AND revoked_at IS NULL;
 INSERT INTO exam_tokens (token, kind, starts_at) VALUES ('DEMO01', 'manual', now());

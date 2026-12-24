@@ -19,7 +19,7 @@ func (p redisPublisher) Publish(ctx context.Context, channel string, message any
 }
 
 // startMonitorFanout berlangganan kanal Redis monitor dan meneruskan pesan
-// dari node lain ke klien WebSocket lokal (F6S.3). Bila Redis tidak tersedia,
+// dari node lain ke klien WebSocket lokal. Bila Redis tidak tersedia,
 // fan-out dilewati dan hub tetap bekerja untuk satu node.
 func (a *App) startMonitorFanout(ctx context.Context) {
 	if a.rdb == nil || a.hub == nil {

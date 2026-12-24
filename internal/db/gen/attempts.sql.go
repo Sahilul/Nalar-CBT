@@ -1217,7 +1217,7 @@ type SetAttemptScoreParams struct {
 // Hanya attempt yang sudah dikumpulkan; attempt yang baru di-reset tidak
 // boleh menjadi 'graded'. Nilai ulang (koreksi esai) tetap boleh.
 // Nilai akhir adalah yang tertinggi dari percobaan sekarang dan riwayatnya
-// (ulang otomatis, docs/spec/ulang-otomatis.md keputusan A).
+// (ulang otomatis).
 func (q *Queries) SetAttemptScore(ctx context.Context, arg SetAttemptScoreParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setAttemptScore, arg.Score, arg.ID)
 	if err != nil {

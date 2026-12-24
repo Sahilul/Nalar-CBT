@@ -1,7 +1,7 @@
 # Panduan Deploy Nalar CBT
 
 Panduan ini menjelaskan cara memasang Nalar CBT di server produksi untuk tiga
-profil skala sesuai `PLAN.md` §3.5.
+profil skala.
 
 ## 1. Prasyarat
 
@@ -151,12 +151,12 @@ Setiap rilis diberi tag versi semantik, misalnya `1.0.0`. Isi catatan rilis:
 - Perubahan konfigurasi atau variabel lingkungan.
 - Langkah pembaruan khusus bila ada.
 
-Simpan catatan rilis di `docs/rilis/` dengan nama `v<versi>.md`.
+Tulis catatannya di halaman Releases GitHub.
 
 ## 12. Uji beban
 
 Sebelum ujian berskala besar, jalankan uji beban k6 dengan skenario login,
-memuat soal, autosave tiap 10 detik, lalu submit. Target sesuai `PLAN.md`:
+memuat soal, autosave tiap 10 detik, lalu submit. Target:
 p95 autosave di bawah 150 ms dan tingkat galat di bawah 0,1 persen.
 
 ## 13. Observabilitas
@@ -289,7 +289,7 @@ Berkasnya ada di folder `installer/`:
 
 | Berkas | Isi |
 |---|---|
-| `pasang.sh` | pemasang yang ditempel di terminal; perintahnya ada di [README](../README.md#pasang-di-vps-baru) |
+| `pasang.sh` | pemasang yang ditempel di terminal; perintahnya ada di [README](../README.md#pasang) |
 | `nalar` | menu pengelola, dipasang ke `/usr/local/bin/nalar` |
 | `compose.yml` | app, worker, Postgres, Redis, dan Caddy sebagai pintu masuk |
 
@@ -321,3 +321,22 @@ Setelah dipasang, situs dibuka lewat `http://IP` dan `COOKIE_SECURE=false`, kare
 ### 15.3 Rilis
 
 Setiap push ke `main` yang lulus CI membangun image `ghcr.io/sahilul/nalar-cbt:latest` (amd64 dan arm64) lewat `.github/workflows/rilis.yml`. Server memasangnya saat `nalar update` dijalankan. `pasang.sh` diambil langsung dari `main`, jadi perubahannya berlaku begitu di-push. Paket image itu harus publik supaya VPS bisa mengunduhnya tanpa login.
+
+## 16. Deploy ke Dokploy
+
+Tidak ada yang perlu diisi di tab Environment.
+
+1. Buat aplikasi **Compose** dari repo ini. Compose path: `./docker-compose.yml` (bawaan Dokploy).
+2. Di tab **Domains**, tambahkan domain untuk service `app`, port `9989`, HTTPS aktif.
+3. Klik **Deploy**. Password database dibuat acak dan disimpan di volume `secrets`, migrasi database berjalan otomatis, dan berkas media disimpan di volume `media` (tanpa MinIO).
+4. Buka domainnya. Halaman **Setup awal** meminta data sekolah dan akun admin, lalu tertutup setelah akun pertama dibuat.
+
+Bila password admin terlupa, isi `ADMIN_RESET_PASSWORD` di tab Environment, deploy, lalu login di `/dapur` dengan username `admin` dan password itu. Setelah masuk, kosongkan lagi isian tersebut. Sesi login admin yang lama ikut berakhir. Cara ini juga dipakai bila semua akun admin terhapus, karena halaman setup tidak terbuka lagi.
+
+| Setelan | Keterangan |
+|---|---|
+| `TRUSTED_PROXIES` | Daftar IP/CIDR proxy, dipisah koma. IP di log, audit, dan batas salah password diambil dari `X-Forwarded-For` hanya bila koneksi datang dari daftar ini. `docker-compose.yml` mengisinya dengan jaringan privat Docker (`10.0.0.0/8,172.16.0.0/12`). Untuk server LAN tanpa proxy, biarkan kosong |
+| `METRICS_TOKEN` | Token Bearer untuk `/metrics`. Bila kosong, token acak dibuat di volume `secrets` (`/run/nalar/metrics_token` di container app) |
+| `STORAGE_DRIVER` | `s3` (bawaan) atau `local` dengan `STORAGE_DIR` |
+
+Untuk banyak replika, MinIO, PgBouncer, dan pemantauan, pakai `deploy/compose.prod.yml` (bagian 2 sampai 13).

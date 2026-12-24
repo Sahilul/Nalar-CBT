@@ -62,7 +62,7 @@ type Scorer struct {
 
 // Score menilai satu jawaban.
 //
-// Aturan (PLAN.md §1.4):
+// Aturan:
 //   - absolute_eval: semua sub-jawaban benar → Point, selain itu WrongPoint.
 //   - selain itu: Point × benar/total.
 //   - jawaban kosong tidak dianggap salah: skor 0 tanpa WrongPoint.

@@ -122,7 +122,7 @@ type ListExamSessionsRow struct {
 	StudentCount int64     `json:"student_count"`
 }
 
-// Master sesi ujian (docs/spec/sesi-ulang.md): sif peserta, berlaku untuk
+// Master sesi ujian: sif peserta, berlaku untuk
 // semua event.
 func (q *Queries) ListExamSessions(ctx context.Context, arg ListExamSessionsParams) ([]ListExamSessionsRow, error) {
 	rows, err := q.db.Query(ctx, listExamSessions, arg.Limit, arg.Offset, arg.Q)
