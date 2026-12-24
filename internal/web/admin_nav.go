@@ -6,7 +6,7 @@ import (
 )
 
 // AppVersion ditampilkan di dashboard; dapat ditimpa saat build (-ldflags -X).
-var AppVersion = "0.1.0-dev"
+var AppVersion = "0.1.0"
 
 // serverClock mengembalikan jam server (HH.MM.SS).
 func serverClock() string { return time.Now().Format("15.04.05") }
