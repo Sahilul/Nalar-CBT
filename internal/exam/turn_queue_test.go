@@ -7,11 +7,11 @@ import (
 	"time"
 )
 
-func TestIntegrationLoginQueue(t *testing.T) {
+func TestIntegrationTurnQueue(t *testing.T) {
 	ctx := context.Background()
 	rdb := newTestRedis(t)
 	busy := false
-	q := NewLoginQueue(rdb, 20, 3, func() bool { return busy })
+	q := NewTurnQueue(rdb, "login", 20, 3, func() bool { return busy })
 	enter := func(no string) int64 { t.Helper(); return q.Enter(ctx, no).Ahead }
 
 	// Saat sepi, sebanyak burst langsung masuk; sisanya bernomor urut.
@@ -34,7 +34,7 @@ func TestIntegrationLoginQueue(t *testing.T) {
 	if got := q.Position(ctx, "TAMU").Ahead; got != 0 {
 		t.Fatalf("tanpa nomor: ahead = %d, mau 0", got)
 	}
-	if rdb.Exists(ctx, loginTicketKey+"TAMU").Val() != 0 {
+	if rdb.Exists(ctx, q.ticketKey("TAMU")).Val() != 0 {
 		t.Fatal("Position membuat nomor antrean")
 	}
 
@@ -48,10 +48,10 @@ func TestIntegrationLoginQueue(t *testing.T) {
 	if got := enter("S5"); got != 0 {
 		t.Fatalf("coba lagi: ahead = %d, mau 0", got)
 	}
-	if err := q.Leave(ctx, "S5"); err != nil || rdb.Exists(ctx, loginTicketKey+"S5").Val() != 0 {
+	if err := q.Leave(ctx, "S5"); err != nil || rdb.Exists(ctx, q.ticketKey("S5")).Val() != 0 {
 		t.Fatalf("nomor harus hilang setelah login berhasil (%v)", err)
 	}
-	for _, k := range []string{loginQueueKey, loginTicketKey + "S4"} {
+	for _, k := range []string{q.queueKey(), q.ticketKey("S4")} {
 		if ttl := rdb.PTTL(ctx, k).Val(); ttl <= 0 {
 			t.Fatalf("%s tanpa masa berlaku", k)
 		}
@@ -59,11 +59,11 @@ func TestIntegrationLoginQueue(t *testing.T) {
 }
 
 // Nomor dari antrean yang sudah hilang tidak boleh menahan peserta.
-func TestIntegrationLoginQueueLostState(t *testing.T) {
+func TestIntegrationTurnQueueLostState(t *testing.T) {
 	ctx := context.Background()
 	rdb := newTestRedis(t)
-	q := NewLoginQueue(rdb, 1, 1, nil)
-	if err := rdb.Set(ctx, loginTicketKey+"LAMA", 900, time.Minute).Err(); err != nil {
+	q := NewTurnQueue(rdb, "login", 1, 1, nil)
+	if err := rdb.Set(ctx, q.ticketKey("LAMA"), 900, time.Minute).Err(); err != nil {
 		t.Fatal(err)
 	}
 	if got := q.Enter(ctx, "LAMA"); got.Ahead != 0 {
@@ -72,9 +72,9 @@ func TestIntegrationLoginQueueLostState(t *testing.T) {
 }
 
 // Redis mati: login tetap dilayani.
-func TestIntegrationLoginQueueRedisDown(t *testing.T) {
+func TestIntegrationTurnQueueRedisDown(t *testing.T) {
 	rdb := newTestRedis(t)
-	q := NewLoginQueue(rdb, 1, 0, nil)
+	q := NewTurnQueue(rdb, "login", 1, 0, nil)
 	_ = rdb.Close()
 	if got := q.Enter(context.Background(), "A"); got.Ahead != 0 {
 		t.Fatalf("tanpa Redis: %+v, mau langsung masuk", got)

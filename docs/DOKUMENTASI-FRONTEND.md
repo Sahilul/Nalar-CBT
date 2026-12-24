@@ -1106,13 +1106,15 @@ Antrean harus kosong sebelum mengumpulkan dan sebelum keluar.
 - Tombol Selesai terkunci sampai `submit_open_at`, dengan keterangan jamnya.
 - Dialog konfirmasi menampilkan jumlah terjawab, kosong, dan ragu.
 - Bila `allow_void` false, semua soal wajib dijawab.
+- Bila server menjawab `QUEUED`, tombol berisi keterangan menunggu giliran dan kirimannya diulang sendiri.
+- Bila balasannya hilang (koneksi putus, 502), cek `/status` dulu: ujiannya bisa saja sudah dikumpulkan.
 - Jadwal dengan beberapa bagian: selesaikan bagian, tunggu hitung mundur transisi, lanjut. Bagian sebelumnya tidak bisa dibuka lagi.
 
 ### 10.8 Selesai
 
 - Tampilkan `finish_text`, dan nilai bila `show_result`.
 - Bila nilai di bawah KKM dan `retake.state` adalah `can_retake`: tampilkan KKM dan nilai, dan **hanya** tombol Kerjakan ulang. Siswa baru boleh kembali ke jadwal setelah lulus atau kesempatannya habis.
-- Bila `grading` bernilai `ai_pending`: tampilkan keterangan menunggu dan ambil `/status` dengan jarak yang makin renggang (3 sampai 15 detik), maksimal 2 menit.
+- Bila `grading` bernilai `ai_pending` (uraian dinilai AI) atau `pending` (nilai belum dihitung): tampilkan keterangan menunggu dan ambil `/status` dengan jarak yang makin renggang (3 sampai 15 detik), maksimal 2 menit.
 
 ### 10.9 Anti-curang
 
@@ -1173,8 +1175,17 @@ Di area soal, salin, potong, klik kanan, dan seleksi teks dimatikan. Halaman mem
 `ahead` (jumlah siswa di depan), dan `wait_ms` (perkiraan menunggu). Kirim `POST /antrean` dengan
 `exam_no` itu sampai `ahead` 0, lalu ulangi `/login`. Nomor antrean melekat pada nomor ujian selama
 30 menit sejak terakhir dilihat, jadi memuat ulang halaman tidak menggeser posisi. Bila antreannya
-di bawah 3 detik, aplikasi menunggu tanpa layar tunggu. Pengatur lajunya `internal/exam/login_queue.go`;
+di bawah 3 detik, aplikasi menunggu tanpa layar tunggu. Pengatur lajunya `internal/exam/turn_queue.go`;
 pensil di layar tunggu ada di `static/antre.js`.
+
+**Antrean mengumpulkan**: saat ramai, `/selesai` juga menjawab 202 dengan `code: "QUEUED"`, `ahead`,
+dan `wait_ms`. Ujiannya belum dikumpulkan. Tunggu selama `wait_ms` (paling lama 10 detik), lalu kirim
+`/selesai` yang sama lagi; nomornya melekat pada attempt. Lajunya 50 per detik untuk tiap inti CPU.
+
+**Nilai setelah mengumpulkan**: ujian ditutup dulu, baru nilainya dihitung. `/selesai` menunggu nilai
+paling lama 1,5 detik. Bila belum jadi, `grading` berisi `pending` dan nilainya diambil lewat `/status`.
+Kiriman ulang untuk ujian yang sudah dikumpulkan aman dan tidak menghitung nilai dari awal.
+Penghitungnya `internal/service/grader.go`; yang gagal diulang worker setelah 30 detik.
 
 **Isi `schedules[]`**: `id`, `name`, `event_name`, `session_name`, `open_session`, `session_open`,
 `room_name`, `start_time`, `duration_min`, `min_submit_min`, `use_token`, `show_result`,
@@ -1203,7 +1214,7 @@ pensil di layar tunggu ada di `static/antre.js`.
 | `/ulang` | `RETAKE_NOT_ALLOWED`, `NOT_OPEN`, `PAUSED`, `INVALID_STATE`, `BLOCKED`, `BUSY` |
 | `/jawab`, `/ragu` | `STALE`, `STALE_TRY`, `INVALID_STATE`, `WRONG_PART`, `BAD_ANSWER`, `TOO_LARGE` (batas 64 KB) |
 | `/part` | `VOID_NOT_ALLOWED`, `LAST_PART`, `TRANSITION_WAIT`, `PAUSED` |
-| `/selesai` | `MIN_TIME` (menyertakan `submit_open_at`), `VOID_NOT_ALLOWED`, `NOT_YET`, `INVALID_STATE` |
+| `/selesai` | `QUEUED` (202, bukan galat: lihat antrean mengumpulkan), `MIN_TIME` (menyertakan `submit_open_at`), `VOID_NOT_ALLOWED`, `NOT_YET`, `INVALID_STATE` |
 
 ---
 

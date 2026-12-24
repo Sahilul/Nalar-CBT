@@ -225,8 +225,8 @@ func TestIntegrationAIGradeFlow(t *testing.T) {
 			if res, _ := svc.Enqueue(ctx, f.attempt, false); res.Queued != 0 {
 				t.Fatalf("antre kedua = %+v, mau 0", res)
 			}
-			if p, _ := svc.Pending(ctx, f.attempt); !p {
-				t.Fatal("Pending = false, mau true")
+			if p, _, _ := svc.Progress(ctx, f.attempt); !p {
+				t.Fatal("aiOpen = false, mau true")
 			}
 
 			fake.setReply(nil)
@@ -237,8 +237,8 @@ func TestIntegrationAIGradeFlow(t *testing.T) {
 				strings.Contains(fake.lastBody(), "Nama Rahasia") || strings.Contains(fake.lastBody(), "NOMOR-") {
 				t.Fatalf("permintaan ke penyedia: %s", fake.lastBody())
 			}
-			if p, _ := svc.Pending(ctx, f.attempt); p {
-				t.Fatal("Pending = true setelah dinilai")
+			if p, _, _ := svc.Progress(ctx, f.attempt); p {
+				t.Fatal("aiOpen = true setelah dinilai")
 			}
 			att, _ := s.GetAttempt(ctx, f.attempt)
 			// PG benar (100) dan uraian 80: rata-rata 90.

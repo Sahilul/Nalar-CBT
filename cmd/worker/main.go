@@ -66,14 +66,17 @@ func run() error {
 	exams := service.NewExamService(pool, store)
 	// Auto-submit oleh worker ikut dikirim ke Monitor lewat Redis.
 	monitors := service.NewMonitorService(gen.New(pool))
-	exams.SetNotifier(func(ctx context.Context, attemptID uuid.UUID) {
-		row, err := monitors.Row(ctx, attemptID)
+	exams.SetNotifier(func(ctx context.Context, ids []uuid.UUID) {
+		rows, err := monitors.Rows(ctx, ids)
 		if err != nil {
+			log.Warn("baris monitor gagal dibaca", "jumlah", len(ids), "err", err)
 			return
 		}
-		_ = monitor.PublishRemote(ctx, redisPub{rdb}, monitor.Message{
-			Type: "row", ScheduleID: row.ScheduleID.String(), Data: row, Origin: "worker",
-		})
+		for _, row := range rows {
+			_ = monitor.PublishRemote(ctx, redisPub{rdb}, monitor.Message{
+				Type: "row", ScheduleID: row.ScheduleID.String(), Data: row, Origin: "worker",
+			})
+		}
 	})
 
 	host, _ := os.Hostname()

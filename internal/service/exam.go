@@ -55,25 +55,22 @@ type ExamService struct {
 	store  *exam.Store
 	pidx   paketIndexCache
 	recent recentCache[uuid.UUID, ScheduleView]
-	notify func(ctx context.Context, attemptID uuid.UUID)
+	keys   recentCache[uuid.UUID, gradeKey]
+	notify *changeBatch
 }
 
-// SetNotifier memasang fungsi yang dipanggil setiap kali status attempt
-// berubah (mulai, keluar layar, pindah bagian, jeda, selesai, dinilai).
-// Dipakai Monitor untuk pembaruan langsung. Dijalankan di goroutine sendiri
-// supaya permintaan peserta tidak ikut menunggu.
-func (s *ExamService) SetNotifier(fn func(ctx context.Context, attemptID uuid.UUID)) { s.notify = fn }
+// SetNotifier memasang fungsi yang menerima attempt yang statusnya berubah
+// (mulai, keluar layar, pindah bagian, jeda, selesai, dinilai). Dipakai Monitor
+// untuk pembaruan langsung. Dijalankan di goroutine sendiri supaya permintaan
+// peserta tidak ikut menunggu.
+func (s *ExamService) SetNotifier(fn func(ctx context.Context, ids []uuid.UUID)) {
+	s.notify = &changeBatch{fn: fn}
+}
 
 func (s *ExamService) changed(id uuid.UUID) {
-	if s.notify == nil {
-		return
+	if s.notify != nil {
+		s.notify.add(id)
 	}
-	fn := s.notify
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		fn(ctx, id)
-	}()
 }
 
 // NewExamService membuat ExamService.
@@ -820,6 +817,7 @@ func (s *ExamService) InvalidatePaket(ctx context.Context, scheduleIDs ...uuid.U
 	s.pidx.drop(scheduleIDs...)
 	ids := make([]string, 0, len(scheduleIDs))
 	for _, id := range scheduleIDs {
+		s.keys.drop(id)
 		ids = append(ids, id.String())
 	}
 	return s.store.InvalidatePaket(ctx, ids...)
@@ -842,26 +840,29 @@ func (s *ExamService) InvalidatePaketByBank(ctx context.Context, bankID uuid.UUI
 // Penyebut adalah seluruh soal paket (lihat ScoreAttempt). Bila ada esai
 // terjawab yang belum dikoreksi, nilai tidak disimpan dan needsManual=true.
 func (s *ExamService) Grade(ctx context.Context, attemptID uuid.UUID) (float64, bool, error) {
-	res, err := s.Evaluate(ctx, attemptID)
+	res, _, err := s.grade(ctx, attemptID)
+	return res.Score, res.NeedsManual, err
+}
+
+// grade seperti Grade, ditambah jawaban yang dinilai.
+func (s *ExamService) grade(ctx context.Context, attemptID uuid.UUID) (GradeResult, map[uuid.UUID]json.RawMessage, error) {
+	res, answers, err := s.evaluateAttempt(ctx, attemptID)
+	if err != nil || res.NeedsManual {
+		return res, answers, err
+	}
+	n, err := s.q.SetAttemptScore(ctx, gen.SetAttemptScoreParams{
+		ID:    attemptID,
+		Score: numericFromFloat(res.Score),
+	})
 	if err != nil {
-		return 0, false, err
+		return GradeResult{}, nil, err
 	}
-	score, needsManual := res.Score, res.NeedsManual
-	if !needsManual {
-		n, err := s.q.SetAttemptScore(ctx, gen.SetAttemptScoreParams{
-			ID:    attemptID,
-			Score: numericFromFloat(score),
-		})
-		if err != nil {
-			return 0, false, err
-		}
-		if n == 0 {
-			// Attempt di-reset atau belum dikumpulkan saat dinilai.
-			return 0, false, ErrNotSubmitted
-		}
-		s.changed(attemptID)
+	if n == 0 {
+		// Attempt di-reset atau belum dikumpulkan saat dinilai.
+		return GradeResult{}, nil, ErrNotSubmitted
 	}
-	return score, needsManual, nil
+	s.changed(attemptID)
+	return res, answers, nil
 }
 
 // ErrNotSubmitted dikembalikan Grade bila attempt tidak berstatus dikumpulkan.
@@ -889,13 +890,18 @@ func (s *ExamService) MarkManualGrading(ctx context.Context, attemptID uuid.UUID
 // Evaluate menilai attempt tanpa menyimpan: nilai akhir, nilai per part, dan
 // skor tiap soal (dipakai Grade dan detail hasil).
 func (s *ExamService) Evaluate(ctx context.Context, attemptID uuid.UUID) (GradeResult, error) {
+	res, _, err := s.evaluateAttempt(ctx, attemptID)
+	return res, err
+}
+
+func (s *ExamService) evaluateAttempt(ctx context.Context, attemptID uuid.UUID) (GradeResult, map[uuid.UUID]json.RawMessage, error) {
 	att, err := s.GetAttempt(ctx, attemptID)
 	if err != nil {
-		return GradeResult{}, err
+		return GradeResult{}, nil, err
 	}
 	answers, err := s.ListAnswers(ctx, attemptID)
 	if err != nil {
-		return GradeResult{}, err
+		return GradeResult{}, nil, err
 	}
 	ansMap := make(map[uuid.UUID]json.RawMessage, len(answers))
 	for _, a := range answers {
@@ -904,7 +910,7 @@ func (s *ExamService) Evaluate(ctx context.Context, attemptID uuid.UUID) (GradeR
 	// Nilai koreksi manual (skala 0-100), ambil yang terbaru per soal.
 	reviewRows, err := s.q.ListEssayReviews(ctx, attemptID)
 	if err != nil {
-		return GradeResult{}, err
+		return GradeResult{}, nil, err
 	}
 	reviews := make(map[uuid.UUID]float64, len(reviewRows))
 	for _, r := range reviewRows {
@@ -915,15 +921,27 @@ func (s *ExamService) Evaluate(ctx context.Context, attemptID uuid.UUID) (GradeR
 			reviews[r.QuestionID] = f.Float64
 		}
 	}
-	return s.evaluate(ctx, att.ScheduleID, att.SubmittedAt, ansMap, reviews)
+	res, err := s.evaluate(ctx, att.ScheduleID, att.SubmittedAt, ansMap, reviews)
+	return res, ansMap, err
 }
 
 // evaluate menilai satu set jawaban dengan kunci terbaru. Dipakai untuk
 // percobaan berjalan dan percobaan lama di attempt_tries.
 func (s *ExamService) evaluate(ctx context.Context, scheduleID uuid.UUID, submittedAt *time.Time, answers map[uuid.UUID]json.RawMessage, reviews map[uuid.UUID]float64) (GradeResult, error) {
-	paket, err := s.GetPaket(ctx, scheduleID, DefaultPaketTTL)
+	key, err := s.keys.load(scheduleID, func() (gradeKey, error) { return s.loadGradeKey(ctx, scheduleID) })
 	if err != nil {
 		return GradeResult{}, err
+	}
+	return ScoreAttempt(key.at(submittedAt), answers, reviews), nil
+}
+
+// loadGradeKey menyusun soal dan kunci jawaban terbaru satu jadwal; soal tanpa
+// kunci di DB tetap menjadi penyebut (nilai 0) agar soal yang hilang tidak
+// menaikkan nilai.
+func (s *ExamService) loadGradeKey(ctx context.Context, scheduleID uuid.UUID) (gradeKey, error) {
+	paket, err := s.GetPaket(ctx, scheduleID, DefaultPaketTTL)
+	if err != nil {
+		return gradeKey{}, err
 	}
 	// Kunci jawaban seluruh soal paket (bukan hanya yang dijawab).
 	ids := make([]uuid.UUID, 0, 64)
@@ -938,15 +956,13 @@ func (s *ExamService) evaluate(ctx context.Context, scheduleID uuid.UUID, submit
 	if len(ids) > 0 {
 		rows, qerr := s.q.ListQuestionsForEvaluate(ctx, ids)
 		if qerr != nil {
-			return GradeResult{}, qerr
+			return gradeKey{}, qerr
 		}
 		for _, r := range rows {
 			questions[r.ID] = r
 		}
 	}
-	// Susun paket untuk penilaian; soal tanpa kunci di DB tetap menjadi
-	// penyebut (nilai 0) agar soal yang hilang tidak menaikkan nilai.
-	gparts := make([]GradePart, 0, len(paket.Parts))
+	key := gradeKey{parts: make([]GradePart, 0, len(paket.Parts))}
 	for _, p := range paket.Parts {
 		gp := GradePart{Weight: p.Weight}
 		for _, pq := range p.Questions {
@@ -954,16 +970,16 @@ func (s *ExamService) evaluate(ctx context.Context, scheduleID uuid.UUID, submit
 			if perr != nil {
 				continue
 			}
-			q := question.Question{Type: question.Type(pq.Type)}
+			gq := GradeQuestion{ID: id, Question: question.Question{Type: question.Type(pq.Type)}}
 			if row, ok := questions[id]; ok {
-				// Soal yang ditambahkan setelah attempt dikumpulkan tidak
-				// pernah dilihat peserta, jadi tidak ikut dinilai (Nilai ulang).
-				if submittedAt != nil && row.CreatedAt.After(*submittedAt) {
-					continue
+				gq.CreatedAt = row.CreatedAt
+				if row.CreatedAt.After(key.newest) {
+					key.newest = row.CreatedAt
 				}
 				// Payload tidak diperlukan untuk penilaian, jadi kunci
 				// jawaban di-unmarshal langsung tanpa validasi payload;
 				// hanya kolom matriks yang dipakai (nilai per baris).
+				q := &gq.Question
 				q.Type = question.Type(row.QuestionType)
 				q.AbsoluteEval = row.AbsoluteEval
 				q.CaseSensitive = row.CaseSensitive
@@ -974,11 +990,11 @@ func (s *ExamService) evaluate(ctx context.Context, scheduleID uuid.UUID, submit
 					_ = json.Unmarshal(row.Columns, &q.Payload.Columns)
 				}
 			}
-			gp.Questions = append(gp.Questions, GradeQuestion{ID: id, Question: q})
+			gp.Questions = append(gp.Questions, gq)
 		}
-		gparts = append(gparts, gp)
+		key.parts = append(key.parts, gp)
 	}
-	return ScoreAttempt(gparts, answers, reviews), nil
+	return key, nil
 }
 
 // ErrAttemptNotFound dikembalikan bila attempt tidak ada.

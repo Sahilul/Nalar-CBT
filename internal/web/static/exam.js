@@ -1496,10 +1496,11 @@
     if (left <= 0 && !S.finishing && S.status !== "submitted" && S.status !== "paused" && Date.now() >= (S.finishRetryAt || 0)) {
       S.finishing = true;
       // Antrean offline ikut dikirim sebelum ujian ditutup; sisanya dilaporkan di layar selesai.
-      flushAll().then(flushQueue).then(function () { return api("POST", "/selesai", { auto: true }); }).then(function (r) {
+      flushAll().then(flushQueue).then(function () { return sendFinish({ auto: true }); }).then(function (r) {
         S.finishing = false;
+        if (isFinished()) return;
         if (r.ok) { stopLoops(); showFinished(r); return; }
-        S.finishRetryAt = Date.now() + 5000;
+        S.finishRetryAt = Date.now() + 5000 + Math.random() * 5000;
         pollStatus();
       });
     }
@@ -1923,13 +1924,28 @@
     return "Nomor " + (n.length > 1 ? n.slice(0, -1).join(", ") + " dan " : "") + n[n.length - 1] + " masih kosong.";
   }
 
+  // sendFinish mengumpulkan ujian. Saat ramai server memberi nomor antrean;
+  // permintaannya dikirim lagi sendiri setelah gilirannya tiba. Bila
+  // canceled mengembalikan true, berhenti dan hasilnya tetap QUEUED.
+  function sendFinish(body, onWait, canceled) {
+    return api("POST", "/selesai", body).then(function (r) {
+      if (r.code !== "QUEUED") return r;
+      if (onWait) onWait(r);
+      return wait(Math.min(r.wait_ms, 10000) * (1 + Math.random() * 0.2)).then(function () {
+        // Pengawas atau batas waktu sudah menutup ujian selama menunggu.
+        return isFinished() || (canceled && canceled()) ? r : sendFinish(body, onWait, canceled);
+      });
+    });
+  }
+  function isFinished() { return S.status === "submitted" || S.status === "graded"; }
+
   // finish membuka lembar kumpulkan. Isinya konfirmasi, atau daftar syarat
   // selama ada yang belum terpenuhi: waktu minimal, wajib isi semua, dan
   // jawaban yang belum terkirim. tick() menggambarnya ulang tiap detik.
   function finish() {
     if (S.finishSheet || S.submitting) return;
     var last = isLastPart(), partNo = "Bagian " + (S.part + 1);
-    var mode = "", drawn = "", error = "";
+    var mode = "", drawn = "", error = "", queued = false;
 
     function state() {
       var c = countAnswers();
@@ -2011,7 +2027,13 @@
           else infoBox("Jawaban belum terkirim", "<p>Ada jawaban yang belum sampai ke server. Tunggu sebentar, lalu kumpulkan lagi.</p>");
           return;
         }
-        return api("POST", last ? "/selesai" : "/part").then(function (r) {
+        return (last ? sendFinish(undefined, function (q) {
+          queued = true;
+          btn.textContent = "Antre, " + waitText(q.wait_ms / 1000).toLowerCase();
+        }, function () { return S.finishSheet !== me; }) : api("POST", "/part")).then(function (r) {
+          if (r.code === "QUEUED") return;
+          queued = false;
+          if (last && isFinished()) { S.submitting = false; return; }
           if (r.ok) {
             S.submitting = false;
             if (last) { stopLoops(); showFinished(r); } else pollStatus();
@@ -2023,14 +2045,19 @@
             if (!isNaN(t)) { S.submitOpenAt = t; updateSubmitLock(); }
             if (submitWait() > 0 && S.finishSheet === me) { S.submitting = false; show("syarat"); return; }
           }
-          if (r.code === "INVALID_STATE") pollStatus();
+          // Balasan yang hilang di jalan bisa berarti ujiannya sudah tertutup.
+          if (r.code === "INVALID_STATE" || !r._status || r._status >= 500) pollStatus();
           fail(last ? "Ujian belum bisa dikumpulkan" : partNo + " belum bisa diselesaikan", r.error || "Jawaban belum terkumpul. Coba lagi.");
         });
       }).catch(function () { fail("Belum terkumpul", "Jawaban belum terkumpul. Coba lagi."); });
     }
 
     var me = { draw: draw };
-    var sh = openSheet("", { title: "ex-kp", cls: "lapis-penuh", inner: "kp", onClose: function () { if (S.finishSheet === me) S.finishSheet = null; } });
+    var sh = openSheet("", { title: "ex-kp", cls: "lapis-penuh", inner: "kp", onClose: function () {
+      if (S.finishSheet === me) S.finishSheet = null;
+      // Kembali ke soal selagi antre berarti batal mengumpulkan.
+      if (queued) S.submitting = queued = false;
+    } });
     S.finishSheet = me;
     var c = state();
     // Antrean yang baru sedetik biasanya masih di jalan; hanya saat koneksi
@@ -2094,12 +2121,13 @@
     var hasScore = r.show_result && r.score != null;
     var rt = r.retake || null;
     var state = rt ? rt.state : "";
-    // Jawaban uraian masih dinilai Koreksi AI: tunggu paling lama 2 menit.
-    var aiWait = r.grading === "ai_pending";
-    if (!aiWait) S.aiWaitSince = 0;
-    else if (!S.aiWaitSince) S.aiWaitSince = Date.now();
-    var aiLate = aiWait && Date.now() - S.aiWaitSince > 120000;
-    var waiting = (rt && !state) || (aiWait && r.show_result);
+    // Nilai belum dihitung (server ramai) atau uraian masih dinilai Koreksi AI:
+    // tunggu paling lama 2 menit.
+    var aiWait = r.grading === "ai_pending", gradeWait = aiWait || r.grading === "pending";
+    if (!gradeWait) S.gradeWaitSince = 0;
+    else if (!S.gradeWaitSince) S.gradeWaitSince = Date.now();
+    var late = gradeWait && Date.now() - S.gradeWaitSince > 120000;
+    var waiting = (rt && !state) || (gradeWait && r.show_result);
     var lost = pending ? alertBox(pending + " jawaban terakhir tidak sampai ke server sebelum ujian ditutup. Beri tahu pengawas.", "warn") : "";
     var name = sch.name ? '<p class="layar-atas">' + esc(sch.name) + "</p>" : "";
     var home = '<button type="button" data-act="home" class="tb">Kembali ke jadwal</button>';
@@ -2119,13 +2147,13 @@
         (S.config.finish_text ? '<p class="layar-teks">' + esc(text) + "</p>" : "") +
         '<div class="layar-kaki">' + home + "</div></main>", { tepi: "pensil" });
     } else if (waiting) {
-      // Selama nilai AI ditunggu pada ujian dengan ulang otomatis belum ada
+      // Selama nilai ditunggu pada ujian dengan ulang otomatis belum ada
       // tombol, karena siswa mungkin masih harus mengulang.
-      paint('<main class="layar">' + (aiLate ? "" : '<div class="isi-jajar isi-besar" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>') +
-        name + '<h1 class="sedang">' + (aiLate ? "Nilaimu belum keluar" : aiWait ? "Uraianmu sedang dinilai" : "Jawabanmu sedang dinilai") + "</h1>" +
-        '<p class="layar-teks" role="status">Jawabanmu sudah dikumpulkan. ' + (aiLate ? "Lihat nilainya nanti di tab Hasil." : "Tunggu di sini, nilainya muncul sendiri di layar ini.") + "</p>" + lost +
-        (aiLate || !aiWait ? "" : '<p class="nl-kotak">Belum muncul setelah 2 menit? Tidak apa-apa. Lihat nanti di tab Hasil.</p>') +
-        (rt && aiWait && !aiLate ? "" : '<div class="layar-kaki"><button type="button" data-act="back" class="tb">Lihat tab Hasil</button>' + home.replace('class="tb"', 'class="tb tb-putih"') + "</div>") + "</main>", { warna: "tipis", tepi: "pensil" });
+      paint('<main class="layar">' + (late ? "" : '<div class="isi-jajar isi-besar" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>') +
+        name + '<h1 class="sedang">' + (late ? "Nilaimu belum keluar" : aiWait ? "Uraianmu sedang dinilai" : "Jawabanmu sedang dinilai") + "</h1>" +
+        '<p class="layar-teks" role="status">Jawabanmu sudah dikumpulkan. ' + (late ? "Lihat nilainya nanti di tab Hasil." : "Tunggu di sini, nilainya muncul sendiri di layar ini.") + "</p>" + lost +
+        (late || !aiWait ? "" : '<p class="nl-kotak">Belum muncul setelah 2 menit? Tidak apa-apa. Lihat nanti di tab Hasil.</p>') +
+        (rt && gradeWait && !late ? "" : '<div class="layar-kaki"><button type="button" data-act="back" class="tb">Lihat tab Hasil</button>' + home.replace('class="tb"', 'class="tb tb-putih"') + "</div>") + "</main>", { warna: "tipis", tepi: "pensil" });
     } else if (hasScore) {
       var best = rt && rt.score != null && rt.score !== r.score ? fmtScore(rt.score) : "";
       paint('<main class="layar layar-nilai"><h1>Ujian selesai</h1><p class="layar-teks">' + (state === "passed" ? "Nilaimu sudah mencapai batas lulus. " : "") + esc(text) + "</p>" + lost +
@@ -2142,10 +2170,10 @@
     S.schedule = null;
     // Nilai belum ada (dinilai worker setelah waktu habis, atau jawaban
     // uraian masih dinilai AI): periksa lagi sampai nilai bisa ditampilkan.
-    // Penantian AI berhenti setelah 2 menit; siswa melihatnya nanti di daftar.
-    if (waiting && !aiLate) {
+    // Penantian berhenti setelah 2 menit; siswa melihatnya nanti di daftar.
+    if (waiting && !late) {
       // Jaraknya makin renggang karena satu angkatan bisa menunggu nilai bersamaan.
-      var gap = aiWait ? 3000 : 5000;
+      var gap = gradeWait ? 3000 : 5000;
       var later = function () {
         S.finPoll = setTimeout(check, gap * (0.9 + Math.random() * 0.2));
         gap = Math.min(15000, gap * 1.5);
@@ -2156,7 +2184,7 @@
           if (st.ok && (st.status === "submitted" || st.status === "graded")) {
             // Belum ada kabar baru: layar tidak digambar ulang.
             var same = st.grading === r.grading && st.score === r.score && ((st.retake || {}).state || "") === state;
-            if (!same || (aiWait && Date.now() - S.aiWaitSince > 120000)) {
+            if (!same || (gradeWait && Date.now() - S.gradeWaitSince > 120000)) {
               S.schedule = sch;
               showFinished(st);
               return;

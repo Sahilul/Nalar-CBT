@@ -401,18 +401,20 @@ func (a *App) handleMonitorExtend(c *fiber.Ctx) error {
 
 // broadcastMonitor menyebarkan baris peserta terbaru ke klien monitor.
 func (a *App) broadcastMonitor(c *fiber.Ctx, attemptID uuid.UUID, _ string) {
-	a.publishAttemptRow(c.UserContext(), attemptID)
+	a.publishAttemptRows(c.UserContext(), []uuid.UUID{attemptID})
 }
 
-// publishAttemptRow mengirim baris Monitor terbaru satu attempt ke semua
-// klien (pesan "row"); klien menambal barisnya tanpa memuat ulang semua.
-func (a *App) publishAttemptRow(ctx context.Context, attemptID uuid.UUID) {
-	row, err := a.monitors.Row(ctx, attemptID)
+// publishAttemptRows mengirim baris Monitor terbaru ke semua klien (pesan
+// "row" per attempt); klien menambal barisnya tanpa memuat ulang semua.
+func (a *App) publishAttemptRows(ctx context.Context, ids []uuid.UUID) {
+	rows, err := a.monitors.Rows(ctx, ids)
 	if err != nil {
-		a.log.Warn("baris monitor gagal dibaca", "attempt", attemptID, "err", err)
+		a.log.Warn("baris monitor gagal dibaca", "jumlah", len(ids), "err", err)
 		return
 	}
-	a.hub.Publish(ctx, monitor.Message{Type: "row", ScheduleID: row.ScheduleID.String(), Data: row, At: time.Now()})
+	for _, row := range rows {
+		a.hub.Publish(ctx, monitor.Message{Type: "row", ScheduleID: row.ScheduleID.String(), Data: row, At: time.Now()})
+	}
 }
 
 // handleMonitorResetLogin menghapus sesi login peserta agar bisa login ulang.

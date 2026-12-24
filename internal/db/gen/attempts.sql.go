@@ -235,91 +235,6 @@ func (q *Queries) GetAttemptByScheduleStudent(ctx context.Context, arg GetAttemp
 	return i, err
 }
 
-const getMonitorRowByAttempt = `-- name: GetMonitorRowByAttempt :one
-SELECT a.schedule_id, s.id AS student_id, s.exam_no, s.name AS student_name,
-       a.id AS attempt_id, a.status, a.current_part, a.blur_count, a.blocked, a.score,
-       a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
-       COALESCE(r.name, '')::text AS room_name,
-       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = a.schedule_id)::int AS part_total,
-       ses.id AS session_id,
-       COALESCE(ses.name, '')::text AS session_name,
-       a.try_no, a.retake_stopped, sc.retake_enabled, sc.kkm, sc.max_retakes,
-       EXISTS (SELECT 1 FROM ai_grading_jobs j WHERE j.attempt_id = a.id
-               AND j.status IN ('queued', 'running'))::boolean AS ai_pending
-FROM exam_attempts a
-JOIN students s ON s.id = a.student_id
-JOIN exam_schedules sc ON sc.id = a.schedule_id
-LEFT JOIN event_rooms r ON r.id = COALESCE(
-    a.room_id,
-    (SELECT rm.room_id FROM event_room_members rm
-     JOIN event_rooms er ON er.id = rm.room_id
-     WHERE rm.student_id = s.id AND er.event_id = sc.event_id
-     ORDER BY er.name LIMIT 1),
-    sc.room_id)
-LEFT JOIN exam_sessions ses ON ses.id = COALESCE(a.session_id, s.session_id)
-WHERE a.id = $1
-`
-
-type GetMonitorRowByAttemptRow struct {
-	ScheduleID    uuid.UUID          `json:"schedule_id"`
-	StudentID     uuid.UUID          `json:"student_id"`
-	ExamNo        string             `json:"exam_no"`
-	StudentName   string             `json:"student_name"`
-	AttemptID     uuid.UUID          `json:"attempt_id"`
-	Status        string             `json:"status"`
-	CurrentPart   int32              `json:"current_part"`
-	BlurCount     int32              `json:"blur_count"`
-	Blocked       bool               `json:"blocked"`
-	Score         pgtype.Numeric     `json:"score"`
-	StartedAt     pgtype.Timestamptz `json:"started_at"`
-	DeadlineAt    pgtype.Timestamptz `json:"deadline_at"`
-	SubmittedAt   pgtype.Timestamptz `json:"submitted_at"`
-	UpdatedAt     time.Time          `json:"updated_at"`
-	RoomName      string             `json:"room_name"`
-	PartTotal     int32              `json:"part_total"`
-	SessionID     pgtype.UUID        `json:"session_id"`
-	SessionName   string             `json:"session_name"`
-	TryNo         int32              `json:"try_no"`
-	RetakeStopped bool               `json:"retake_stopped"`
-	RetakeEnabled bool               `json:"retake_enabled"`
-	Kkm           pgtype.Numeric     `json:"kkm"`
-	MaxRetakes    int32              `json:"max_retakes"`
-	AiPending     bool               `json:"ai_pending"`
-}
-
-// Satu baris Monitor untuk attempt yang baru berubah (dikirim lewat WebSocket).
-func (q *Queries) GetMonitorRowByAttempt(ctx context.Context, id uuid.UUID) (GetMonitorRowByAttemptRow, error) {
-	row := q.db.QueryRow(ctx, getMonitorRowByAttempt, id)
-	var i GetMonitorRowByAttemptRow
-	err := row.Scan(
-		&i.ScheduleID,
-		&i.StudentID,
-		&i.ExamNo,
-		&i.StudentName,
-		&i.AttemptID,
-		&i.Status,
-		&i.CurrentPart,
-		&i.BlurCount,
-		&i.Blocked,
-		&i.Score,
-		&i.StartedAt,
-		&i.DeadlineAt,
-		&i.SubmittedAt,
-		&i.UpdatedAt,
-		&i.RoomName,
-		&i.PartTotal,
-		&i.SessionID,
-		&i.SessionName,
-		&i.TryNo,
-		&i.RetakeStopped,
-		&i.RetakeEnabled,
-		&i.Kkm,
-		&i.MaxRetakes,
-		&i.AiPending,
-	)
-	return i, err
-}
-
 const getStudentByExamNo = `-- name: GetStudentByExamNo :one
 SELECT id, exam_no, name, password_hash, is_active
 FROM students
@@ -748,6 +663,104 @@ func (q *Queries) ListMonitorRows(ctx context.Context, scheduleID uuid.UUID) ([]
 			&i.SubmittedAt,
 			&i.UpdatedAt,
 			&i.RoomName,
+			&i.SessionID,
+			&i.SessionName,
+			&i.TryNo,
+			&i.RetakeStopped,
+			&i.RetakeEnabled,
+			&i.Kkm,
+			&i.MaxRetakes,
+			&i.AiPending,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMonitorRowsByAttempts = `-- name: ListMonitorRowsByAttempts :many
+SELECT a.schedule_id, s.id AS student_id, s.exam_no, s.name AS student_name,
+       a.id AS attempt_id, a.status, a.current_part, a.blur_count, a.blocked, a.score,
+       a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
+       COALESCE(r.name, '')::text AS room_name,
+       (SELECT count(*) FROM exam_schedule_parts p WHERE p.schedule_id = a.schedule_id)::int AS part_total,
+       ses.id AS session_id,
+       COALESCE(ses.name, '')::text AS session_name,
+       a.try_no, a.retake_stopped, sc.retake_enabled, sc.kkm, sc.max_retakes,
+       EXISTS (SELECT 1 FROM ai_grading_jobs j WHERE j.attempt_id = a.id
+               AND j.status IN ('queued', 'running'))::boolean AS ai_pending
+FROM exam_attempts a
+JOIN students s ON s.id = a.student_id
+JOIN exam_schedules sc ON sc.id = a.schedule_id
+LEFT JOIN event_rooms r ON r.id = COALESCE(
+    a.room_id,
+    (SELECT rm.room_id FROM event_room_members rm
+     JOIN event_rooms er ON er.id = rm.room_id
+     WHERE rm.student_id = s.id AND er.event_id = sc.event_id
+     ORDER BY er.name LIMIT 1),
+    sc.room_id)
+LEFT JOIN exam_sessions ses ON ses.id = COALESCE(a.session_id, s.session_id)
+WHERE a.id = ANY($1::uuid[])
+`
+
+type ListMonitorRowsByAttemptsRow struct {
+	ScheduleID    uuid.UUID          `json:"schedule_id"`
+	StudentID     uuid.UUID          `json:"student_id"`
+	ExamNo        string             `json:"exam_no"`
+	StudentName   string             `json:"student_name"`
+	AttemptID     uuid.UUID          `json:"attempt_id"`
+	Status        string             `json:"status"`
+	CurrentPart   int32              `json:"current_part"`
+	BlurCount     int32              `json:"blur_count"`
+	Blocked       bool               `json:"blocked"`
+	Score         pgtype.Numeric     `json:"score"`
+	StartedAt     pgtype.Timestamptz `json:"started_at"`
+	DeadlineAt    pgtype.Timestamptz `json:"deadline_at"`
+	SubmittedAt   pgtype.Timestamptz `json:"submitted_at"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+	RoomName      string             `json:"room_name"`
+	PartTotal     int32              `json:"part_total"`
+	SessionID     pgtype.UUID        `json:"session_id"`
+	SessionName   string             `json:"session_name"`
+	TryNo         int32              `json:"try_no"`
+	RetakeStopped bool               `json:"retake_stopped"`
+	RetakeEnabled bool               `json:"retake_enabled"`
+	Kkm           pgtype.Numeric     `json:"kkm"`
+	MaxRetakes    int32              `json:"max_retakes"`
+	AiPending     bool               `json:"ai_pending"`
+}
+
+// Baris Monitor untuk attempt yang baru berubah (dikirim lewat WebSocket).
+func (q *Queries) ListMonitorRowsByAttempts(ctx context.Context, ids []uuid.UUID) ([]ListMonitorRowsByAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, listMonitorRowsByAttempts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMonitorRowsByAttemptsRow{}
+	for rows.Next() {
+		var i ListMonitorRowsByAttemptsRow
+		if err := rows.Scan(
+			&i.ScheduleID,
+			&i.StudentID,
+			&i.ExamNo,
+			&i.StudentName,
+			&i.AttemptID,
+			&i.Status,
+			&i.CurrentPart,
+			&i.BlurCount,
+			&i.Blocked,
+			&i.Score,
+			&i.StartedAt,
+			&i.DeadlineAt,
+			&i.SubmittedAt,
+			&i.UpdatedAt,
+			&i.RoomName,
+			&i.PartTotal,
 			&i.SessionID,
 			&i.SessionName,
 			&i.TryNo,

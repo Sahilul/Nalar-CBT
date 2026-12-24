@@ -53,8 +53,6 @@ type Querier interface {
 	CountManualQuestionsWithoutGuide(ctx context.Context, arg CountManualQuestionsWithoutGuideParams) (CountManualQuestionsWithoutGuideRow, error)
 	CountMediaInFolder(ctx context.Context, folderID pgtype.UUID) (int64, error)
 	CountMedias(ctx context.Context, arg CountMediasParams) (int64, error)
-	// Pekerjaan AI yang belum selesai untuk percobaan attempt saat ini.
-	CountOpenAIJobs(ctx context.Context, attemptID uuid.UUID) (int64, error)
 	CountOpenAIJobsAll(ctx context.Context) (int64, error)
 	CountQuestions(ctx context.Context, arg CountQuestionsParams) (int64, error)
 	CountQuestionsByType(ctx context.Context, bankID uuid.UUID) ([]CountQuestionsByTypeRow, error)
@@ -129,10 +127,11 @@ type Querier interface {
 	GetEventRoom(ctx context.Context, id uuid.UUID) (GetEventRoomRow, error)
 	GetExamSchedule(ctx context.Context, id uuid.UUID) (GetExamScheduleRow, error)
 	GetExamSession(ctx context.Context, id uuid.UUID) (GetExamSessionRow, error)
+	// ai_open: masih ada pekerjaan AI untuk percobaan attempt saat ini.
+	// waiting: sudah dikumpulkan, tetapi nilainya belum dihitung.
+	GetGradingProgress(ctx context.Context, id uuid.UUID) (GetGradingProgressRow, error)
 	GetMedia(ctx context.Context, id uuid.UUID) (GetMediaRow, error)
 	GetMediaFolder(ctx context.Context, id uuid.UUID) (MediaFolder, error)
-	// Satu baris Monitor untuk attempt yang baru berubah (dikirim lewat WebSocket).
-	GetMonitorRowByAttempt(ctx context.Context, id uuid.UUID) (GetMonitorRowByAttemptRow, error)
 	GetPreviousExamToken(ctx context.Context) (ExamToken, error)
 	GetQuestion(ctx context.Context, id uuid.UUID) (Question, error)
 	GetQuestionBank(ctx context.Context, id uuid.UUID) (GetQuestionBankRow, error)
@@ -241,6 +240,8 @@ type Querier interface {
 	// Semua peserta jadwal (anggota group target atau sudah punya attempt) beserta attempt-nya bila ada dan ruangnya: ruang attempt,
 	// lalu ruang peserta di event jadwal, lalu ruang jadwal.
 	ListMonitorRows(ctx context.Context, scheduleID uuid.UUID) ([]ListMonitorRowsRow, error)
+	// Baris Monitor untuk attempt yang baru berubah (dikirim lewat WebSocket).
+	ListMonitorRowsByAttempts(ctx context.Context, ids []uuid.UUID) ([]ListMonitorRowsByAttemptsRow, error)
 	ListPermissions(ctx context.Context) ([]Permission, error)
 	ListPermissionsByRole(ctx context.Context, roleID int16) ([]string, error)
 	ListPermissionsWithRoles(ctx context.Context) ([]ListPermissionsWithRolesRow, error)

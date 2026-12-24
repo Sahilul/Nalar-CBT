@@ -79,12 +79,18 @@ SET score = EXCLUDED.score, note = EXCLUDED.note, ai_flag = EXCLUDED.ai_flag,
 SELECT EXISTS (SELECT 1 FROM essay_reviews
                WHERE attempt_id = sqlc.arg(attempt_id) AND question_id = sqlc.arg(question_id) AND source = 'guru')::boolean;
 
--- name: CountOpenAIJobs :one
--- Pekerjaan AI yang belum selesai untuk percobaan attempt saat ini.
-SELECT count(*)::bigint
-FROM ai_grading_jobs j
-JOIN exam_attempts a ON a.id = j.attempt_id
-WHERE j.attempt_id = sqlc.arg(attempt_id) AND j.try_no = a.try_no AND j.status IN ('queued', 'running');
+-- name: GetGradingProgress :one
+-- ai_open: masih ada pekerjaan AI untuk percobaan attempt saat ini.
+-- waiting: sudah dikumpulkan, tetapi nilainya belum dihitung.
+SELECT EXISTS (SELECT 1 FROM ai_grading_jobs j
+               WHERE j.attempt_id = a.id AND j.try_no = a.try_no
+                 AND j.status IN ('queued', 'running'))::boolean AS ai_open,
+       (a.status = 'submitted' AND a.score IS NULL
+        AND NOT EXISTS (SELECT 1 FROM attempt_events e
+                        WHERE e.attempt_id = a.id AND e.kind = 'grade_manual'
+                          AND e.created_at >= a.submitted_at))::boolean AS waiting
+FROM exam_attempts a
+WHERE a.id = sqlc.arg(id);
 
 -- name: CountOpenAIJobsAll :one
 SELECT count(*)::bigint FROM ai_grading_jobs WHERE status IN ('queued', 'running');

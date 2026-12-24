@@ -123,39 +123,43 @@ func (s *MonitorService) Snapshot(ctx context.Context, scheduleID uuid.UUID) (Mo
 	return out, nil
 }
 
-// Row mengambil satu baris Monitor berdasarkan attempt (untuk pembaruan langsung).
-func (s *MonitorService) Row(ctx context.Context, attemptID uuid.UUID) (MonitorRow, error) {
-	r, err := s.q.GetMonitorRowByAttempt(ctx, attemptID)
+// Rows mengambil baris Monitor untuk attempt tertentu (untuk pembaruan langsung).
+func (s *MonitorService) Rows(ctx context.Context, attemptIDs []uuid.UUID) ([]MonitorRow, error) {
+	rows, err := s.q.ListMonitorRowsByAttempts(ctx, attemptIDs)
 	if err != nil {
-		return MonitorRow{}, err
+		return nil, err
 	}
-	id := r.AttemptID
-	row := MonitorRow{
-		ScheduleID:  r.ScheduleID,
-		PartTotal:   int(r.PartTotal),
-		AttemptID:   &id,
-		StudentID:   r.StudentID,
-		ExamNo:      r.ExamNo,
-		StudentName: r.StudentName,
-		RoomName:    r.RoomName,
-		SessionID:   uuidPtr(r.SessionID),
-		SessionName: r.SessionName,
-		Status:      r.Status,
-		CurrentPart: r.CurrentPart,
-		BlurCount:   r.BlurCount,
-		Blocked:     r.Blocked,
-		StartedAt:   timePtr(r.StartedAt),
-		DeadlineAt:  timePtr(r.DeadlineAt),
-		SubmittedAt: timePtr(r.SubmittedAt),
-		UpdatedAt:   &r.UpdatedAt,
+	out := make([]MonitorRow, 0, len(rows))
+	for _, r := range rows {
+		id := r.AttemptID
+		row := MonitorRow{
+			ScheduleID:  r.ScheduleID,
+			PartTotal:   int(r.PartTotal),
+			AttemptID:   &id,
+			StudentID:   r.StudentID,
+			ExamNo:      r.ExamNo,
+			StudentName: r.StudentName,
+			RoomName:    r.RoomName,
+			SessionID:   uuidPtr(r.SessionID),
+			SessionName: r.SessionName,
+			Status:      r.Status,
+			CurrentPart: r.CurrentPart,
+			BlurCount:   r.BlurCount,
+			Blocked:     r.Blocked,
+			StartedAt:   timePtr(r.StartedAt),
+			DeadlineAt:  timePtr(r.DeadlineAt),
+			SubmittedAt: timePtr(r.SubmittedAt),
+			UpdatedAt:   &r.UpdatedAt,
+		}
+		if v, verr := r.Score.Float64Value(); verr == nil && v.Valid {
+			f := v.Float64
+			row.Score = &f
+		}
+		row.TryNo, row.AIPending = r.TryNo, r.AiPending
+		row.RetakeState = monitorRetake(r.RetakeEnabled, r.Kkm, r.MaxRetakes, r.Status, row.Score, r.TryNo, r.RetakeStopped)
+		out = append(out, row)
 	}
-	if v, verr := r.Score.Float64Value(); verr == nil && v.Valid {
-		f := v.Float64
-		row.Score = &f
-	}
-	row.TryNo, row.AIPending = r.TryNo, r.AiPending
-	row.RetakeState = monitorRetake(r.RetakeEnabled, r.Kkm, r.MaxRetakes, r.Status, row.Score, r.TryNo, r.RetakeStopped)
-	return row, nil
+	return out, nil
 }
 
 // MonitorSchedule adalah jadwal yang tampil di Monitor gabungan.

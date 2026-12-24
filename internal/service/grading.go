@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -21,6 +22,34 @@ type GradePart struct {
 type GradeQuestion struct {
 	ID       uuid.UUID
 	Question question.Question
+	// CreatedAt nol bila soalnya sudah tidak ada di bank.
+	CreatedAt time.Time
+}
+
+// gradeKey adalah soal dan kunci jawaban satu jadwal. Dipakai bersama banyak
+// penilaian sekaligus, jadi isinya tidak boleh diubah.
+type gradeKey struct {
+	parts  []GradePart
+	newest time.Time // waktu dibuat soal terbaru
+}
+
+// at mengembalikan soal yang sudah ada saat attempt dikumpulkan. Soal yang
+// ditambahkan sesudahnya tidak pernah dilihat peserta, jadi tidak ikut
+// dinilai (Nilai ulang).
+func (k gradeKey) at(submittedAt *time.Time) []GradePart {
+	if submittedAt == nil || !k.newest.After(*submittedAt) {
+		return k.parts
+	}
+	out := make([]GradePart, len(k.parts))
+	for i, p := range k.parts {
+		out[i] = GradePart{Weight: p.Weight}
+		for _, q := range p.Questions {
+			if !q.CreatedAt.After(*submittedAt) {
+				out[i].Questions = append(out[i].Questions, q)
+			}
+		}
+	}
+	return out
 }
 
 // GradeResult adalah hasil penilaian satu attempt.

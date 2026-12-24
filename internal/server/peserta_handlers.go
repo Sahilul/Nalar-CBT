@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -104,6 +105,13 @@ func apiOK(c *fiber.Ctx, data fiber.Map) error {
 	data["ok"] = true
 	return c.JSON(data)
 }
+
+// Antrean mengumpulkan: laju per inti CPU, dan jumlah yang boleh disimpan
+// bersamaan per inti sebelum antrean ditahan.
+const (
+	finishPerCore     = 50
+	finishBusyPerCore = 8
+)
 
 // loginPerSlot adalah laju antrean login per slot hash. Satu login sekitar
 // 110 ms CPU saat ramai, jadi antrean memakai sekitar separuh kemampuan slot.
@@ -791,6 +799,17 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 	if err != nil {
 		return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Data login tidak lengkap. Masuk lagi")
 	}
+	// Nomor antrean tidak dihapus setelah berhasil, supaya kiriman ulang karena
+	// balasannya hilang tidak mengantre lagi.
+	if turn := a.finishQueue.Enter(c.UserContext(), sess.AttemptID); turn.Ahead > 0 {
+		return c.Status(fiber.StatusAccepted).JSON(fiber.Map{
+			"ok": false, "code": "QUEUED", "error": "Server sedang ramai. Jawabanmu tetap tersimpan. Tunggu sebentar, lalu kumpulkan lagi.",
+			"ahead": turn.Ahead, "wait_ms": turn.Wait.Milliseconds(),
+		})
+	}
+	a.finishing.Add(1)
+	leave := sync.OnceFunc(func() { a.finishing.Add(-1) })
+	defer leave()
 	cfg, err := a.exams.GetScheduleConfig(c.UserContext(), scheduleID)
 	if err != nil {
 		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
@@ -820,6 +839,7 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 			}
 		}
 	}
+	resent := false
 	att, err := a.exams.ApplyEvent(c.UserContext(), attemptID, attempt.EventSubmit,
 		time.Duration(cfg.MinSubmitMin)*time.Minute)
 	if err != nil {
@@ -836,30 +856,33 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 		if gerr != nil || (cur.Status != attempt.StatusSubmitted && cur.Status != attempt.StatusGraded) {
 			return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Ujian tidak dapat diselesaikan")
 		}
-		att = cur
+		att, resent = cur, true
 	}
-	// Nilai dihitung setelah submit; kegagalan penilaian tidak membatalkan
-	// submit. Bila gagal, nilai tidak ditampilkan (bukan 0) dan worker
-	// menilai ulang nanti.
+	leave()
+	// Attempt sudah tersimpan sebagai dikumpulkan. Nilainya dihitung Grader;
+	// saat ramai siswa dibalas dulu dan nilainya diambil lewat /status. Bila
+	// penilaian gagal, nilai tidak ditampilkan (bukan 0) dan worker mengulang.
 	var scoreOut *float64
-	if att.Status == attempt.StatusGraded && att.Score != nil {
+	grading := ""
+	switch {
+	case att.Status == attempt.StatusGraded && att.Score != nil:
 		scoreOut = att.Score
-	} else {
-		score, needsManual, gerr := a.exams.Grade(c.UserContext(), attemptID)
+	case !resent || a.gradingState(c, attemptID) == gradingWaiting:
+		job := a.grader.Submit(attemptID)
+		score, done := job.Wait(gradeWait)
 		switch {
-		case gerr != nil:
-			a.log.Error("hitung nilai gagal", "err", gerr, "attempt", attemptID)
-		case !needsManual:
-			scoreOut = &score
+		case !done:
+			grading = gradingWaiting
+		case job.AIQueued():
+			grading = gradingAIPending
+		case score == nil:
+			grading = a.gradingState(c, attemptID)
 		default:
-			// Jadwal dengan Koreksi AI: jawaban uraian langsung masuk antrean.
-			// Kalau gagal di sini, worker memasukkannya pada putaran berikut.
-			if _, qerr := a.ai.Enqueue(c.UserContext(), attemptID, false); qerr != nil {
-				a.log.Warn("masukkan ke antrean Koreksi AI gagal", "err", qerr, "attempt", attemptID)
-			}
+			scoreOut = score
 		}
+	default:
+		grading = a.gradingState(c, attemptID)
 	}
-	grading := a.gradingState(c, attemptID)
 	// Ulang otomatis: nilai selalu ditampilkan (keputusan 4). score adalah
 	// nilai percobaan ini; retake.score nilai akhir (tertinggi).
 	var retake fiber.Map
@@ -880,13 +903,13 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 			}
 		}
 	}
-	showScore := (cfg.ShowResult || retake != nil) && scoreOut != nil
-	if !showScore {
+	showResult := cfg.ShowResult || retake != nil
+	if !showResult {
 		scoreOut = nil
 	}
 	return apiOK(c, fiber.Map{
 		"status":      status,
-		"show_result": showScore,
+		"show_result": showResult,
 		"score":       scoreOut,
 		"retake":      retake,
 		"grading":     grading,
@@ -1004,14 +1027,25 @@ func (a *App) handlePesertaStatus(c *fiber.Ctx) error {
 	})
 }
 
-// gradingAIPending menandai attempt yang jawaban uraiannya masih dinilai AI.
-const gradingAIPending = "ai_pending"
+// Isi field grading: kosong berarti nilainya sudah ada, atau menunggu guru.
+const (
+	gradingWaiting   = "pending"    // sudah dikumpulkan, nilainya belum dihitung
+	gradingAIPending = "ai_pending" // jawaban uraian masih dinilai AI
+)
 
-// gradingState mengembalikan "ai_pending" bila attempt masih punya pekerjaan
-// Koreksi AI terbuka; kosong bila tidak.
+// gradeWait adalah lama balasan kumpulkan menunggu nilai. Saat sepi nilai
+// selesai jauh sebelum ini, jadi siswa langsung melihatnya.
+const gradeWait = 1500 * time.Millisecond
+
 func (a *App) gradingState(c *fiber.Ctx, attemptID uuid.UUID) string {
-	if yes, err := a.ai.Pending(c.UserContext(), attemptID); err == nil && yes {
+	aiOpen, waiting, err := a.ai.Progress(c.UserContext(), attemptID)
+	switch {
+	case err != nil:
+		return ""
+	case aiOpen:
 		return gradingAIPending
+	case waiting:
+		return gradingWaiting
 	}
 	return ""
 }

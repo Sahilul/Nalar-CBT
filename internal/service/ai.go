@@ -515,6 +515,12 @@ type aiCandidate struct {
 // siswa selesai); force dipakai menu Koreksi dengan AI. Aman dipanggil
 // berulang: pekerjaan yang sudah ada tidak dibuat lagi.
 func (s *AIService) Enqueue(ctx context.Context, attemptID uuid.UUID, force bool) (AIEnqueueResult, error) {
+	return s.enqueue(ctx, attemptID, force, nil)
+}
+
+// enqueue seperti Enqueue. manual berisi jawaban manual yang belum dinilai
+// bila pemanggil sudah membacanya; nil berarti dibaca di sini.
+func (s *AIService) enqueue(ctx context.Context, attemptID uuid.UUID, force bool, manual map[uuid.UUID]json.RawMessage) (AIEnqueueResult, error) {
 	var res AIEnqueueResult
 	st, err := s.Settings(ctx)
 	if err != nil || !st.Enabled {
@@ -530,7 +536,12 @@ func (s *AIService) Enqueue(ctx context.Context, attemptID uuid.UUID, force bool
 	if (!force && !att.AiGrading) || !aiAttemptDone(att.Status) {
 		return res, nil
 	}
-	items, err := s.candidates(ctx, attemptID, st.Vision)
+	if manual == nil {
+		if manual, err = s.unreviewed(ctx, attemptID); err != nil {
+			return res, err
+		}
+	}
+	items, err := s.candidates(ctx, manual, st.Vision)
 	if err != nil {
 		return res, err
 	}
@@ -556,9 +567,9 @@ func (s *AIService) Enqueue(ctx context.Context, attemptID uuid.UUID, force bool
 
 func aiAttemptDone(status string) bool { return status == "submitted" || status == "graded" }
 
-// candidates mengembalikan jawaban manual attempt yang terisi dan belum
-// dinilai (oleh guru maupun AI).
-func (s *AIService) candidates(ctx context.Context, attemptID uuid.UUID, vision bool) ([]aiCandidate, error) {
+// unreviewed mengembalikan jawaban attempt yang belum dinilai (oleh guru
+// maupun AI), termasuk jawaban soal otomatis.
+func (s *AIService) unreviewed(ctx context.Context, attemptID uuid.UUID) (map[uuid.UUID]json.RawMessage, error) {
 	answers, err := s.exams.ListAnswers(ctx, attemptID)
 	if err != nil {
 		return nil, err
@@ -575,16 +586,22 @@ func (s *AIService) candidates(ctx context.Context, attemptID uuid.UUID, vision 
 		reviewed[r.QuestionID] = true
 	}
 	byID := make(map[uuid.UUID]json.RawMessage, len(answers))
-	ids := make([]uuid.UUID, 0, len(answers))
 	for _, a := range answers {
-		if reviewed[a.QuestionID] {
-			continue
+		if !reviewed[a.QuestionID] {
+			byID[a.QuestionID] = a.Answer
 		}
-		byID[a.QuestionID] = a.Answer
-		ids = append(ids, a.QuestionID)
 	}
-	if len(ids) == 0 {
+	return byID, nil
+}
+
+// candidates memilih jawaban soal manual yang terisi.
+func (s *AIService) candidates(ctx context.Context, byID map[uuid.UUID]json.RawMessage, vision bool) ([]aiCandidate, error) {
+	if len(byID) == 0 {
 		return nil, nil
+	}
+	ids := make([]uuid.UUID, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, id)
 	}
 	rows, err := s.q.ListQuestionsForAI(ctx, ids)
 	if err != nil {
@@ -699,11 +716,11 @@ func (s *AIService) ScheduleJobs(ctx context.Context, scheduleID uuid.UUID) (AIS
 	return AIScheduleJobs{Open: r.Open, Done: r.Done, Failed: r.Failed}, nil
 }
 
-// Pending melaporkan apakah attempt masih punya pekerjaan AI terbuka untuk
-// percobaan berjalan.
-func (s *AIService) Pending(ctx context.Context, attemptID uuid.UUID) (bool, error) {
-	n, err := s.q.CountOpenAIJobs(ctx, attemptID)
-	return n > 0, err
+// Progress melaporkan sampai mana penilaian percobaan berjalan: aiOpen bila
+// masih ada pekerjaan AI terbuka, waiting bila nilainya belum dihitung.
+func (s *AIService) Progress(ctx context.Context, attemptID uuid.UUID) (aiOpen, waiting bool, err error) {
+	p, err := s.q.GetGradingProgress(ctx, attemptID)
+	return p.AiOpen, p.Waiting, err
 }
 
 // Boost mendahulukan pekerjaan attempt yang siswanya menunggu nilai.

@@ -142,21 +142,6 @@ func (q *Queries) CountManualQuestionsWithoutGuide(ctx context.Context, arg Coun
 	return i, err
 }
 
-const countOpenAIJobs = `-- name: CountOpenAIJobs :one
-SELECT count(*)::bigint
-FROM ai_grading_jobs j
-JOIN exam_attempts a ON a.id = j.attempt_id
-WHERE j.attempt_id = $1 AND j.try_no = a.try_no AND j.status IN ('queued', 'running')
-`
-
-// Pekerjaan AI yang belum selesai untuk percobaan attempt saat ini.
-func (q *Queries) CountOpenAIJobs(ctx context.Context, attemptID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countOpenAIJobs, attemptID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const countOpenAIJobsAll = `-- name: CountOpenAIJobsAll :one
 SELECT count(*)::bigint FROM ai_grading_jobs WHERE status IN ('queued', 'running')
 `
@@ -247,6 +232,32 @@ func (q *Queries) GetAttemptForAI(ctx context.Context, id uuid.UUID) (GetAttempt
 		&i.AiGrading,
 		&i.RetakeEnabled,
 	)
+	return i, err
+}
+
+const getGradingProgress = `-- name: GetGradingProgress :one
+SELECT EXISTS (SELECT 1 FROM ai_grading_jobs j
+               WHERE j.attempt_id = a.id AND j.try_no = a.try_no
+                 AND j.status IN ('queued', 'running'))::boolean AS ai_open,
+       (a.status = 'submitted' AND a.score IS NULL
+        AND NOT EXISTS (SELECT 1 FROM attempt_events e
+                        WHERE e.attempt_id = a.id AND e.kind = 'grade_manual'
+                          AND e.created_at >= a.submitted_at))::boolean AS waiting
+FROM exam_attempts a
+WHERE a.id = $1
+`
+
+type GetGradingProgressRow struct {
+	AiOpen  bool `json:"ai_open"`
+	Waiting bool `json:"waiting"`
+}
+
+// ai_open: masih ada pekerjaan AI untuk percobaan attempt saat ini.
+// waiting: sudah dikumpulkan, tetapi nilainya belum dihitung.
+func (q *Queries) GetGradingProgress(ctx context.Context, id uuid.UUID) (GetGradingProgressRow, error) {
+	row := q.db.QueryRow(ctx, getGradingProgress, id)
+	var i GetGradingProgressRow
+	err := row.Scan(&i.AiOpen, &i.Waiting)
 	return i, err
 }
 

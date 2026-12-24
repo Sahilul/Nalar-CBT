@@ -284,8 +284,8 @@ ORDER BY s.exam_no;
 -- name: CountScheduleParts :one
 SELECT count(*)::int FROM exam_schedule_parts WHERE schedule_id = $1;
 
--- name: GetMonitorRowByAttempt :one
--- Satu baris Monitor untuk attempt yang baru berubah (dikirim lewat WebSocket).
+-- name: ListMonitorRowsByAttempts :many
+-- Baris Monitor untuk attempt yang baru berubah (dikirim lewat WebSocket).
 SELECT a.schedule_id, s.id AS student_id, s.exam_no, s.name AS student_name,
        a.id AS attempt_id, a.status, a.current_part, a.blur_count, a.blocked, a.score,
        a.started_at, a.deadline_at, a.submitted_at, a.updated_at,
@@ -307,7 +307,7 @@ LEFT JOIN event_rooms r ON r.id = COALESCE(
      ORDER BY er.name LIMIT 1),
     sc.room_id)
 LEFT JOIN exam_sessions ses ON ses.id = COALESCE(a.session_id, s.session_id)
-WHERE a.id = $1;
+WHERE a.id = ANY(sqlc.arg(ids)::uuid[]);
 
 -- name: ArchiveAttemptTry :exec
 -- Salin percobaan yang selesai ke riwayat sebelum attempt dipakai ulang.
