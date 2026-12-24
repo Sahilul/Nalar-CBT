@@ -34,7 +34,7 @@ templ TokenPage(sess SessionView, groups []NavGroup, can CanFunc, d TokenPageDat
 }
 
 templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
-	@pageHead("Token", -1, "Satu token untuk semua jadwal yang wajib token. Jeda gantinya diatur di Setting, Keamanan.") {
+	@pageHead("Token", -1, "Satu token untuk semua jadwal yang wajib token. Jeda gantinya diatur di Pengaturan, Aturan ujian.") {
 		if d.Active != "" {
 			<button type="button" class="btn btn-second" data-proj-open>
 				@templ.Raw(iconSVG("expand", "size-5"))
@@ -167,9 +167,9 @@ type OpsPage struct {
 	Rooms     []SelectOption
 	CSRF      string
 	Perms     map[string]bool
-	// AI diisi untuk tab Koreksi AI di Setting (izin setting.ai).
+	// AI diisi untuk halaman Koreksi AI di Pengaturan.
 	AI *AIView
-	// Isi halaman Setting: nilai tersimpan, setting tanpa tempat di formulir,
+	// Isi halaman Pengaturan: nilai tersimpan, setting tanpa tempat di formulir,
 	// alamat ujian untuk QR, dan menu untuk saran alamat shortcut.
 	Settings     map[string]string
 	SettingExtra []SettingExtra
@@ -238,7 +238,19 @@ templ opsBody(p OpsPage) {
 			case "ledger":
 				@ledgerBody(p)
 			case "setting":
-				@settingBody(p)
+				@settingSchool(p)
+			case "setting-tampilan":
+				@settingLook(p)
+			case "setting-aturan":
+				@settingRules(p)
+			case "setting-perangkat":
+				@settingDevices(p)
+			case "setting-ai":
+				@settingAI(p)
+			case "setting-shortcut":
+				@settingShortcuts(p)
+			case "setting-backup":
+				@settingBackup(p)
 		}
 		<div class="modal hidden" data-role="modal">
 			<div class="imp imp-lg card" role="dialog" aria-modal="true" aria-labelledby="ops-modal-title">

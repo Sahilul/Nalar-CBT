@@ -122,7 +122,7 @@ beberapa alamat app.
 
 ## 9. Backup dan pemulihan
 
-- Backup sistem: menu **Instansi**, bagian **Backup sistem**. Hasilnya berkas
+- Backup sistem: menu **Backup dan data** di Pengaturan. Hasilnya berkas
   zip berisi seluruh tabel dan media.
 - Backup database terjadwal:
 

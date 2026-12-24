@@ -24,7 +24,7 @@ password peserta), admin, guru, dan operator di `/dapur`.
 Beranda menampilkan panduan **Mulai dari nol**. Langkah yang sudah selesai diberi
 tanda centang.
 
-1. **Atur identitas sekolah** di menu **Instansi**. Isi nama sekolah, kota,
+1. **Atur identitas sekolah** di menu **Sekolah**. Isi nama sekolah, kota,
    alamat, logo, dan teks kop. Nilai ini dipakai pada kop naskah cetak dan
    halaman login peserta. Isi juga nama, NIP, dan jabatan kepala sekolah:
    ketiganya dicetak sebagai penanda tangan kartu ujian (kosong = garis
@@ -115,7 +115,7 @@ diimpor tanpa diedit.
 6. Token ujian berlaku untuk **semua jadwal** yang wajib token. Buka menu
    **Token**, klik **Buat token baru sekarang** sekali, lalu umumkan tokennya di
    ruang ujian. Token berganti otomatis sesuai **Interval ganti token** di
-   Setting > Keamanan (0 = hanya lewat tombol); halaman Token menampilkan hitung
+   Pengaturan > Aturan ujian (0 = hanya lewat tombol); halaman Token menampilkan hitung
    mundurnya. Token sebelumnya masih diterima selama satu interval. Peserta
    yang sudah mulai tidak perlu token lagi saat melanjutkan ujian.
 7. Cetak kartu peserta di **Pelaksanaan > Kartu ujian**. Pilih event; saring
@@ -213,7 +213,7 @@ diimpor tanpa diedit.
      Perlu dicek; tanda AI tetap tertulis sebagai rujukan.
 2. **Koreksi AI** (opsional) menilai jawaban Uraian dan Setuju/Tidak dengan
    model AI, sehingga guru tidak perlu mengoreksi satu per satu.
-   - Admin mengatur penyedia di **Setting > Koreksi AI**: format API
+   - Admin mengatur penyedia di **Pengaturan > Koreksi AI**: format API
      (Anthropic atau Kompatibel OpenAI untuk model lokal seperti Ollama),
      alamat API, model, dan kunci API. **Uji koreksi** mencoba isian tanpa
      menyimpan; **Simpan** dengan Koreksi AI aktif menjalankan uji singkat
@@ -232,7 +232,7 @@ diimpor tanpa diedit.
      jawaban siswa (serta gambarnya bila diizinkan); nama dan nomor ujian
      tidak ikut. Siswa tidak melihat alasan AI.
    - Bila penyedia menolak kunci API atau model tidak ditemukan, antrean
-     berhenti dan banner muncul di Setting dan Koreksi. Perbaiki
+     berhenti dan banner muncul di Pengaturan > Koreksi AI dan Koreksi. Perbaiki
      pengaturannya, lalu tekan **Lanjutkan**.
 3. Menu **Hasil ujian** berisi ringkasan jadwal (peserta, rata-rata, tertinggi,
    terendah) dan daftar semua peserta terdaftar. Tab **Menunggu koreksi**
@@ -254,11 +254,11 @@ diimpor tanpa diedit.
 
 - Backup bank soal: menu **Banksoal**, tombol **Backup**. Hasilnya berkas zip
   berisi manifest dan media. Pulihkan lewat **Restore**.
-- Backup sistem: menu **Instansi**, bagian **Backup sistem**. Data master,
+- Backup sistem: menu **Backup dan data**. Data master,
   soal, hasil ujian (termasuk riwayat percobaan ulang dan antrean Koreksi AI),
   media soal, dan foto peserta disimpan ke satu berkas zip. Log audit dan token
   ujian tidak ikut.
-- Hapus data transaksi: menu **Instansi**, bagian **Hapus data**. Data ujian
+- Hapus data transaksi: menu **Backup dan data**. Data ujian
   (attempt, jawaban, koreksi, statistik) dihapus, sedangkan data master dan
   bank soal tetap. Ketik `HAPUS DATA` untuk melanjutkan.
 
@@ -285,4 +285,4 @@ dilewati dan dilaporkan pada ringkasan akhir.
 | Peserta terblokir saat mengetik jawaban di HP | Keyboard yang muncul tidak dihitung keluar layar: browser yang keluar layar penuh atau fokus yang berkedip dalam 2 detik setelah kotak isian disentuh diabaikan. Di iPhone dan iPad, hilang fokus tidak dihitung sama sekali karena di sana hanya mengikuti keyboard. Bila tetap terjadi, log server mencatat jenis (`tersembunyi`, `layar_penuh`, `fokus`) dan browser peserta pada baris "keluar halaman dicatat" | **Buka blokir** di **Monitor peserta**, lalu kirim jenis HP dan browsernya ke pengembang |
 | Token ditolak | Token sudah berganti dan lewat masa tenggang, atau dicabut | Buka **Token**, umumkan token yang tampil |
 | Nilai esai kosong | Belum dikoreksi | Buka **Koreksi** |
-| Cetak tanpa kop | Identitas sekolah kosong | Isi di menu **Instansi** |
+| Cetak tanpa kop | Identitas sekolah kosong | Isi di menu **Sekolah** |

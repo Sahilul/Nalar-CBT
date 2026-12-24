@@ -109,7 +109,7 @@ func (a *App) handleSetupSubmit(c *fiber.Ctx) error {
 		"school.city":    v.SchoolCity,
 		"school.address": v.SchoolAddress,
 	}, id); err != nil {
-		// Akun sudah dibuat; data sekolah bisa diisi ulang di menu Instansi.
+		// Akun sudah dibuat; data sekolah bisa diisi ulang di menu Sekolah.
 		a.log.Error("setup awal: simpan data sekolah", "err", err)
 	}
 

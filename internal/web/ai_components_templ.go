@@ -255,7 +255,7 @@ func AIHaltBanner(reason, since string, canResume bool) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</span>. Perbaiki di Instansi, tab Koreksi AI, lalu tekan Lanjutkan.</span> ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</span>. Perbaiki di Pengaturan, Koreksi AI, lalu tekan Lanjutkan.</span> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

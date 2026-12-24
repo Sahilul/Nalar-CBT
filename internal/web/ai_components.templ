@@ -29,7 +29,7 @@ templ SecretField(id, name, label string, saved bool, hint string) {
 // (data-act="ai-resume").
 templ AIHaltBanner(reason, since string, canResume bool) {
 	<div class="alert alert-warn flex flex-wrap items-center gap-x-3 gap-y-2" role="status" data-role="ai-halt">
-		<span class="min-w-0 flex-1 basis-64">Koreksi AI berhenti: <span data-role="ai-halt-reason">{ reason }</span> sejak <span data-role="ai-halt-at">{ since }</span>. Perbaiki di Instansi, tab Koreksi AI, lalu tekan Lanjutkan.</span>
+		<span class="min-w-0 flex-1 basis-64">Koreksi AI berhenti: <span data-role="ai-halt-reason">{ reason }</span> sejak <span data-role="ai-halt-at">{ since }</span>. Perbaiki di Pengaturan, Koreksi AI, lalu tekan Lanjutkan.</span>
 		if canResume {
 			<button type="button" class="btn btn-sm" data-act="ai-resume">Lanjutkan</button>
 		}

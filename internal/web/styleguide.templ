@@ -79,7 +79,7 @@ var sgPalette = []sgSwatch{
 }
 
 templ sgColors() {
-	@sgSection("warna", "Warna", "Enam warna pertama dihitung dari Warna utama di Setting, Instansi (theme.go), jadi ikut berubah saat warna diganti. Jangan menulis kode hex di template. Kuning dan merah hanya untuk keadaan, bukan hiasan.") {
+	@sgSection("warna", "Warna", "Enam warna pertama dihitung dari Warna utama di Pengaturan, Tampilan ujian (theme.go), jadi ikut berubah saat warna diganti. Jangan menulis kode hex di template. Kuning dan merah hanya untuk keadaan, bukan hiasan.") {
 		<div class="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-4 lg:grid-cols-7">
 			for _, c := range sgPalette {
 				<div>
@@ -150,22 +150,13 @@ templ sgPageParts() {
 				}
 			</div>
 		}
-		@sgItem("panel, panel-danger", "Satu pekerjaan yang berdiri sendiri di halaman, mis. Unduh backup. panel-danger untuk tindakan yang menghapus data.") {
-			<div class="panel panel-danger">
-				<div class="min-w-0 flex-1 basis-60">
-					<h3 class="sec-title">Hapus data transaksi</h3>
-					<p>Menghapus semua jawaban dan nilai.</p>
-				</div>
-				<button type="button" class="btn btn-danger-soft">Hapus data transaksi</button>
-			</div>
-		}
 		@sgItem("card-ink", "Satu informasi terpenting di halaman (token aktif, QR alamat ujian). Paling banyak satu per halaman.") {
 			<div class="card-ink">
 				<h3 class="sec-title">Pindai untuk membuka aplikasi ujian</h3>
 				<p class="mt-2">Teks dan tombol di dalamnya memakai latar warna dasar.</p>
 			</div>
 		}
-		@sgItem("ex-tabs + ex-tab[aria-selected]", "Tab isi halaman (Setting, modal Pratinjau). Untuk menyaring tabel pakai tab berangka.") {
+		@sgItem("ex-tabs + ex-tab[aria-selected]", "Tab isi halaman (Validasi soal, modal Pratinjau). Untuk menyaring tabel pakai tab berangka.") {
 			<div class="ex-tabs" role="tablist" aria-label="Contoh tab">
 				<button type="button" class="ex-tab" role="tab" aria-selected="true">Umum</button>
 				<button type="button" class="ex-tab" role="tab" aria-selected="false">Shortcut</button>

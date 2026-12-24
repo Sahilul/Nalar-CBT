@@ -22,7 +22,7 @@ Nalar CBT adalah aplikasi ujian sekolah berbasis web. Ada dua aplikasi dalam sat
 6. [Fungsi per halaman: Master](#6-fungsi-per-halaman-master)
 7. [Fungsi per halaman: Pelaksanaan](#7-fungsi-per-halaman-pelaksanaan)
 8. [Fungsi per halaman: Evaluasi](#8-fungsi-per-halaman-evaluasi)
-9. [Fungsi per halaman: Setting](#9-fungsi-per-halaman-setting)
+9. [Fungsi per halaman: Pengaturan](#9-fungsi-per-halaman-pengaturan)
 10. [Aplikasi ujian siswa: layar dan perilaku](#10-aplikasi-ujian-siswa-layar-dan-perilaku)
 11. [API siswa](#11-api-siswa)
 12. [Tipe soal, isi soal, dan format jawaban](#12-tipe-soal-isi-soal-dan-format-jawaban)
@@ -51,7 +51,7 @@ Nalar CBT adalah aplikasi ujian sekolah berbasis web. Ada dua aplikasi dalam sat
 | Bagian | API JSON | Artinya untuk frontend baru |
 |---|---|---|
 | Aplikasi ujian siswa | Lengkap | Bisa dibangun ulang dengan React, Vue, Svelte, atau lainnya tanpa mengubah backend |
-| Admin: Monitor, Koreksi, Hasil ujian, Analisis soal, Ledger, Setting | Sebagian besar ada | Isi halaman sudah JSON. Pilihan jadwal, event, jurusan, dan grup masih ditulis di HTML |
+| Admin: Monitor, Koreksi, Hasil ujian, Analisis soal, Ledger, Pengaturan | Sebagian besar ada | Isi halaman sudah JSON. Pilihan jadwal, event, jurusan, dan grup masih ditulis di HTML |
 | Admin: Peserta, Group, Sesi, Jurusan, Agama, Matpel, Pengguna, Bank soal, Soal, Referensi, Event, Jadwal, Kartu ujian, Administrasi, Hak akses, Audit log, Token, Profil, Dashboard | Belum ada | Data dikirim sebagai HTML, simpan lewat form POST yang berakhir redirect |
 
 ### Pilihan cara mengerjakan admin
@@ -189,7 +189,7 @@ Tanda ✓ berarti peran itu memegang izin saat aplikasi pertama dipasang.
 |  | `setting.ai` | Atur penyedia Koreksi AI | ✓ |  |  |
 |  | `setting.backup` | Backup/restore sistem | ✓ |  |  |
 |  | `setting.device` | Verifikasi device | ✓ |  |  |
-|  | `setting.menu` | Hak akses dan Acuan UI | ✓ |  |  |
+|  | `setting.menu` | Hak akses | ✓ |  |  |
 |  | `setting.shortcut` | Kelola shortcut | ✓ |  |  |
 | Audit log | `audit.view` | Lihat audit log | ✓ |  |  |
 
@@ -245,12 +245,16 @@ Evaluasi (nila)
 ├── Analisis soal               /dapur/summary          summary.view
 └── Ledger nilai                /dapur/ledger           ledger.view
 
-Setting (kuning)
-├── Instansi                    /dapur/setting          setting.view
-│   └── Tab: Umum, Shortcut, Perangkat, Backup & Data, Koreksi AI
-├── Hak akses                   /dapur/hak-akses        setting.menu
-├── Audit log                   /dapur/audit            audit.view
-└── Acuan UI                    /dapur/acuan-ui         setting.menu
+Pengaturan (kuning)
+├── Sekolah                     /dapur/setting                   setting.view
+├── Tampilan ujian              /dapur/setting/tampilan          setting.view
+├── Aturan ujian                /dapur/setting/aturan            setting.view
+├── Perangkat siswa             /dapur/setting/perangkat         setting.device
+├── Koreksi AI                  /dapur/setting/koreksi-ai        setting.ai
+├── Shortcut beranda            /dapur/setting/shortcut-beranda  setting.shortcut
+├── Hak akses                   /dapur/hak-akses                 setting.menu
+├── Backup dan data             /dapur/setting/backup            setting.backup
+└── Audit log                   /dapur/audit                     audit.view
 
 Pojok kanan atas
 ├── Profil saya (modal)         /dapur/profil
@@ -267,7 +271,7 @@ Untuk guru, angka itu hanya menghitung jadwal yang boleh ia koreksi.
 | Master | Semua | Semua, sebagian besar hanya lihat | Peserta, Jurusan, Agama, Matpel (hanya lihat) |
 | Pelaksanaan | Semua | Event, Jadwal, Token, Monitor, Kartu ujian, Administrasi | Banksoal, Jadwal |
 | Evaluasi | Semua | Hasil ujian, Analisis soal | Koreksi, Hasil ujian, Analisis soal, Ledger nilai |
-| Setting | Semua | Tidak ada | Tidak ada |
+| Pengaturan | Semua | Tidak ada | Tidak ada |
 
 ---
 
@@ -337,7 +341,7 @@ Alamatnya di luar `/dapur`: `/setup` (GET dan POST) dan `/setup/selesai` (GET).
 - Tanggal hari ini dan **jam server** yang berjalan (jam server tampil di semua halaman).
 - **Sedang berlangsung**: jadwal yang sesinya dibuka, dengan bulatan per peserta (mengerjakan, belum mulai, selesai, perlu perhatian).
 - **Token aktif**, sisa koreksi, dan jadwal terdekat, sesuai izin.
-- **Shortcut** sesuai peran, diatur di Instansi, tab Shortcut.
+- **Shortcut** sesuai peran, diatur di Pengaturan, Shortcut beranda.
 - **Mulai dari nol**: langkah panduan dengan tanda selesai. Hilang setelah semuanya selesai.
 
 ### 5.4 Profil
@@ -909,9 +913,17 @@ Rekap nilai semua jadwal dalam satu event.
 
 ---
 
-## 9. Fungsi per halaman: Setting
+## 9. Fungsi per halaman: Pengaturan
 
-### 9.1 Instansi, tab Umum
+Tiap menu berisi satu urusan dan punya alamat sendiri. Halaman Sekolah, Tampilan ujian,
+dan Aturan ujian masing-masing hanya menyimpan isian yang ada di halaman itu. Pengguna
+dengan `setting.view` tanpa `setting.update` bisa membuka ketiganya, tetapi isiannya terkunci.
+
+Alamat tab lama (`/setting#shortcut`, `#device`, `#backup`, `#ai`) dialihkan ke halaman barunya.
+
+### 9.1 Sekolah
+
+Bagian Identitas, lalu Kop dan tanda tangan.
 
 | Kunci | Label | Jenis |
 |---|---|---|
@@ -923,10 +935,33 @@ Rekap nilai semua jadwal dalam satu event.
 | `school.head_name` | Nama kepala sekolah | teks |
 | `school.head_nip` | NIP kepala sekolah | teks |
 | `school.head_title` | Jabatan penanda tangan kartu | teks |
+
+### 9.2 Tampilan ujian
+
+Bagian Warna dan tema, lalu Teks untuk siswa. Contoh layar login di samping form ikut
+berubah saat diisi.
+
+| Kunci | Label | Jenis |
+|---|---|---|
 | `exam.theme` | Tema ujian: `terang` atau `gelap` | pilihan |
 | `exam.color` | Warna utama aplikasi ujian dan admin | warna |
 | `exam.welcome_text` | Teks sambutan di login siswa | teks |
 | `exam.finish_text` | Teks di layar selesai | teks |
+
+`exam.theme` dikirim ke aplikasi ujian, tetapi tampilan sekarang hanya memakai
+`exam.color`. Warna itu menjadi warna dasar semua layar siswa dan semua halaman admin; warna tua, tipis,
+dan garisnya dihitung `applyColor` di `exam.js` untuk siswa dan `Theme.CSS` di
+`internal/web/theme.go` untuk admin, dengan rumus yang sama. Warna yang terlalu terang untuk teks putih
+digelapkan secukupnya. Merah, kuning, dan hitam tidak ikut berubah.
+
+### 9.3 Aturan ujian
+
+Berlaku untuk semua jadwal. Bagiannya: Login dan perangkat, Layar ujian, Token dan kode
+keluar, Jawaban uraian. Setting yang belum punya tempat di formulir mana pun tampil di
+bagian Lainnya.
+
+| Kunci | Label | Jenis |
+|---|---|---|
 | `security.login_once` | Satu akun hanya bisa login di satu perangkat | ya/tidak |
 | `security.verify_device` | Perangkat harus diverifikasi admin | ya/tidak |
 | `security.logout_code` | Kode yang diminta saat siswa keluar | teks |
@@ -937,22 +972,20 @@ Rekap nilai semua jadwal dalam satu event.
 | `security.answer_upload` | Izinkan unggah gambar jawaban uraian | ya/tidak |
 | `security.browser_agents` | Browser yang diizinkan, kosong berarti semua. Di layar satu nama per baris | JSON (daftar teks) |
 
-`exam.theme` dikirim ke aplikasi ujian, tetapi tampilan sekarang hanya memakai
-`exam.color`. Warna itu menjadi warna dasar semua layar siswa dan semua halaman admin; warna tua, tipis,
-dan garisnya dihitung `applyColor` di `exam.js` untuk siswa dan `Theme.CSS` di
-`internal/web/theme.go` untuk admin, dengan rumus yang sama. Warna yang terlalu terang untuk teks putih
-digelapkan secukupnya. Merah, kuning, dan hitam tidak ikut berubah.
+### 9.4 Perangkat siswa, Koreksi AI, Shortcut beranda, Backup dan data
 
-### 9.2 Tab lain
-
-- **Shortcut**: tautan cepat dashboard per peran. Isian `role_code`, `label`, `href`, `icon`.
-- **Perangkat**: QR berisi alamat aplikasi ujian (bisa dicetak) dan daftar perangkat siswa (peserta, perangkat, IP, terakhir aktif, status) dengan aksi verifikasi dan hapus.
+- **Perangkat siswa**: QR berisi alamat aplikasi ujian (bisa dicetak) dan daftar perangkat siswa (peserta, perangkat, IP, terakhir aktif, status) dengan aksi verifikasi dan hapus.
+- **Koreksi AI**: aktif atau tidak, format API (Anthropic atau Kompatibel OpenAI), model, alamat API, kunci API, bisa membaca gambar, permintaan bersamaan, batas waktu, dan pemakaian 30 hari. Tombol Uji koreksi membuka popup untuk mencoba satu jawaban dengan isian yang belum disimpan. Kunci API tidak pernah dikirim ke browser; server hanya memberi tahu ada atau tidak (`has_key`).
+- **Shortcut beranda**: tautan cepat dashboard per peran. Isian `role_code`, `label`, `href`, `icon`.
 - **Backup dan data**: unduh backup sistem, restore dari `.zip`, dan hapus data transaksi dengan mengetik `HAPUS DATA`.
-- **Koreksi AI**: aktif atau tidak, format API (Anthropic atau Kompatibel OpenAI), model, alamat API, kunci API, permintaan bersamaan, batas waktu, bisa membaca gambar, uji koreksi, dan pemakaian 30 hari. Kunci API tidak pernah dikirim ke browser; server hanya memberi tahu ada atau tidak (`has_key`).
 
 | Metode | Alamat | Izin | Keterangan |
 |---|---|---|---|
-| GET | `/setting` | setting.view | Halaman |
+| GET | `/setting`, `/setting/tampilan`, `/setting/aturan` | setting.view | Halaman Sekolah, Tampilan ujian, Aturan ujian |
+| GET | `/setting/perangkat` | setting.device | Halaman |
+| GET | `/setting/koreksi-ai` | setting.ai | Halaman |
+| GET | `/setting/shortcut-beranda` | setting.shortcut | Halaman |
+| GET | `/setting/backup` | setting.backup | Halaman |
 | GET | `/setting/data` | setting.view | `settings[{key,label,group,kind,default,help,value}]`, `groups` |
 | POST | `/setting/save` | setting.update | Nama isian sama dengan kunci setting |
 | POST | `/setting/logo` | setting.update | `file` → `url` |
@@ -972,9 +1005,9 @@ digelapkan secukupnya. Merah, kuning, dan hitam tidak ikut berubah.
 | POST | `/backup/system/restore` | setting.backup | `file` |
 | GET, POST | `/purge` | setting.backup | GET `counts`, `confirm_text`; POST JSON `confirm` |
 
-### 9.3 Hak akses
+### 9.5 Hak akses
 
-Satu baris per menu, dikelompokkan menurut Master, Pelaksanaan, Evaluasi, dan Setting.
+Satu baris per menu, dikelompokkan menurut Master, Pelaksanaan, Evaluasi, dan Pengaturan.
 Kolomnya Lihat, Tambah, Ubah, Hapus, dan Izin khusus. Tiap kotak berisi huruf depan peran
 (O untuk Operator, P untuk Pengampu): hitam berarti boleh. Admin tidak ditampilkan karena
 selalu memegang semua izin.
@@ -984,7 +1017,7 @@ selalu memegang semua izin.
 | GET | `/hak-akses` | setting.menu | Matriks |
 | POST | `/hak-akses` | setting.menu | `role_<id>` penanda peran ikut dikirim, `perm_<id>` daftar ID izin |
 
-### 9.4 Audit log
+### 9.6 Audit log
 
 Catatan siapa melakukan apa. Kolom: Waktu, Pengguna, Aksi (kalimat dan kodenya), ID data, IP. Bisa dicari menurut username atau aksi.
 
@@ -992,9 +1025,9 @@ Catatan siapa melakukan apa. Kolom: Waktu, Pengguna, Aksi (kalimat dan kodenya),
 |---|---|---|---|
 | GET | `/audit` | audit.view | `q`, `page`, `per` |
 
-### 9.5 Acuan UI
+### 9.7 Acuan UI
 
-Contoh semua komponen halaman admin beserta kelas dan aturan pakainya. Komponen baru
+Untuk pengembang, jadi tidak ada di menu; buka lewat alamatnya. Isinya contoh semua komponen halaman admin beserta kelas dan aturan pakainya. Komponen baru
 ditambahkan di sini dulu sebelum dipakai di halaman lain.
 
 | Metode | Alamat | Izin | Keterangan |
@@ -1311,7 +1344,7 @@ validasinya sudah tersedia di `internal/service`, jadi yang ditambah adalah lapi
 | Jadwal | Buka sesi, pindah event, duplikat, hapus semua |
 | Kartu ujian, Administrasi | Daftar saja; halaman cetak bisa tetap dari server |
 
-**Setting dan lainnya**: matriks hak akses, audit log, profil, isi dashboard, riwayat token.
+**Pengaturan dan lainnya**: matriks hak akses, audit log, profil, isi dashboard, riwayat token.
 
 Halaman cetak (kartu, berita acara, daftar hadir, naskah, hasil, ledger) sebaiknya tetap
 memakai versi server. Ukuran dan pemisah halamannya sudah disesuaikan untuk kertas A4.
@@ -1386,7 +1419,7 @@ dibedakan warna, dan target sentuh minimal 44 px di aplikasi ujian.
 - [ ] Monitor
 - [ ] Kartu ujian, Administrasi
 - [ ] Koreksi, Hasil ujian dan detail, Analisis soal, Ledger nilai
-- [ ] Setting (5 tab), Hak akses, Audit log
+- [ ] Pengaturan (7 halaman), Hak akses, Audit log
 - [ ] Akses ditolak (403), tidak ditemukan (404), galat server (500)
 
 ---
@@ -1398,12 +1431,12 @@ dibedakan warna, dan target sentuh minimal 44 px di aplikasi ujian.
 | Aplikasi ujian siswa | `internal/web/static/exam.js`, `internal/web/static/exam.css`, kerangka `internal/web/exam.templ`. Berkas baru untuk halaman ini ditambahkan ke daftar `bundles` di `internal/web/static_file.go` |
 | Halaman admin | `internal/web/*.templ` |
 | Menu | `internal/web/menu.go` |
-| JS halaman operasional (Monitor, Koreksi, Hasil, Analisis, Ledger, Setting) | `internal/web/static/pages.js` |
+| JS halaman operasional (Monitor, Koreksi, Hasil, Analisis, Ledger, Pengaturan) | `internal/web/static/pages.js` |
 | JS umum (modal, dropdown, tabel) | `internal/web/static/ui.js` |
 | Editor soal | `internal/web/static/editor.js` |
 | CSS admin | `assets/css/input.css`, hasil di `internal/web/static/app.css` |
 | Warna dasar admin | `internal/web/theme.go`, dipasang `internal/server/theme.go` |
-| Contoh komponen admin | `internal/web/styleguide*.templ` (halaman Acuan UI) |
+| Contoh komponen admin | `internal/web/styleguide*.templ` (`/dapur/acuan-ui`, tidak ada di menu) |
 | Rute dan handler | `internal/server/*_handlers.go` |
 | Logika dan validasi | `internal/service` |
 | Alamat dasar admin | `internal/paths` |

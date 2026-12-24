@@ -55,7 +55,7 @@ func SetupPage(v SetupView, errMsg, csrf string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<body class=\"sheet font-sans\"><div class=\"sheet-ink sheet-ink-sm\"><div><p class=\"text-lg font-bold text-brand-100\">Nalar CBT</p><h1 class=\"sheet-title mt-2\">Siapkan ujian sekolahmu</h1><p class=\"mt-4 max-w-sm text-lg\">Isi sekali saja. Semua data ini bisa diubah nanti di menu Setting dan Pengguna.</p></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<body class=\"sheet font-sans\"><div class=\"sheet-ink sheet-ink-sm\"><div><p class=\"text-lg font-bold text-brand-100\">Nalar CBT</p><h1 class=\"sheet-title mt-2\">Siapkan ujian sekolahmu</h1><p class=\"mt-4 max-w-sm text-lg\">Isi sekali saja. Semua data ini bisa diubah nanti di menu Pengaturan dan Pengguna.</p></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -112,7 +112,7 @@ func SetupPage(v SetupView, errMsg, csrf string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "\" required autofocus placeholder=\"Nama lengkap sekolah\" aria-describedby=\"hint-nama\" class=\"field w-full\"> <span id=\"hint-nama\" class=\"hint\">Tampil di login siswa dan kop cetak. Logo menyusul di menu Instansi.</span></label><div class=\"grid gap-5 sm:grid-cols-2\"><label class=\"block\"><span class=\"label\">Kota/kabupaten</span> <input name=\"school_city\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "\" required autofocus placeholder=\"Nama lengkap sekolah\" aria-describedby=\"hint-nama\" class=\"field w-full\"> <span id=\"hint-nama\" class=\"hint\">Tampil di login siswa dan kop cetak. Logo menyusul di menu Sekolah.</span></label><div class=\"grid gap-5 sm:grid-cols-2\"><label class=\"block\"><span class=\"label\">Kota/kabupaten</span> <input name=\"school_city\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

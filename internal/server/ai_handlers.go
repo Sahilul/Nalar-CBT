@@ -268,7 +268,7 @@ func (a *App) aiQueueErr(c *fiber.Ctx, err error) error {
 	return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memasukkan jawaban ke antrean")
 }
 
-// aiView menyusun isi tab Koreksi AI di Setting.
+// aiView menyusun isi halaman Koreksi AI di Pengaturan.
 func (a *App) aiView(c *fiber.Ctx) (*web.AIView, error) {
 	ctx := c.UserContext()
 	st, err := a.ai.Settings(ctx)

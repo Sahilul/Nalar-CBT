@@ -3913,12 +3913,11 @@ form:has([name="kind"][value="audio"]:checked) [data-if-kind]:not([data-if-kind~
   display: none;
 }
 
-/* Halaman Instansi. */
+/* Halaman Pengaturan. */
 .form-secs .form-sec:first-of-type {
   border-top: 0;
 }
-.form-secs form + form .form-sec:first-of-type,
-.form-secs form + .form-sec {
+.form-secs form + .form-sec:first-of-type {
   border-top: 2px solid var(--tinta);
 }
 .logo-box {
@@ -3977,6 +3976,16 @@ fieldset:disabled :is(.swatch, .swatch-own) {
 @media (min-width: 48rem) {
   .set-look {
     grid-template-columns: minmax(0, 1fr) 13.5rem;
+  }
+  /* Sejajar dengan isi form-sec di sebelahnya. */
+  .set-look > .phone-sm {
+    margin-top: 1.5rem;
+  }
+}
+/* Di samping contoh HP, dua kolom baru muat mulai 1280px. */
+@media (min-width: 64rem) and (max-width: 79.99rem) {
+  .set-look .form-sec {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 /* Contoh login siswa: ukuran kecil, warna dari pilihan di sebelahnya. */
@@ -4062,21 +4071,6 @@ fieldset:disabled :is(.swatch, .swatch-own) {
 .ic-pick input:focus-visible + span {
   outline: 3px solid var(--pensil);
   outline-offset: 2px;
-}
-.panel {
-  padding: 1.375rem 1.5rem;
-  border: 2px solid var(--tinta);
-  background: #fff;
-}
-.panel-danger {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 1rem 2rem;
-  border-color: var(--merah);
-}
-.panel-danger .sec-title {
-  color: var(--merah);
 }
 .file-drop {
   display: grid;

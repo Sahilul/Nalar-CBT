@@ -2025,27 +2025,16 @@
     loadLedger();
   }
 
-  // Halaman Setting
-  function pageSetting() {
-    var loaded = {};
-    function showTab(name) {
-      $$("[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", b.getAttribute("data-tab") === name ? "true" : "false"); });
-      $$("[data-pane]").forEach(function (p) { p.classList.toggle("hidden", p.getAttribute("data-pane") !== name); });
-      $$("[data-for]").forEach(function (b) { b.classList.toggle("hidden", b.getAttribute("data-for") !== name); });
-      if (!loaded[name]) {
-        loaded[name] = true;
-        ({ umum: drawLook, shortcut: loadShortcuts, device: loadDevices, backup: loadPurge, ai: loadAIUsage })[name]();
-      }
-      history.replaceState(null, "", "#" + name);
-    }
-    $("[data-role=tabs]").addEventListener("click", function (e) {
-      var b = e.target.closest("[data-tab]");
-      if (b) showTab(b.getAttribute("data-tab"));
-    });
+  // Halaman Sekolah, Tampilan ujian, dan Aturan ujian.
+  function pageSettingForm() {
+    // Alamat tab sebelum menu Pengaturan dipecah.
+    var moved = { shortcut: "shortcut-beranda", device: "perangkat", backup: "backup", ai: "koreksi-ai" }[location.hash.slice(1)];
+    if (kind === "setting" && moved) { location.replace(ADM + "/setting/" + moved); return; }
 
-    // Umum
     var formEl = $("form[data-role=settings]"), lookEl = $("[data-role=look]");
-    var colorEl = formEl.elements["exam.color"], savedColor = colorEl.value.toLowerCase(), saveBtn = $("[data-role=set-save]");
+    var colorEl = formEl.elements["exam.color"], saveBtn = $("[data-role=set-save]");
+    function colorNow() { return colorEl ? colorEl.value.toLowerCase() : ""; }
+    var savedColor = colorNow();
     // inkOf menggelapkan warna sampai teks putih terbaca, sama dengan Theme.CSS
     // (theme.go) dan applyColor (exam.js).
     function inkOf(hex) {
@@ -2064,10 +2053,13 @@
       lookEl.classList.toggle("is-dark", formEl.elements["exam.theme"].value === "gelap");
       $$("[data-look]", lookEl).forEach(function (el) {
         var v = formEl.elements[el.getAttribute("data-look")].value.trim();
-        el.textContent = v || el.getAttribute("data-empty") || "Nama sekolah";
+        el.textContent = v || el.getAttribute("data-empty");
       });
     }
-    formEl.addEventListener("input", drawLook);
+    if (lookEl) {
+      drawLook();
+      formEl.addEventListener("input", drawLook);
+    }
     formEl.addEventListener("click", function (e) {
       var b = e.target.closest(".swatch");
       if (b) { colorEl.value = b.getAttribute("data-color"); drawLook(); return; }
@@ -2096,13 +2088,14 @@
       saveBtn.disabled = true;
       saveBtn.textContent = "Menyimpan...";
       post(ADM + "/setting/save", body).then(function () {
-        note("Perubahan tersimpan." + (colorEl.value.toLowerCase() !== savedColor ? " Warna baru tampil setelah halaman dimuat ulang." : ""));
-        savedColor = colorEl.value.toLowerCase();
+        note("Perubahan tersimpan." + (colorNow() !== savedColor ? " Warna baru tampil setelah halaman dimuat ulang." : ""));
+        savedColor = colorNow();
       }).catch(fail)
         .then(function () { saveBtn.disabled = false; saveBtn.textContent = old; });
     });
+  }
 
-    // Shortcut
+  function pageShortcuts() {
     var ROLES = { admin: "Admin", operator: "Operator", guru: "Pengampu" };
     var scTb = $("[data-role=shortcuts]"), scForm = $("form[data-role=shortcut-form]");
     var scList = [], scSt = { page: 1, per: 25 };
@@ -2113,37 +2106,37 @@
       }).catch(function (e) { loadErr("Daftar shortcut tidak bisa dimuat", e, loadShortcuts, scTb.closest(".overflow-x-auto")); });
     }
     function drawShortcuts() {
-      var list = localPage($("[data-role=pager]", scTb.closest("section")), scList, scSt, drawShortcuts);
+      var list = localPage($("[data-role=pager]"), scList, scSt, drawShortcuts);
       scTb.innerHTML = list.length ? list.map(function (s) {
         var ic = $('[data-ic="' + String(s.icon).replace(/[^a-z]/g, "") + '"]');
         return "<tr><td><strong>" + esc(ROLES[s.role_code] || s.role_code) + '</strong></td><td><span class="sc-label">' + (ic ? ic.innerHTML : "") + "<strong>" + esc(s.label) + '</strong></span></td><td class="font-mono">' + esc(s.href) +
           "</td><td class=\"text-right\">" + rowActs(rowAct("", "del-shortcut", "danger", "trash", ' data-id="' + esc(s.id) + '" aria-label="Hapus ' + esc(s.label) + '" title="Hapus"')) + "</td></tr>";
       }).join("") : '<tr><td colspan="4" class="py-8! text-center text-slate-600">Belum ada shortcut. Tekan Tambah shortcut di atas.</td></tr>';
     }
-    if (scForm) {
-      var scErr = $("[data-role=sc-err]", scForm);
-      scForm.addEventListener("submit", function (e) {
-        e.preventDefault();
-        var body = {};
-        new FormData(scForm).forEach(function (v, k) { body[k] = v; });
-        scErr.hidden = true;
-        post(ADM + "/setting/shortcuts", body).then(function () {
-          note("Shortcut ditambahkan.");
-          scForm.reset();
-          NalarUI.closePopup(scForm);
-          loadShortcuts();
-        }).catch(function (err) { scErr.textContent = err.message; scErr.hidden = false; });
+    var scErr = $("[data-role=sc-err]", scForm);
+    scForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var body = {};
+      new FormData(scForm).forEach(function (v, k) { body[k] = v; });
+      scErr.hidden = true;
+      post(ADM + "/setting/shortcuts", body).then(function () {
+        note("Shortcut ditambahkan.");
+        scForm.reset();
+        NalarUI.closePopup(scForm);
+        loadShortcuts();
+      }).catch(function (err) { scErr.textContent = err.message; scErr.hidden = false; });
+    });
+    scTb.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-act=del-shortcut]");
+      if (!b) return;
+      ask("Hapus shortcut " + $(".sc-label strong", b.closest("tr")).textContent + "?", true, "Hapus shortcut").then(function (y) {
+        if (y) post(ADM + "/setting/shortcuts/delete", { id: b.getAttribute("data-id") }).then(function () { note("Shortcut dihapus."); loadShortcuts(); }).catch(fail);
       });
-      scTb.addEventListener("click", function (e) {
-        var b = e.target.closest("[data-act=del-shortcut]");
-        if (!b) return;
-        ask("Hapus shortcut " + $(".sc-label strong", b.closest("tr")).textContent + "?", true, "Hapus shortcut").then(function (y) {
-          if (y) post(ADM + "/setting/shortcuts/delete", { id: b.getAttribute("data-id") }).then(function () { note("Shortcut dihapus."); loadShortcuts(); }).catch(fail);
-        });
-      });
-    }
+    });
+    loadShortcuts();
+  }
 
-    // Perangkat
+  function pageDevices() {
     var devTb = $("[data-role=devices]"), devQ = $("[data-role=dev-q]"), devState = $("[data-role=dev-state]");
     var dvList = [], dvSt = { page: 1, per: 25 };
     function loadDevices() {
@@ -2157,7 +2150,7 @@
       var hit = dvList.filter(function (d) {
         return (!q || (d.student_name + " " + d.exam_no).toLowerCase().indexOf(q) >= 0) && (!st || d.verified === (st === "ok"));
       });
-      var list = localPage($("[data-role=pager]", devTb.closest("section")), hit, dvSt, drawDevices);
+      var list = localPage($("[data-role=pager]"), hit, dvSt, drawDevices);
       devTb.innerHTML = list.length ? list.map(function (d) {
         var id = ' data-id="' + esc(d.id) + '"';
         return "<tr><td><strong>" + esc(d.student_name) + '</strong><span class="mon-sub font-mono">' + esc(d.exam_no) + '</span></td><td class="col-wide">' +
@@ -2167,33 +2160,33 @@
             rowAct("", "del-device", "danger", "trash", id + ' aria-label="Hapus perangkat ' + esc(d.student_name) + '" title="Hapus"')) + "</td></tr>";
       }).join("") : '<tr><td colspan="6" class="py-8! text-center text-slate-600">' + (dvList.length ? "Tidak ada perangkat yang cocok." : "Belum ada perangkat. Perangkat tercatat setelah siswa masuk ke aplikasi ujian.") + "</td></tr>";
     }
-    if (devTb) {
-      [devQ, devState].forEach(function (el) { el.addEventListener("input", function () { dvSt.page = 1; drawDevices(); }); });
-      devState.addEventListener("change", function () { dvSt.page = 1; drawDevices(); });
-      devTb.addEventListener("click", function (e) {
-        var b = e.target.closest("[data-act]");
-        if (!b) return;
-        var id = b.getAttribute("data-id");
-        if (b.getAttribute("data-act") === "verify") {
-          var on = b.getAttribute("data-v") === "true";
-          post(ADM + "/devices/verify", { id: id, verified: on }).then(function () { note(on ? "Perangkat diverifikasi." : "Verifikasi dibatalkan."); loadDevices(); }).catch(fail);
-        } else {
-          var who = $("strong", b.closest("tr")).textContent;
-          ask("Hapus perangkat " + who + "? Perangkat tercatat lagi saat siswa ini masuk.", true, "Hapus perangkat").then(function (y) {
-            if (y) post(ADM + "/devices/delete", { id: id }).then(function () { note("Perangkat dihapus."); loadDevices(); }).catch(fail);
-          });
-        }
-      });
-      $("[data-act=copy-url]").addEventListener("click", function () {
-        var el = $("[data-role=exam-url]");
-        navigator.clipboard.writeText(el.textContent).then(function () { note("Alamat disalin."); }, function () {
-          getSelection().selectAllChildren(el);
-          note("Alamat sudah dipilih. Tekan Ctrl+C untuk menyalin.");
+    [devQ, devState].forEach(function (el) { el.addEventListener("input", function () { dvSt.page = 1; drawDevices(); }); });
+    devState.addEventListener("change", function () { dvSt.page = 1; drawDevices(); });
+    devTb.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-act]");
+      if (!b) return;
+      var id = b.getAttribute("data-id");
+      if (b.getAttribute("data-act") === "verify") {
+        var on = b.getAttribute("data-v") === "true";
+        post(ADM + "/devices/verify", { id: id, verified: on }).then(function () { note(on ? "Perangkat diverifikasi." : "Verifikasi dibatalkan."); loadDevices(); }).catch(fail);
+      } else {
+        var who = $("strong", b.closest("tr")).textContent;
+        ask("Hapus perangkat " + who + "? Perangkat tercatat lagi saat siswa ini masuk.", true, "Hapus perangkat").then(function (y) {
+          if (y) post(ADM + "/devices/delete", { id: id }).then(function () { note("Perangkat dihapus."); loadDevices(); }).catch(fail);
         });
+      }
+    });
+    $("[data-act=copy-url]").addEventListener("click", function () {
+      var el = $("[data-role=exam-url]");
+      navigator.clipboard.writeText(el.textContent).then(function () { note("Alamat disalin."); }, function () {
+        getSelection().selectAllChildren(el);
+        note("Alamat sudah dipilih. Tekan Ctrl+C untuk menyalin.");
       });
-    }
+    });
+    loadDevices();
+  }
 
-    // Backup dan hapus data
+  function pageBackup() {
     var PURGE = { attempts: "Pengerjaan ujian", answers: "Jawaban", events: "Catatan kejadian", reviews: "Koreksi", devices: "Perangkat", item_statistics: "Analisis per soal", bank_statistics: "Analisis per bank" };
     var pgForm = $("form[data-role=purge]"), pgText = $("[data-role=purge-text]"), rsForm = $("form[data-role=restore]");
     function loadPurge() {
@@ -2205,7 +2198,7 @@
         }).join("");
       }).catch(fail);
     }
-    if (rsForm) rsForm.addEventListener("submit", function (e) {
+    rsForm.addEventListener("submit", function (e) {
       e.preventDefault();
       var btn = $("[type=submit]", rsForm);
       ask("Pulihkan dari backup? Semua data yang ada sekarang diganti dengan isi berkas.", true, "Pulihkan data").then(function (y) {
@@ -2214,122 +2207,120 @@
         post(ADM + "/backup/system/restore", new FormData(rsForm)).then(function () { note("Data dipulihkan dari backup."); rsForm.reset(); }).catch(fail).then(function () { btn.disabled = false; });
       });
     });
-    if (pgForm) {
-      var pgBtn = $("[type=submit]", pgForm);
-      pgForm.confirm.addEventListener("input", function () { pgBtn.disabled = pgForm.confirm.value.trim() !== pgText.textContent; });
-      pgForm.addEventListener("submit", function (e) {
-        e.preventDefault();
-        pgBtn.disabled = true;
-        post(ADM + "/purge", { confirm: pgForm.confirm.value }, true).then(function () {
-          note("Data transaksi dihapus.");
-          pgForm.reset();
-          NalarUI.closePopup(pgForm);
-          loadPurge();
-        }).catch(function (err) { pgBtn.disabled = false; fail(err); });
-      });
-    }
+    var pgBtn = $("[type=submit]", pgForm);
+    pgForm.confirm.addEventListener("input", function () { pgBtn.disabled = pgForm.confirm.value.trim() !== pgText.textContent; });
+    pgForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      pgBtn.disabled = true;
+      post(ADM + "/purge", { confirm: pgForm.confirm.value }, true).then(function () {
+        note("Data transaksi dihapus.");
+        pgForm.reset();
+        NalarUI.closePopup(pgForm);
+        loadPurge();
+      }).catch(function (err) { pgBtn.disabled = false; fail(err); });
+    });
+    loadPurge();
+  }
 
-    // Koreksi AI (pane dirender server; kunci API tidak pernah dikirim ke sini)
+  // Kunci API tidak pernah dikirim ke halaman ini.
+  function pageSettingAI() {
     var aiForm = $("form[data-role=ai-form]");
     function loadAIUsage() {
-      if (!aiForm) return;
       get(ADM + "/ai/usage").then(function (j) { drawAIUsage(j.usage); }).catch(fail);
     }
     function fmtNum(n) { return Number(n || 0).toLocaleString("id-ID"); }
     function fmtVal(v) { return v == null ? "" : String(Math.round(v * 100) / 100).replace(".", ","); }
     function drawAIUsage(u) {
-      var vals = [u.graded, u.failed, u.input_tokens, u.output_tokens, u.open];
-      $$(".stat-value", $("[data-role=ai-usage]")).forEach(function (el, i) { el.textContent = fmtNum(vals[i]); });
+      $$("[data-use]").forEach(function (el) { el.textContent = fmtNum(u[el.getAttribute("data-use")]); });
     }
     function aiTestText(t) {
       var secs = (t.duration_ms / 1000).toFixed(1).replace(".", ",");
       return "nilai " + fmtVal(t.score) + ", " + secs + " detik, " + fmtNum(t.input_tokens) + " token masuk, " + fmtNum(t.output_tokens) + " token keluar";
     }
-    if (aiForm) {
-      var fmtEl = $("[data-role=ai-format]", aiForm), fmtOf = function () { return aiForm.elements.format.value; }, urlEl = aiForm.base_url, modelEl = aiForm.model;
-      var aiErrEl = $("[data-role=ai-err]", aiForm);
-      var defURL = fmtEl.getAttribute("data-default-url"), defModel = fmtEl.getAttribute("data-default-model");
-      var syncAIHints = function () {
-        var anth = fmtOf() === "anthropic";
-        urlEl.placeholder = anth ? defURL : "http://192.168.1.10:11434/v1";
-        modelEl.placeholder = anth ? defModel : "Nama model di penyedia";
-        $("[data-role=ai-url-hint]", aiForm).textContent = anth
-          ? "Kosongkan untuk alamat resmi Anthropic."
-          : "Alamat yang berakhiran /v1. Untuk model lokal (Ollama, vLLM, LM Studio) pakai alamat server di jaringan sekolah.";
-        $("[data-role=ai-model-hint]", aiForm).textContent = anth ? "Kosongkan untuk " + defModel + "." : "Tulis persis seperti di penyedia.";
-        $("[data-role=ai-url-warn]", aiForm).hidden = urlEl.value.trim().toLowerCase().indexOf("http://") !== 0;
-      };
-      fmtEl.addEventListener("change", function () {
-        // Alamat resmi Anthropic tidak cocok untuk format OpenAI.
-        if (fmtOf() === "openai" && urlEl.value.trim() === defURL) { urlEl.value = ""; modelEl.value = ""; }
-        syncAIHints();
-      });
-      urlEl.addEventListener("input", syncAIHints);
+    var fmtEl = $("[data-role=ai-format]", aiForm), fmtOf = function () { return aiForm.elements.format.value; }, urlEl = aiForm.base_url, modelEl = aiForm.model;
+    var aiErrEl = $("[data-role=ai-err]", aiForm);
+    var defURL = fmtEl.getAttribute("data-default-url"), defModel = fmtEl.getAttribute("data-default-model");
+    var syncAIHints = function () {
+      var anth = fmtOf() === "anthropic";
+      urlEl.placeholder = anth ? defURL : "http://192.168.1.10:11434/v1";
+      modelEl.placeholder = anth ? defModel : "Nama model di penyedia";
+      $("[data-role=ai-url-hint]", aiForm).textContent = anth
+        ? "Kosongkan untuk alamat resmi Anthropic."
+        : "Alamat yang berakhiran /v1. Untuk model lokal (Ollama, vLLM, LM Studio) pakai alamat server di jaringan sekolah.";
+      $("[data-role=ai-model-hint]", aiForm).textContent = anth ? "Kosongkan untuk " + defModel + "." : "Tulis persis seperti di penyedia.";
+      $("[data-role=ai-url-warn]", aiForm).hidden = urlEl.value.trim().toLowerCase().indexOf("http://") !== 0;
+    };
+    fmtEl.addEventListener("change", function () {
+      // Alamat resmi Anthropic tidak cocok untuk format OpenAI.
+      if (fmtOf() === "openai" && urlEl.value.trim() === defURL) { urlEl.value = ""; modelEl.value = ""; }
       syncAIHints();
+    });
+    urlEl.addEventListener("input", syncAIHints);
+    syncAIHints();
 
-      var aiBody = function (extra) {
-        var fd = new FormData(aiForm);
-        if (extra) new FormData(extra).forEach(function (v, k) { fd.append(k, v); });
-        return fd;
-      };
-      var busy = function (btn, on, text) {
-        btn.disabled = on;
-        if (on) { btn._text = btn.textContent; btn.textContent = text; } else if (btn._text) btn.textContent = btn._text;
-      };
-      aiForm.addEventListener("submit", function (e) {
-        e.preventDefault();
-        var btn = $("[data-role=ai-save]");
-        aiErrEl.hidden = true;
-        busy(btn, true, aiForm.enabled.checked ? "Menguji..." : "Menyimpan...");
-        post(ADM + "/ai/save", aiBody()).then(function (j) {
-          var st = j.settings || {};
-          urlEl.value = st.base_url || "";
-          modelEl.value = st.model || "";
-          NalarUI.secretReset($("[data-secret]", aiForm), st.has_key);
-          $("[data-role=ai-halt-wrap]").hidden = !st.halt;
-          syncAIHints();
-          note(j.test ? "Koreksi AI tersimpan. Hasil uji: " + aiTestText(j.test) + "." : "Koreksi AI tersimpan.");
-        }).catch(function (err) {
-          aiErrEl.textContent = err.message;
-          aiErrEl.hidden = false;
-          aiErrEl.scrollIntoView({ block: "nearest" });
-        }).then(function () { busy(btn, false); });
+    var aiBody = function (extra) {
+      var fd = new FormData(aiForm);
+      if (extra) new FormData(extra).forEach(function (v, k) { fd.append(k, v); });
+      return fd;
+    };
+    var busy = function (btn, on, text) {
+      btn.disabled = on;
+      if (on) { btn._text = btn.textContent; btn.textContent = text; } else if (btn._text) btn.textContent = btn._text;
+    };
+    aiForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var btn = $("[data-role=ai-save]");
+      aiErrEl.hidden = true;
+      busy(btn, true, aiForm.enabled.checked ? "Menguji..." : "Menyimpan...");
+      post(ADM + "/ai/save", aiBody()).then(function (j) {
+        var st = j.settings || {};
+        urlEl.value = st.base_url || "";
+        modelEl.value = st.model || "";
+        NalarUI.secretReset($("[data-secret]", aiForm), st.has_key);
+        $("[data-role=ai-halt-wrap]").hidden = !st.halt;
+        syncAIHints();
+        note(j.test ? "Koreksi AI tersimpan. Hasil uji: " + aiTestText(j.test) + "." : "Koreksi AI tersimpan.");
+      }).catch(function (err) {
+        aiErrEl.textContent = err.message;
+        aiErrEl.hidden = false;
+        aiErrEl.scrollIntoView({ block: "nearest" });
+      }).then(function () { busy(btn, false); });
+    });
+
+    var tForm = $("form[data-role=ai-test-form]"), tOut = $("[data-role=ai-test-out]"), tErr = $("[data-role=ai-test-err]");
+    tForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var btn = $("[type=submit]", tForm);
+      tErr.hidden = true;
+      tOut.hidden = true;
+      busy(btn, true, "Menguji...");
+      post(ADM + "/ai/test", aiBody(tForm)).then(function (j) {
+        var t = j.test || {};
+        tOut.classList.toggle("kitem-ai-warn", !!t.flag);
+        tOut.innerHTML = '<strong class="k-ro">' + esc(fmtVal(t.score)) + "</strong><p>" + esc(t.reason || "") +
+          (t.flag ? " <strong>Perlu dicek: " + esc(aiFlagText(t.flag)) + ".</strong>" : "") +
+          '<span class="mt-1 block text-slate-600">' + esc((t.model ? t.model + ", " : "") + aiTestText(t)) + "</span></p>";
+        tOut.hidden = false;
+      }).catch(function (err) {
+        tErr.textContent = err.message;
+        tErr.hidden = false;
+      }).then(function () {
+        busy(btn, false);
+        $("[data-role=ai-test-res]").scrollIntoView({ block: "nearest" });
       });
+    });
 
-      var tForm = $("form[data-role=ai-test-form]"), tOut = $("[data-role=ai-test-out]"), tErr = $("[data-role=ai-test-err]");
-      tForm.addEventListener("submit", function (e) {
-        e.preventDefault();
-        var btn = tForm.querySelector("button[type=submit] span");
-        tErr.hidden = true;
-        tOut.hidden = true;
-        busy(btn, true, "Menguji...");
-        post(ADM + "/ai/test", aiBody(tForm)).then(function (j) {
-          var t = j.test || {};
-          tOut.classList.toggle("kitem-ai-warn", !!t.flag);
-          tOut.innerHTML = '<strong class="k-ro">' + esc(fmtVal(t.score)) + "</strong><p>" + esc(t.reason || "") +
-            (t.flag ? " <strong>Perlu dicek: " + esc(aiFlagText(t.flag)) + ".</strong>" : "") +
-            '<span class="mt-1 block text-slate-600">' + esc((t.model ? t.model + ", " : "") + aiTestText(t)) + "</span></p>";
-          tOut.hidden = false;
-        }).catch(function (err) {
-          tErr.textContent = err.message;
-          tErr.hidden = false;
-        }).then(function () { busy(btn, false); });
-      });
-
-      document.addEventListener("click", function (e) {
-        var b = e.target.closest("[data-act=ai-resume]");
-        if (!b) return;
-        b.disabled = true;
-        post(ADM + "/ai/resume", {}).then(function () {
-          $("[data-role=ai-halt-wrap]").hidden = true;
-          note("Antrean Koreksi AI berjalan lagi.");
-          loadAIUsage();
-        }).catch(fail).then(function () { b.disabled = false; });
-      });
-    }
-
-    var initial = location.hash.replace("#", "");
-    showTab(initial && $("[data-tab=\"" + initial + "\"]") ? initial : "umum");
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-act=ai-resume]");
+      if (!b) return;
+      b.disabled = true;
+      post(ADM + "/ai/resume", {}).then(function () {
+        $("[data-role=ai-halt-wrap]").hidden = true;
+        note("Antrean Koreksi AI berjalan lagi.");
+        loadAIUsage();
+      }).catch(fail).then(function () { b.disabled = false; });
+    });
+    loadAIUsage();
   }
 
   var pages = {
@@ -2338,7 +2329,13 @@
     koreksi: pageKoreksi,
     summary: pageSummary,
     ledger: pageLedger,
-    setting: pageSetting
+    setting: pageSettingForm,
+    "setting-tampilan": pageSettingForm,
+    "setting-aturan": pageSettingForm,
+    "setting-perangkat": pageDevices,
+    "setting-ai": pageSettingAI,
+    "setting-shortcut": pageShortcuts,
+    "setting-backup": pageBackup
   };
   if (pages[kind]) pages[kind]();
 })();

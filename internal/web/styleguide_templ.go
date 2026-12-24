@@ -428,7 +428,7 @@ func sgColors() templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = sgSection("warna", "Warna", "Enam warna pertama dihitung dari Warna utama di Setting, Instansi (theme.go), jadi ikut berubah saat warna diganti. Jangan menulis kode hex di template. Kuning dan merah hanya untuk keadaan, bukan hiasan.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var13), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = sgSection("warna", "Warna", "Enam warna pertama dihitung dari Warna utama di Pengaturan, Tampilan ujian (theme.go), jadi ikut berubah saat warna diganti. Jangan menulis kode hex di template. Kuning dan merah hanya untuk keadaan, bukan hiasan.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var13), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -846,13 +846,13 @@ func sgPageParts() templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "<div class=\"panel panel-danger\"><div class=\"min-w-0 flex-1 basis-60\"><h3 class=\"sec-title\">Hapus data transaksi</h3><p>Menghapus semua jawaban dan nilai.</p></div><button type=\"button\" class=\"btn btn-danger-soft\">Hapus data transaksi</button></div>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "<div class=\"card-ink\"><h3 class=\"sec-title\">Pindai untuk membuka aplikasi ujian</h3><p class=\"mt-2\">Teks dan tombol di dalamnya memakai latar warna dasar.</p></div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = sgItem("panel, panel-danger", "Satu pekerjaan yang berdiri sendiri di halaman, mis. Unduh backup. panel-danger untuk tindakan yang menghapus data.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var34), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = sgItem("card-ink", "Satu informasi terpenting di halaman (token aktif, QR alamat ujian). Paling banyak satu per halaman.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var34), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -872,39 +872,13 @@ func sgPageParts() templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "<div class=\"card-ink\"><h3 class=\"sec-title\">Pindai untuk membuka aplikasi ujian</h3><p class=\"mt-2\">Teks dan tombol di dalamnya memakai latar warna dasar.</p></div>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "<div class=\"ex-tabs\" role=\"tablist\" aria-label=\"Contoh tab\"><button type=\"button\" class=\"ex-tab\" role=\"tab\" aria-selected=\"true\">Umum</button> <button type=\"button\" class=\"ex-tab\" role=\"tab\" aria-selected=\"false\">Shortcut</button> <button type=\"button\" class=\"ex-tab\" role=\"tab\" aria-selected=\"false\">Perangkat</button></div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = sgItem("card-ink", "Satu informasi terpenting di halaman (token aktif, QR alamat ujian). Paling banyak satu per halaman.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var35), templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 49, " ")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Var36 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-				templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-				templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-				if !templ_7745c5c3_IsBuffer {
-					defer func() {
-						templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-						if templ_7745c5c3_Err == nil {
-							templ_7745c5c3_Err = templ_7745c5c3_BufErr
-						}
-					}()
-				}
-				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, "<div class=\"ex-tabs\" role=\"tablist\" aria-label=\"Contoh tab\"><button type=\"button\" class=\"ex-tab\" role=\"tab\" aria-selected=\"true\">Umum</button> <button type=\"button\" class=\"ex-tab\" role=\"tab\" aria-selected=\"false\">Shortcut</button> <button type=\"button\" class=\"ex-tab\" role=\"tab\" aria-selected=\"false\">Perangkat</button></div>")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				return nil
-			})
-			templ_7745c5c3_Err = sgItem("ex-tabs + ex-tab[aria-selected]", "Tab isi halaman (Setting, modal Pratinjau). Untuk menyaring tabel pakai tab berangka.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var36), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = sgItem("ex-tabs + ex-tab[aria-selected]", "Tab isi halaman (Validasi soal, modal Pratinjau). Untuk menyaring tabel pakai tab berangka.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var35), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

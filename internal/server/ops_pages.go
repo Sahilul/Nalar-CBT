@@ -42,7 +42,13 @@ func (a *App) registerOpsPages(admin fiber.Router) {
 		{"/hasil", "hasil.view", "hasil", "Hasil ujian", "", true, false, []string{"hasil.detail", "koreksi.view", "koreksi.save"}},
 		{"/summary", "summary.view", "summary", "Analisis soal", "", false, false, []string{"summary.generate"}},
 		{"/ledger", "ledger.view", "ledger", "Ledger nilai", "Rekap nilai peserta di semua jadwal dalam satu event.", false, true, nil},
-		{"/setting", "setting.view", "setting", "Instansi", "", false, false, []string{"setting.update", "setting.shortcut", "setting.device", "setting.backup", "setting.ai"}},
+		{"/setting", "setting.view", "setting", "Sekolah", "", false, false, []string{"setting.update"}},
+		{"/setting/tampilan", "setting.view", "setting-tampilan", "Tampilan ujian", "", false, false, []string{"setting.update"}},
+		{"/setting/aturan", "setting.view", "setting-aturan", "Aturan ujian", "Berlaku untuk semua jadwal.", false, false, []string{"setting.update"}},
+		{"/setting/perangkat", "setting.device", "setting-perangkat", "Perangkat siswa", "", false, false, nil},
+		{"/setting/koreksi-ai", "setting.ai", "setting-ai", "Koreksi AI", "", false, false, nil},
+		{"/setting/shortcut-beranda", "setting.shortcut", "setting-shortcut", "Shortcut beranda", "Tautan cepat di Beranda. Tiap peran punya daftarnya sendiri.", false, false, nil},
+		{"/setting/backup", "setting.backup", "setting-backup", "Backup dan data", "", false, false, nil},
 	}
 	for _, p := range pages {
 		p := p
@@ -52,20 +58,24 @@ func (a *App) registerOpsPages(admin fiber.Router) {
 				op.Perms[perm] = can(perm)
 			}
 			ctx := c.UserContext()
-			if p.kind == "setting" {
+			switch p.kind {
+			case "setting", "setting-tampilan", "setting-aturan":
 				items, err := a.settings.All(ctx)
 				if err != nil {
 					return err
 				}
-				op.Settings, op.ExamURL, op.Menu = map[string]string{}, examURL(c), groups
+				op.Settings = map[string]string{}
 				for _, it := range items {
 					op.Settings[it.Key] = it.Value
 					if !web.KnownSetting(it.Key) {
 						op.SettingExtra = append(op.SettingExtra, web.SettingExtra{Key: it.Key, Label: it.Label, Value: it.Value, Help: it.Help})
 					}
 				}
-			}
-			if p.kind == "setting" && op.Perms["setting.ai"] {
+			case "setting-perangkat":
+				op.ExamURL = examURL(c)
+			case "setting-shortcut":
+				op.Menu = groups
+			case "setting-ai":
 				v, err := a.aiView(c)
 				if err != nil {
 					return err

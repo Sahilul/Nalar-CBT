@@ -5,6 +5,7 @@ import "nalar/internal/paths"
 // MenuGroups mengembalikan struktur menu admin sesuai FEATURES §6B.
 // Setiap item punya izin; menu difilter oleh can().
 // Grup Persiapan dihapus 2026-12-03; Banksoal dan Event masuk Pelaksanaan.
+// Halaman Acuan UI sengaja tidak ada di menu: isinya untuk pengembang.
 func MenuGroups(active string) []NavGroup {
 	groups := []NavGroup{
 		{Label: "Master", Icon: "users", Items: []NavItem{
@@ -31,11 +32,16 @@ func MenuGroups(active string) []NavGroup {
 			{Label: "Analisis soal", Href: paths.Admin + "/summary", Perm: "summary.view", Icon: "barchart", Active: active == "summary"},
 			{Label: "Ledger nilai", Href: paths.Admin + "/ledger", Perm: "ledger.view", Icon: "table", Active: active == "ledger"},
 		}},
-		{Label: "Setting", Icon: "cog", Items: []NavItem{
-			{Label: "Instansi", Href: paths.Admin + "/setting", Perm: "setting.view", Icon: "building", Active: active == "setting"},
+		{Label: "Pengaturan", Icon: "cog", Items: []NavItem{
+			{Label: "Sekolah", Href: paths.Admin + "/setting", Perm: "setting.view", Icon: "building", Active: active == "setting"},
+			{Label: "Tampilan ujian", Href: paths.Admin + "/setting/tampilan", Perm: "setting.view", Icon: "palette", Active: active == "setting-tampilan"},
+			{Label: "Aturan ujian", Href: paths.Admin + "/setting/aturan", Perm: "setting.view", Icon: "lock", Active: active == "setting-aturan"},
+			{Label: "Perangkat siswa", Href: paths.Admin + "/setting/perangkat", Perm: "setting.device", Icon: "monitor", Active: active == "setting-perangkat"},
+			{Label: "Koreksi AI", Href: paths.Admin + "/setting/koreksi-ai", Perm: "setting.ai", Icon: "spark", Active: active == "setting-ai"},
+			{Label: "Shortcut beranda", Href: paths.Admin + "/setting/shortcut-beranda", Perm: "setting.shortcut", Icon: "home", Active: active == "setting-shortcut"},
 			{Label: "Hak akses", Href: paths.Admin + "/hak-akses", Perm: "setting.menu", Icon: "shield", Active: active == "hak-akses"},
+			{Label: "Backup dan data", Href: paths.Admin + "/setting/backup", Perm: "setting.backup", Icon: "database", Active: active == "setting-backup"},
 			{Label: "Audit log", Href: paths.Admin + "/audit", Perm: "audit.view", Icon: "list", Active: active == "audit"},
-			{Label: "Acuan UI", Href: paths.Admin + "/acuan-ui", Perm: "setting.menu", Icon: "palette", Active: active == "acuan-ui"},
 		}},
 	}
 	for i := range groups {

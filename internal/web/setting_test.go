@@ -6,19 +6,31 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/a-h/templ"
 )
 
 // Setting yang dianggap punya tempat sendiri tetapi tidak dirender akan hilang
-// dari layar tanpa galat.
-func TestSettingGeneralLengkap(t *testing.T) {
+// dari layar tanpa galat. Tiap setting hanya boleh ada di satu halaman.
+func TestSettingFormLengkap(t *testing.T) {
 	p := OpsPage{Kind: "setting", Perms: map[string]bool{"setting.update": true}, Settings: map[string]string{}}
-	var b strings.Builder
-	if err := settingGeneral(p).Render(t.Context(), &b); err != nil {
-		t.Fatal(err)
+	pages := make([]string, 0, 3)
+	for _, c := range []templ.Component{settingSchool(p), settingLook(p), settingRules(p)} {
+		var b strings.Builder
+		if err := c.Render(t.Context(), &b); err != nil {
+			t.Fatal(err)
+		}
+		pages = append(pages, b.String())
 	}
 	for _, key := range settingKeys {
-		if !strings.Contains(b.String(), `"`+key+`"`) {
-			t.Errorf("%s tidak ada di form", key)
+		n := 0
+		for _, html := range pages {
+			if strings.Contains(html, `="`+key+`"`) {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s ada di %d halaman, seharusnya 1", key, n)
 		}
 	}
 }

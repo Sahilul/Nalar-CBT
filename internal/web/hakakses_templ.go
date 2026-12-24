@@ -52,7 +52,7 @@ var permMenu = []struct {
 	{"Master", [][2]string{{"peserta", "Peserta"}, {"group", "Group"}, {"sesi", "Sesi"}, {"jurusan", "Jurusan"}, {"agama", "Agama"}, {"matpel", "Matpel"}, {"user", "Pengguna"}}},
 	{"Pelaksanaan", [][2]string{{"bank", "Bank soal"}, {"soal", "Soal"}, {"media", "Media"}, {"event", "Event"}, {"ruang", "Ruang"}, {"jadwal", "Jadwal"}, {"token", "Token"}, {"monitor", "Monitor"}, {"kartu", "Kartu ujian"}, {"administrasi", "Administrasi"}}},
 	{"Evaluasi", [][2]string{{"koreksi", "Koreksi"}, {"hasil", "Hasil ujian"}, {"summary", "Analisis soal"}, {"ledger", "Ledger nilai"}}},
-	{"Setting", [][2]string{{"setting", "Instansi"}, {"audit", "Audit log"}}},
+	{"Pengaturan", [][2]string{{"setting", "Sekolah, tampilan, dan aturan ujian"}, {"audit", "Audit log"}}},
 }
 
 // permLabels mengganti keterangan izin yang masih memakai istilah teknis.
@@ -63,8 +63,8 @@ var permLabels = map[string]string{
 	"koreksi.save": "Simpan nilai, AI, nilai ulang", "media.upload": "Unggah",
 	"monitor.finish": "Selesaikan paksa", "monitor.reset": "Buka blokir, tambah waktu, reset",
 	"peserta.export": "Unduh Excel", "peserta.photo": "Unggah foto", "peserta.toggle": "Aktif dan nonaktif", "peserta.upload": "Impor Excel",
-	"setting.ai": "Koreksi AI", "setting.backup": "Backup dan data", "setting.device": "Perangkat",
-	"setting.menu": "Hak akses dan Acuan UI", "setting.shortcut": "Shortcut",
+	"setting.ai": "Koreksi AI", "setting.backup": "Backup dan data", "setting.device": "Perangkat siswa",
+	"setting.menu": "Hak akses", "setting.shortcut": "Shortcut beranda",
 	"summary.detail": "Lihat detail", "summary.generate": "Hitung analisis", "user.upload": "Impor Excel",
 }
 

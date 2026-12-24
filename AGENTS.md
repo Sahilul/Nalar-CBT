@@ -17,7 +17,7 @@ Before starting, follow the core's "Two Usage Modes" section: explicit session i
 
 ## Pedoman tampilan admin
 
-Sumber pedoman tampilan halaman admin adalah halaman **Acuan UI** (`/dapur/acuan-ui`, template `internal/web/styleguide*.templ`): palet warna, teks, tombol, tautan, ikon, form, badge & alert, tabel, paginasi, modal, dan daftar pola lama yang diganti. Ikuti kelas yang tertulis di sana. Kalau komponen yang dibutuhkan belum ada, tambahkan dulu ke Acuan UI, baru pakai di halaman lain.
+Sumber pedoman tampilan halaman admin adalah halaman **Acuan UI** (`/dapur/acuan-ui`, tidak ada di menu, template `internal/web/styleguide*.templ`): palet warna, teks, tombol, tautan, ikon, form, badge & alert, tabel, paginasi, modal, dan daftar pola lama yang diganti. Ikuti kelas yang tertulis di sana. Kalau komponen yang dibutuhkan belum ada, tambahkan dulu ke Acuan UI, baru pakai di halaman lain.
 
 Folder `Desain UI/` berisi mockup lama. Bila berbeda dengan Acuan UI, yang dipakai adalah Acuan UI.
 

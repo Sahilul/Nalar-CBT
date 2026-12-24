@@ -2,7 +2,7 @@ package web
 
 import "strconv"
 
-// AIView adalah isi tab Koreksi AI di Setting. Kunci API tidak pernah ikut:
+// AIView adalah isi halaman Koreksi AI di Pengaturan. Kunci API tidak pernah ikut:
 // yang ada hanya HasKey.
 type AIView struct {
 	Enabled     bool
@@ -50,13 +50,17 @@ func fmtInt64(n int64) string {
 	return s
 }
 
-// settingAIPane: penyedia, uji koreksi, dan pemakaian. Isian penyedia dan uji
-// koreksi dikirim bersama saat menguji (pageSetting di pages.js).
-templ settingAIPane(p OpsPage) {
-	<section data-pane="ai" class="hidden form-secs">
-		<div class="mt-5" data-role="ai-halt-wrap" hidden?={ p.AI.HaltReason == "" }>
-			@AIHaltBanner(p.AI.HaltReason, p.AI.HaltAt, true)
-		</div>
+// settingAI: penyedia, batas permintaan, dan pemakaian. Isian penyedia dan
+// popup Uji koreksi dikirim bersama saat menguji (pageSettingAI di pages.js).
+templ settingAI(p OpsPage) {
+	@pageHead(p.Title, -1, p.Subtitle) {
+		<button type="button" class="btn btn-second" data-modal-open="ai-test">Uji koreksi</button>
+		<button type="submit" form="ai-form" class="btn btn-primary" data-role="ai-save">Simpan perubahan</button>
+	}
+	<div class="mb-5" data-role="ai-halt-wrap" hidden?={ p.AI.HaltReason == "" }>
+		@AIHaltBanner(p.AI.HaltReason, p.AI.HaltAt, true)
+	</div>
+	<div class="form-secs">
 		<form id="ai-form" data-role="ai-form" novalidate>
 			@formSection("Penyedia", "Soal, rujukan, pedoman, dan jawaban siswa dikirim ke sini, tanpa nama dan nomor ujian. Agar tidak keluar dari jaringan sekolah, pakai model lokal lewat format Kompatibel OpenAI.") {
 				<div class="space-y-5">
@@ -89,72 +93,93 @@ templ settingAIPane(p OpsPage) {
 					</div>
 					<p class="alert alert-warn" data-role="ai-url-warn" hidden>Alamat http:// mengirim jawaban siswa tanpa enkripsi. Pakai hanya untuk model lokal di jaringan sekolah.</p>
 					@SecretField("ai-key", "api_key", "Kunci API", p.AI.HasKey, "Boleh kosong untuk model lokal. Kunci disimpan terenkripsi dan tidak pernah ditampilkan lagi.")
-					<div class="grid gap-5 sm:grid-cols-2">
-						<div>
-							<label class="label" for="ai-conc">Permintaan bersamaan</label>
-							<input id="ai-conc" name="concurrency" type="number" min="1" max={ strconv.Itoa(p.AI.MaxConcurrency) } value={ strconv.Itoa(p.AI.Concurrency) } class="field w-full font-mono" aria-describedby="ai-conc-hint"/>
-							<p id="ai-conc-hint" class="hint">1 sampai { strconv.Itoa(p.AI.MaxConcurrency) }. Naikkan bila penyedia mengizinkan.</p>
-						</div>
-						<div>
-							<label class="label" for="ai-timeout">Batas waktu</label>
-							<input id="ai-timeout" name="timeout_sec" type="number" min={ strconv.Itoa(p.AI.MinTimeout) } max={ strconv.Itoa(p.AI.MaxTimeout) } value={ strconv.Itoa(p.AI.TimeoutSec) } class="field w-full font-mono" aria-describedby="ai-timeout-hint"/>
-							<p id="ai-timeout-hint" class="hint">Detik per jawaban, { strconv.Itoa(p.AI.MinTimeout) } sampai { strconv.Itoa(p.AI.MaxTimeout) }.</p>
-						</div>
-					</div>
 					@checkItem("vision", "true", "Model bisa membaca gambar", "Bila mati, soal bergambar dan jawaban berisi foto tetap dikoreksi guru.", p.AI.Vision)
 					<p class="text-slate-600">Selama Koreksi AI aktif, menyimpan menjalankan uji singkat lebih dulu. Bila uji gagal, perubahan tidak disimpan.</p>
 				</div>
 			}
-		</form>
-		<form data-role="ai-test-form">
-			@formSection("Uji koreksi", "Coba satu jawaban dengan isian penyedia di atas, walau belum disimpan. Nilainya tidak disimpan.") {
-				<div class="space-y-5">
+			@formSection("Batas permintaan", "") {
+				<div class="grid gap-5 sm:grid-cols-2">
 					<div>
-						<label class="label" for="ai-t-q">Soal</label>
-						<textarea id="ai-t-q" name="question" rows="2" class="field w-full" required>{ p.AI.Sample.Question }</textarea>
-					</div>
-					<div class="grid gap-5 sm:grid-cols-2">
-						<div>
-							<label class="label" for="ai-t-ref">Jawaban rujukan</label>
-							<textarea id="ai-t-ref" name="reference" rows="4" class="field w-full">{ p.AI.Sample.Reference }</textarea>
-						</div>
-						<div>
-							<label class="label" for="ai-t-rub">Pedoman penilaian</label>
-							<textarea id="ai-t-rub" name="rubric" rows="4" class="field w-full">{ p.AI.Sample.Rubric }</textarea>
-						</div>
+						<label class="label" for="ai-conc">Permintaan bersamaan</label>
+						<input id="ai-conc" name="concurrency" type="number" min="1" max={ strconv.Itoa(p.AI.MaxConcurrency) } value={ strconv.Itoa(p.AI.Concurrency) } class="field w-full font-mono" aria-describedby="ai-conc-hint"/>
+						<p id="ai-conc-hint" class="hint">1 sampai { strconv.Itoa(p.AI.MaxConcurrency) }. Naikkan bila penyedia mengizinkan.</p>
 					</div>
 					<div>
-						<label class="label" for="ai-t-ans">Jawaban siswa</label>
-						<textarea id="ai-t-ans" name="answer" rows="3" class="field w-full" required>{ p.AI.Sample.Answer }</textarea>
-					</div>
-					<div class="flex flex-wrap items-start gap-4">
-						<button type="submit" class="btn btn-second">
-							@templ.Raw(iconSVG("spark", "size-5"))
-							<span>Uji sekarang</span>
-						</button>
-						<div class="min-w-0 flex-1 basis-72" aria-live="polite">
-							<div class="alert alert-err" data-role="ai-test-err" hidden></div>
-							<div class="kitem-ai mt-0!" data-role="ai-test-out" hidden></div>
-						</div>
+						<label class="label" for="ai-timeout">Batas waktu</label>
+						<input id="ai-timeout" name="timeout_sec" type="number" min={ strconv.Itoa(p.AI.MinTimeout) } max={ strconv.Itoa(p.AI.MaxTimeout) } value={ strconv.Itoa(p.AI.TimeoutSec) } class="field w-full font-mono" aria-describedby="ai-timeout-hint"/>
+						<p id="ai-timeout-hint" class="hint">Detik per jawaban, { strconv.Itoa(p.AI.MinTimeout) } sampai { strconv.Itoa(p.AI.MaxTimeout) }.</p>
 					</div>
 				</div>
 			}
 		</form>
 		@formSection("Pemakaian " + strconv.Itoa(p.AI.Usage.Days) + " hari", "") {
-			<div class="stat-grid" data-role="ai-usage">
-				@aiStat(p.AI.Usage.Graded, "jawaban dinilai")
-				@aiStat(p.AI.Usage.Failed, "gagal")
-				@aiStat(p.AI.Usage.Open, "di antrean")
-				@aiStat(p.AI.Usage.InputTokens, "token masuk")
-				@aiStat(p.AI.Usage.OutputTokens, "token keluar")
+			<div class="stat-grid">
+				@aiStat("graded", p.AI.Usage.Graded, "jawaban dinilai")
+				@aiStat("failed", p.AI.Usage.Failed, "gagal")
+				@aiStat("open", p.AI.Usage.Open, "di antrean")
 			</div>
+			<p class="mt-5">
+				{ "Token masuk " }
+				@aiTokens("input_tokens", p.AI.Usage.InputTokens)
+				{ ", keluar " }
+				@aiTokens("output_tokens", p.AI.Usage.OutputTokens)
+			</p>
 		}
-	</section>
+	</div>
+	@settingAITest(p)
 }
 
-templ aiStat(n int64, label string) {
+// settingAITest adalah popup untuk mencoba satu jawaban.
+templ settingAITest(p OpsPage) {
+	<div class="modal imp-wrap hidden" id="ai-test" data-modal>
+		<div class="imp imp-lg card" role="dialog" aria-modal="true" aria-labelledby="ai-test-title">
+			<div class="imp-head">
+				<h2 id="ai-test-title" class="imp-title">Uji koreksi</h2>
+				<button type="button" class="imp-x" data-modal-close aria-label="Tutup">
+					@templ.Raw(iconSVG("x", "size-5"))
+				</button>
+			</div>
+			<form class="imp-body space-y-5" data-role="ai-test-form">
+				<p>Memakai isian penyedia di halaman ini, walau belum disimpan. Nilainya tidak disimpan.</p>
+				<div>
+					<label class="label" for="ai-t-q">Soal</label>
+					<textarea id="ai-t-q" name="question" rows="2" class="field w-full" required>{ p.AI.Sample.Question }</textarea>
+				</div>
+				<div class="grid gap-5 sm:grid-cols-2">
+					<div>
+						<label class="label" for="ai-t-ref">Jawaban rujukan</label>
+						<textarea id="ai-t-ref" name="reference" rows="4" class="field w-full">{ p.AI.Sample.Reference }</textarea>
+					</div>
+					<div>
+						<label class="label" for="ai-t-rub">Pedoman penilaian</label>
+						<textarea id="ai-t-rub" name="rubric" rows="4" class="field w-full">{ p.AI.Sample.Rubric }</textarea>
+					</div>
+				</div>
+				<div>
+					<label class="label" for="ai-t-ans">Jawaban siswa</label>
+					<textarea id="ai-t-ans" name="answer" rows="3" class="field w-full" required>{ p.AI.Sample.Answer }</textarea>
+				</div>
+				<div aria-live="polite" data-role="ai-test-res">
+					<div class="alert alert-err" data-role="ai-test-err" hidden></div>
+					<div class="kitem-ai mt-0!" data-role="ai-test-out" hidden></div>
+				</div>
+				<div class="imp-actions">
+					<button type="button" class="btn" data-modal-close>Tutup</button>
+					<button type="submit" class="btn btn-primary">Uji sekarang</button>
+				</div>
+			</form>
+		</div>
+	</div>
+}
+
+// key adalah nama angka di jawaban /ai/usage.
+templ aiStat(key string, n int64, label string) {
 	<div class="stat">
-		<span class="stat-value">{ fmtInt64(n) }</span>
+		<span class="stat-value" data-use={ key }>{ fmtInt64(n) }</span>
 		<span class="stat-label">{ label }</span>
 	</div>
+}
+
+templ aiTokens(key string, n int64) {
+	<strong class="font-mono" data-use={ key }>{ fmtInt64(n) }</strong>
 }

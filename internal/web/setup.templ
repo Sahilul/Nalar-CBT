@@ -27,7 +27,7 @@ templ SetupPage(v SetupView, errMsg, csrf string) {
 				<div>
 					<p class="text-lg font-bold text-brand-100">Nalar CBT</p>
 					<h1 class="sheet-title mt-2">Siapkan ujian sekolahmu</h1>
-					<p class="mt-4 max-w-sm text-lg">Isi sekali saja. Semua data ini bisa diubah nanti di menu Setting dan Pengguna.</p>
+					<p class="mt-4 max-w-sm text-lg">Isi sekali saja. Semua data ini bisa diubah nanti di menu Pengaturan dan Pengguna.</p>
 				</div>
 				@kisiNalar()
 			</div>
@@ -42,7 +42,7 @@ templ SetupPage(v SetupView, errMsg, csrf string) {
 						<label class="block">
 							<span class="label">Nama sekolah <span class="font-normal text-slate-600">wajib</span></span>
 							<input name="school_name" value={ v.SchoolName } required autofocus placeholder="Nama lengkap sekolah" aria-describedby="hint-nama" class="field w-full"/>
-							<span id="hint-nama" class="hint">Tampil di login siswa dan kop cetak. Logo menyusul di menu Instansi.</span>
+							<span id="hint-nama" class="hint">Tampil di login siswa dan kop cetak. Logo menyusul di menu Sekolah.</span>
 						</label>
 						<div class="grid gap-5 sm:grid-cols-2">
 							<label class="block">
