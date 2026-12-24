@@ -62,12 +62,17 @@ Pasang domain dengan `nalar domain` sebelum dipakai ujian sungguhan, supaya pass
 
 ### Ukuran server
 
-Pemasang butuh minimal memori 1 GB dan sisa disk 3 GB, di prosesor x86-64 atau ARM64. Angka di bawah berasal dari uji dengan siswa simulasi, 50 soal per siswa, dan semuanya mengumpulkan dalam satu menit. Pada uji 10.000 siswa, yang mengerjakan bersamaan paling banyak sekitar 8.000.
+Pemasang butuh minimal memori 1 GB dan sisa disk 3 GB, di prosesor x86-64 atau ARM64. Angka di bawah berasal dari uji di server AWS dengan siswa simulasi. Tiap siswa mendapat 50 soal dan menjawab satu soal per 10 detik, lalu semuanya mengumpulkan dalam satu menit. Pada uji 10.000 siswa, yang mengerjakan bersamaan paling banyak sekitar 8.000.
 
-| Jumlah siswa | Server | Hasil uji |
+| Jumlah siswa | Server AWS | Hasil uji |
 |---|---|---|
-| 5.000 | 2 inti, 2 GB | Semua jawaban tersimpan. CPU penuh saat login dan mengumpulkan |
-| 10.000 | 4 inti, 16 GB | Semua jawaban tersimpan. CPU tertinggi 56% |
+| 2.000 | t3.micro: 1 vCPU, 1 GB, swap 2 GB | Semua jawaban tersimpan. CPU sempat penuh saat login |
+| 5.000 | t3.small: 2 vCPU, 2 GB | Semua jawaban tersimpan. CPU penuh saat login dan mengumpulkan |
+| 10.000 | c5.2xlarge: 8 vCPU, 16 GB | Semua jawaban tersimpan. CPU tertinggi 56% |
+
+Server dengan memori 1 GB perlu swap: pada uji 2.000 siswa, sekitar 500 MB swap terpakai. Pemasang belum membuat swap, jadi siapkan sendiri sebelum ujian.
+
+Di server 1 atau 2 vCPU, Nalar memproses sekitar 5 login per detik dan siswa lainnya menunggu giliran. Pada uji 2.000 siswa, semuanya membuka halaman dalam satu menit dan siswa terakhir menunggu sekitar 5,5 menit. Untuk 5.000 siswa, sediakan sekitar 17 menit sampai semuanya masuk.
 
 ### Mengelola server
 
