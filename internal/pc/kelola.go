@@ -144,11 +144,16 @@ func (f Folder) tungguSehat(ctx context.Context, p Pengaturan) error {
 	if p.sehat(ctx) {
 		return nil
 	}
-	sebab := "tidak ada keterangan"
+	return f.belumMenyala("tidak ada keterangan")
+}
+
+// belumMenyala memakai sebab yang dicatat layanan Nalar, atau cadangan bila
+// layanannya belum sempat mencatat.
+func (f Folder) belumMenyala(cadangan string) error {
 	if b, err := os.ReadFile(f.galat()); err == nil {
-		sebab = strings.TrimSpace(string(b))
+		cadangan = strings.TrimSpace(string(b))
 	}
-	return fmt.Errorf("Nalar belum menyala: %s", sebab) //nolint:staticcheck // nama produk
+	return fmt.Errorf("Nalar belum menyala: %s", cadangan) //nolint:staticcheck // nama produk
 }
 
 // Mulai menyalakan database dan Nalar, lalu menunggu sampai bisa dibuka.
@@ -162,7 +167,7 @@ func (f Folder) Mulai(ctx context.Context) error {
 		return err
 	}
 	if err := mulaiLayanan(ctx, layananNalar); err != nil {
-		return err
+		return f.belumMenyala(err.Error())
 	}
 	return f.tungguSehat(ctx, p)
 }

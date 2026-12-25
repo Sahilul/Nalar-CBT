@@ -45,36 +45,12 @@ jobs:
             @('-lama', '45s', '-siswa', '500', '-jeda', '2s'),
             @('-lama', '90s', '-bunuh', '7s')
           )) {
-            $keluar = (& ./ujiredis.exe -exe "$PWD/dist/pc/redis/redis-server.exe" @a 2>&1 | Out-String).Trim()
+            $keluar = (& ./ujiredis.exe -exe "$PWD/dist/pc/redis/bin/redis-server.exe" @a 2>&1 | Out-String).Trim()
             $jenis = 'notice'
             if ($LASTEXITCODE -ne 0) { $jenis = 'error'; $gagal++ }
             ./scripts/pc/lapor.ps1 -Jenis $jenis -Judul "Redis $($a -join ' ')" -Teks $keluar
           }
           exit $gagal
-
-  # Sementara: mencari sebab Redis berhenti saat dijalankan akun layanan.
-  diagnosa:
-    name: Diagnosa Redis di layanan
-    runs-on: windows-2025
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./windows/ambil.ps1 -Nama redis
-      - run: ./scripts/pc/diagnosa.ps1
-      - if: always()
-        run: |
-          git config user.name github-actions
-          git config user.email github-actions@users.noreply.github.com
-          git checkout --orphan gambar-uji-diagnosa
-          git rm -rfq --cached .
-          git add -f diagnosa
-          git commit -qm 'Hasil uji ${{ github.sha }}'
-          git push -fq origin gambar-uji-diagnosa
 
   test:
     name: Test integrasi di ${{ matrix.os }}
@@ -125,7 +101,7 @@ jobs:
           # dinyalakan di langkah yang memakainya.
           New-Item -ItemType Directory uji-redis | Out-Null
           Set-Content uji-redis/redis.conf "bind 127.0.0.1`nport 6379`nsave `"`"`nappendonly yes`n" -NoNewline
-          Start-Process -FilePath "$PWD/dist/pc/redis/redis-server.exe" -WorkingDirectory "$PWD/uji-redis" -ArgumentList 'redis.conf' -RedirectStandardOutput uji-redis.log
+          Start-Process -FilePath "$PWD/dist/pc/redis/bin/redis-server.exe" -WorkingDirectory "$PWD/uji-redis" -ArgumentList 'redis.conf' -RedirectStandardOutput uji-redis.log
           go mod download
           $keluar = (go test ./... -count=1 -p 1 2>&1 | Out-String).Replace("`r", '')
           $kode = $LASTEXITCODE

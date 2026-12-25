@@ -41,7 +41,9 @@ func FolderBawaan() (Folder, error) {
 func (f Folder) pg(nama string) string {
 	return filepath.Join(f.Program, "pgsql", "bin", nama+namaExe)
 }
-func (f Folder) redisExe() string   { return filepath.Join(f.Program, "redis", "redis-server"+namaExe) }
+func (f Folder) redisExe() string {
+	return filepath.Join(f.Program, "redis", "bin", "redis-server"+namaExe)
+}
 func (f Folder) nalar() string      { return filepath.Join(f.Program, "nalar-pc"+namaExe) }
 func (f Folder) db() string         { return filepath.Join(f.Data, "db") }
 func (f Folder) redis() string      { return filepath.Join(f.Data, "redis") }

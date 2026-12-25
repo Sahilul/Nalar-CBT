@@ -371,8 +371,8 @@ func (f Folder) kembalikanRedis(dir string) error {
 
 const redisDibuang = "dibuang-"
 
-// kosongkanRedis mengganti nama folder data Redis lalu menghapusnya. Isinya
-// dibuat Cygwin dengan izin sendiri dan bisa menolak dihapus admin; sisanya
+// kosongkanRedis mengganti nama folder data Redis lalu menghapusnya, supaya
+// data lama tidak terpakai bila penghapusannya terputus di tengah jalan. Sisanya
 // dibuang layanan Nalar saat menyala.
 func (f Folder) kosongkanRedis() error {
 	buang := filepath.Join(f.redis(), redisDibuang+time.Now().Format("20060102-150405.000"))

@@ -46,9 +46,11 @@ foreach ($n in $Nama) {
   } else {
     $hasil = Join-Path $Tujuan $n
     if (Test-Path $hasil) { Remove-Item -Recurse -Force $hasil }
-    New-Item -ItemType Directory -Force $hasil | Out-Null
+    New-Item -ItemType Directory -Force "$hasil/bin", "$hasil/etc" | Out-Null
     $asal = Get-ChildItem $isi -Recurse -Filter redis-server.exe | Select-Object -First 1
-    foreach ($p in 'redis-server.exe', 'redis-check-aof.exe', '*.dll') { Copy-Item (Join-Path $asal.DirectoryName $p) $hasil }
+    foreach ($p in 'redis-server.exe', 'redis-check-aof.exe', '*.dll') { Copy-Item (Join-Path $asal.DirectoryName $p) "$hasil/bin" }
+    # Cygwin tidak mengatur izin berkas: data Redis mewarisi izin foldernya.
+    [IO.File]::WriteAllText("$((Resolve-Path $hasil).Path)/etc/fstab", "none /cygdrive cygdrive binary,noacl,posix=0,user 0 0`n")
   }
   Remove-Item -Recurse -Force $isi
   $ukuran = (Get-ChildItem $hasil -Recurse -File | Measure-Object Length -Sum).Sum / 1MB

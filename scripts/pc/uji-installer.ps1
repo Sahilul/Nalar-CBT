@@ -48,7 +48,7 @@ function Langkah($nama, [scriptblock]$isi) {
   try { $hasil = (& $isi | Out-String).Trim() } catch {
     $pesan = "$nama`: $_"
     foreach ($l in "$data\log\nalar.log", "$data\log\redis.log", "$data\log\galat-terakhir.txt", "$PWD\setup-baru.log", "$PWD\setup-lebih-baru.log", "$PWD\setup-rusak.log") {
-      if (Test-Path $l) { $pesan += "`n--- $l`n" + ((Get-Content $l -Tail 25) -join "`n") }
+      if (Test-Path $l) { $pesan += "`n--- $l`n" + ((Get-Content $l | Where-Object { $_ -notmatch 'Icon entry|Dest filename|the icon|Installing the file|installed the file|Time stamp|Detected previous' } | Select-Object -Last 25) -join "`n") }
     }
     Get-ChildItem "$data\db\log" -ErrorAction SilentlyContinue | ForEach-Object { $pesan += "`n--- $($_.Name)`n" + ((Get-Content $_.FullName -Tail 15) -join "`n") }
     $sebelum = $ringkas -join "`n"
@@ -83,7 +83,8 @@ Langkah 'Akun dan izin' {
   Pastikan (-not ($dengar | Where-Object { $_.LocalAddress -notin '127.0.0.1', '::1' })) 'database atau Redis terbuka ke jaringan'
   Pastikan (Get-NetFirewallRule -DisplayName 'Nalar CBT') 'aturan firewall tidak ada'
   $aof = (& icacls "$data\redis\appendonlydir") -join ' '
-  "layanan memakai akun sendiri, database dan Redis hanya di PC ini. Izin data Redis: $aof"
+  Pastikan ($aof -match '\(I\)') "data Redis tidak mewarisi izin foldernya: $aof"
+  'layanan memakai akun sendiri, database dan Redis hanya di PC ini'
 }
 Langkah 'Setup awal lewat browser' { Simulasi setup }
 Langkah 'Panel' {
