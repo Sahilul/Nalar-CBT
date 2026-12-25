@@ -351,9 +351,11 @@
     var COLS = canPick ? 7 : 6;
     var cardsEl = $("[data-role=sched-cards]"), canPause = can("jadwal.pause");
     var sessEl = $("[data-role=sess]"), openMenu = $("[data-role=open-menu]"), openWrap = $("[data-role=open-wrap]"), canOpen = can("jadwal.update");
-    var snap = null, byId = {}, blurLimit = 3, sid = "", ws = null, retry = 0, pollTimer = null, reloadTimer = null;
+    // view: satu halaman peserta dari server. opts: pilihan ruang/sesi dan jumlah penerima pesan.
+    var view = null, opts = null, byId = {}, blurLimit = 3, sid = "", ws = null, retry = 0, pollTimer = null;
+    var loadSeq = 0, inFlight = false, changed = false, refreshTimer = null, lastLoad = 0, lastTook = 0;
     var schedList = [], schedById = {}, schedFilter = "";
-    var tab = "all", sel = {}, prevStatus = {}, flashIds = {}, shownIds = [], lastAttn = -1;
+    var tab = "all", sel = {}, flashIds = {}, shownIds = [], lastAttn = -1;
     var mst = { page: 1, per: 25 };
     var RUNNING = { in_progress: 1, paused: 1, transition: 1, blocked: 1 };
 
@@ -371,13 +373,6 @@
       if (blurLimit > 0 && r.blur_count >= blurLimit) return true;
       var s = secsLeft(r);
       return s != null && s < 300;
-    }
-    function inTab(r, t) {
-      if (t === "attention") return needsAttention(r);
-      if (t === "running") return isRunning(r);
-      if (t === "waiting") return r.status === "not_started";
-      if (t === "done") return isDone(r);
-      return true;
     }
     function statusKey(r) { return r.status + (r.blocked ? "!" : ""); }
     // Satu peserta bisa ada di lebih dari satu jadwal, jadi baris dikenali
@@ -399,129 +394,138 @@
     }
 
     // Data
-    function applySnap(s, extra) {
-      var old = prevStatus;
-      snap = s;
+    function applyView(j) {
+      var old = byId;
+      view = j;
+      mst.page = j.page;
       byId = {};
-      prevStatus = {};
-      flashIds = {};
-      (snap.rows || []).forEach(function (r) {
-        var key = rowKey(r), k = statusKey(r);
+      (j.rows || []).forEach(function (r) {
+        var key = rowKey(r);
         byId[key] = r;
-        if (old[key] && old[key] !== k) flashIds[key] = true;
-        prevStatus[key] = k;
+        if (old[key] && statusKey(old[key]) !== statusKey(r)) flashIds[key] = true;
       });
-      Object.keys(sel).forEach(function (id) { if (!byId[id]) delete sel[id]; });
-      if (extra) {
-        if (extra.blur_limit != null) blurLimit = Number(extra.blur_limit) || 0;
-        schedList = extra.schedules || [];
-        schedById = {};
-        schedList.forEach(function (x) { schedById[x.id] = x; });
-        if (schedFilter && !schedById[schedFilter]) schedFilter = "";
-        if (allMode()) {
-          var opt = schedSel.querySelector('option[value="all"]');
-          opt.textContent = "Semua berlangsung (" + schedList.length + ")";
+      blurLimit = Number(j.blur_limit) || 0;
+      schedList = j.schedules || [];
+      schedById = {};
+      schedList.forEach(function (x) { schedById[x.id] = x; });
+      if (allMode()) {
+        var opt = schedSel.querySelector('option[value="all"]');
+        var label = "Semua berlangsung (" + schedList.length + ")";
+        if (opt.textContent !== label) {
+          opt.textContent = label;
           if (window.NalarUI) window.NalarUI.refresh(schedSel);
         }
-        setPaused();
       }
-      fillRooms();
-      fillSess();
+      setPaused();
       renderOpenMenu();
       renderCards();
       render();
     }
-    function loadSnapshot() {
+    // load(true) ikut mengambil pilihan ruang dan sesi.
+    function load(withOpts) {
       if (!sid) return;
-      var want = sid;
-      return get(ADM + "/monitor/snapshot?schedule_id=" + encodeURIComponent(sid) + sfQS()).then(function (j) {
-        if (want !== sid) return;
+      clearTimeout(refreshTimer);
+      refreshTimer = null;
+      withOpts = withOpts === true || !opts;
+      var my = ++loadSeq, start = Date.now(), q = qEl.value.trim();
+      lastLoad = start;
+      inFlight = true;
+      return get(ADM + "/monitor/snapshot?schedule_id=" + encodeURIComponent(sid) + sfQS() +
+        "&tab=" + tab + "&page=" + mst.page + "&per=" + mst.per + "&sesi=" + encodeURIComponent(sessEl ? sessEl.value : "") +
+        (roomEl.value ? "&room=" + encodeURIComponent(roomEl.value) : "") + (schedFilter ? "&jadwal=" + schedFilter : "") +
+        (q ? "&q=" + encodeURIComponent(q) : "") + (withOpts ? "&opsi=1" : "")).then(function (j) {
+        if (my !== loadSeq) return;
+        settled(start);
         loadErr();
-        applySnap(j.snapshot, j);
+        // Saringan yang pilihannya sudah tidak ada dilepas, lalu dimuat ulang.
+        var gone = schedFilter && !(j.schedules || []).some(function (x) { return x.id === schedFilter; });
+        if (gone) schedFilter = "";
+        if (j.options) {
+          opts = j.options;
+          if (!fillRooms()) gone = true;
+          if (!fillSess()) gone = true;
+        }
+        if (gone) return load();
+        applyView(j);
       }).catch(function (e) {
-        if (want !== sid) return;
-        if (snap) { fail(e); return; }
-        rowsEl.innerHTML = "";
-        loadErr("Daftar peserta tidak bisa dimuat", e, loadSnapshot, rowsEl.closest(".overflow-x-auto"));
+        if (my !== loadSeq) return;
+        settled(start);
+        if (view) { fail(e); return; }
+        rowsEl.innerHTML = mPager.innerHTML = "";
+        setInfo("", mPager);
+        loadErr("Daftar peserta tidak bisa dimuat", e, reload, rowsEl.closest(".overflow-x-auto"));
       });
     }
+    function settled(start) {
+      clearTimeout(waitTimer);
+      inFlight = false;
+      lastTook = Date.now() - start;
+      if (changed) { changed = false; refreshSoon(); }
+    }
+    // busy: jawaban sebelumnya masih ditunggu. Lewat satu menit dianggap hilang.
+    function busy() { return inFlight && Date.now() - lastLoad < 60000; }
+    // reload dipakai saat isi tabel berganti (tab, halaman, saringan). Bila
+    // server tidak langsung menjawab, baris lama diganti kerangka supaya tidak
+    // terbaca sebagai hasil yang baru.
+    var waitTimer = null;
+    function reload() {
+      view = null;
+      byId = {};
+      shownIds = [];
+      loadErr();
+      clearTimeout(waitTimer);
+      waitTimer = setTimeout(function () { rowsEl.innerHTML = loadRows(COLS); }, 150);
+      return load();
+    }
+    function refilter() { mst.page = 1; reload(); }
+    // refreshSoon menggabungkan banyak perubahan menjadi satu muat ulang: paling
+    // sering tiap 5 detik, lebih jarang bila server sedang lambat menjawab.
+    // Permintaan yang masih berjalan tidak disusul, supaya jawabannya terpakai.
+    function refreshSoon() {
+      if (refreshTimer || document.hidden) return;
+      if (busy()) { changed = true; return; }
+      var gap = Math.max(5000, lastTook * 10);
+      refreshTimer = setTimeout(load, Math.max(400, lastLoad + gap - Date.now()));
+    }
     // Pesan "row" dari server: satu peserta berubah (mulai, keluar layar,
-    // terblokir, pindah bagian, selesai). Baris ditambal di tempat; tabel
-    // digambar ulang paling sering 4 kali per detik.
+    // terblokir, pindah bagian, selesai). Baris yang tampil ditambal langsung;
+    // angka tab dan urutannya menyusul lewat refreshSoon.
     var renderTimer = null;
-    function renderSoon() {
-      if (renderTimer) return;
-      renderTimer = setTimeout(function () { renderTimer = null; renderCards(); render(); }, 250);
-    }
     function applyRow(row) {
-      if (!snap || !row) return;
-      if (allMode()) {
-        if (!schedById[row.schedule_id]) { scheduleReload(); return; } // jadwal baru berlangsung
-      } else if (row.schedule_id !== sid) return;
+      if (!view || !row || (!allMode() && row.schedule_id !== sid)) return;
       var key = rowKey(row), cur = byId[key];
-      if (cur) Object.assign(cur, row);
-      else {
-        if (sfQS()) return; // belum tentu lolos filter jurusan/grup
-        cur = row;
-        snap.rows.push(row);
-        byId[key] = row;
+      if (cur) {
+        if (statusKey(cur) !== statusKey(row)) flashIds[key] = true;
+        Object.assign(cur, row);
+        if (!renderTimer) renderTimer = setTimeout(function () { renderTimer = null; render(); }, 250);
       }
-      var k = statusKey(cur);
-      if (prevStatus[key] && prevStatus[key] !== k) flashIds[key] = true;
-      prevStatus[key] = k;
-      renderSoon();
-    }
-    function scheduleReload() {
-      clearTimeout(reloadTimer);
-      reloadTimer = setTimeout(loadSnapshot, allMode() ? 800 : 300);
+      refreshSoon();
     }
 
+    // fillSelect mengisi pilihan saringan; false bila pilihan lama sudah tidak ada.
+    function fillSelect(el, names, first) {
+      var cur = el.value, list = names.slice().sort(function (a, b) { return a.localeCompare(b, "id", { numeric: true }); });
+      el.innerHTML = first + list.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + "</option>"; }).join("");
+      var kept = Array.prototype.some.call(el.options, function (o) { return o.value === cur; });
+      el.value = kept ? cur : el.options[0].value;
+      if (window.NalarUI) window.NalarUI.refresh(el);
+      return kept;
+    }
     function fillRooms() {
-      var names = {};
-      (snap.rows || []).forEach(function (r) { if (r.room_name) names[r.room_name] = true; });
-      var list = Object.keys(names).sort(function (a, b) { return a.localeCompare(b, "id", { numeric: true }); });
-      var cur = roomEl.value;
-      roomEl.innerHTML = '<option value="">Semua</option>' + list.map(function (n) {
-        return '<option value="' + esc(n) + '"' + (n === cur ? " selected" : "") + ">" + esc(n) + "</option>";
-      }).join("");
-      if (cur && !names[cur]) roomEl.value = "";
-      roomEl.closest(".flt").hidden = list.length < 2;
-      if (window.NalarUI) window.NalarUI.refresh(roomEl);
+      roomEl.closest(".flt").hidden = opts.rooms.length < 2;
+      return fillSelect(roomEl, opts.rooms, '<option value="">Semua</option>');
+    }
+    // Bawaan "Dibuka": pada jadwal yang sedang membuka sesi, peserta sif lain
+    // yang belum mulai disembunyikan supaya tab Belum mulai tidak penuh.
+    function fillSess() {
+      return !sessEl || fillSelect(sessEl, opts.sessions, '<option value="open">Dibuka</option><option value="">Semua</option>');
     }
 
     // Render
-    function baseRows() {
-      var room = roomEl.value;
-      return (snap.rows || []).filter(function (r) {
-        return (!room || r.room_name === room) && (!schedFilter || r.schedule_id === schedFilter) && sessOk(r);
-      });
-    }
-    // Saringan sesi. Bawaan "Sesi yang dibuka": pada jadwal yang sedang
-    // membuka sesi, peserta sif lain yang belum mulai disembunyikan supaya
-    // tab Belum mulai tidak penuh oleh sif berikutnya.
-    function sessOk(r) {
-      var v = sessEl ? sessEl.value : "";
-      if (!v) return true;
-      if (v !== "open") return r.session_name === v;
-      var x = schedById[r.schedule_id];
-      if (!x || !x.open_session_id) return true;
-      return r.status !== "not_started" || r.session_id === x.open_session_id;
-    }
-    function fillSess() {
-      if (!sessEl) return;
-      var names = {};
-      (snap.rows || []).forEach(function (r) { if (r.session_name) names[r.session_name] = true; });
-      var list = Object.keys(names).sort(function (a, b) { return a.localeCompare(b, "id", { numeric: true }); });
-      var cur = sessEl.value;
-      sessEl.innerHTML = '<option value="open">Dibuka</option><option value="">Semua</option>' +
-        list.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + "</option>"; }).join("");
-      sessEl.value = cur === "open" || cur === "" || names[cur] ? cur : "open";
-      if (window.NalarUI) window.NalarUI.refresh(sessEl);
-    }
     // Menu "Buka sesi hari ini": sesi master sama untuk semua jadwal. Sesi satu
     // jadwal dibuka dari kartunya.
     function renderOpenMenu() {
-      if (!openMenu) return;
+      if (!openMenu || openWrap.open) return;
       var list = allMode() && schedList.length ? schedList[0].sessions || [] : [];
       openWrap.hidden = !list.length;
       openMenu.innerHTML = list.map(function (s) {
@@ -532,7 +536,7 @@
       post(ADM + "/monitor/sesi", { schedule_id: id, session_id: sessID }).then(function () {
         var x = schedById[id] || {}, s = (x.sessions || []).filter(function (o) { return o.id === sessID; })[0];
         note(sessID ? (s ? s.name : "Sesi") + " dibuka di " + (x.name || "jadwal") + "." : (x.name || "Jadwal") + " ditutup.");
-        loadSnapshot();
+        load();
       }).catch(fail);
     }
     if (openMenu) openMenu.addEventListener("click", function (e) {
@@ -543,28 +547,19 @@
         if (!y) return;
         post(ADM + "/monitor/sesi-hari-ini", { session_id: sessID }).then(function (j) {
           note(j.message || "Selesai.");
-          loadSnapshot();
+          load();
         }).catch(fail);
       });
     });
-    if (sessEl) sessEl.addEventListener("change", function () { mst.page = 1; renderCards(); render(); });
-    function rank(r) { return needsAttention(r) ? 0 : isRunning(r) ? 1 : r.status === "not_started" ? 2 : 3; }
+    if (sessEl) sessEl.addEventListener("change", refilter);
 
-    function renderTabs(base) {
-      var n = { all: base.length, attention: 0, running: 0, waiting: 0, done: 0 };
-      base.forEach(function (r) {
-        if (needsAttention(r)) n.attention++;
-        if (isRunning(r)) n.running++;
-        else if (r.status === "not_started") n.waiting++;
-        else if (isDone(r)) n.done++;
-      });
-      lastAttn = n.attention;
-      Object.keys(n).forEach(function (k) {
+    function renderTabs() {
+      Object.keys(view.tabs).forEach(function (k) {
         var c = $("[data-count=" + k + "]", tabsEl);
-        if (c) c.textContent = n[k];
+        if (c) c.textContent = view.tabs[k];
       });
       var at = $("[data-tab=attention]", tabsEl);
-      if (n.attention > 0) at.setAttribute("data-alert", ""); else at.removeAttribute("data-alert");
+      if (view.tabs.attention > 0) at.setAttribute("data-alert", ""); else at.removeAttribute("data-alert");
     }
 
     // reason: alasan singkat di bawah status, supaya pengawas tahu apa yang
@@ -581,7 +576,7 @@
       }
       if (r.ai_pending) out.push("Menunggu koreksi AI");
       if (r.try_no > 1) out.push("Percobaan " + r.try_no);
-      var total = r.part_total || snap.part_total || 0;
+      var total = r.part_total || 0;
       if (total > 1 && isRunning(r)) out.push("Bagian " + Math.min(Number(r.current_part) + 1, total) + " dari " + total);
       return out.join(", ");
     }
@@ -640,31 +635,23 @@
         '<td class="mon-c-act whitespace-nowrap text-right">' + rowActs(mainAct(r) + more) + "</td></tr>";
     }
 
+    function shownAttn() { return view.rows.filter(needsAttention).length; }
     function render() {
-      if (!snap) return;
-      var base = baseRows();
-      renderTabs(base);
-      var q = qEl.value.trim().toLowerCase();
-      var list = base.filter(function (r) {
-        if (!inTab(r, tab)) return false;
-        return !q || String(r.student_name).toLowerCase().indexOf(q) >= 0 || String(r.exam_no).toLowerCase().indexOf(q) >= 0;
-      });
-      list.sort(function (a, b) {
-        var d = rank(a) - rank(b);
-        if (d) return d;
-        var sa = secsLeft(a), sb = secsLeft(b);
-        if (sa != null && sb != null && sa !== sb) return sa - sb;
-        return String(a.student_name).localeCompare(String(b.student_name), "id");
-      });
-      var shown = localPage(mPager, list, mst, render);
-      shownIds = shown.map(rowKey);
-      if (!list.length) {
-        var msg = allMode() && !schedList.length ? "Tidak ada jadwal yang sedang berlangsung. Buka sesi jadwalnya, atau pilih jadwal lain di saringan." :
-          !(snap.rows || []).length ? (allMode() ? "Belum ada peserta di jadwal yang berlangsung." : "Belum ada peserta terdaftar di jadwal ini.") :
-          q ? "Tidak ada peserta yang cocok dengan pencarian." : "Tidak ada peserta di tab ini.";
-        emptyRow(msg);
+      if (!view) return;
+      renderTabs();
+      var rows = view.rows;
+      shownIds = rows.map(rowKey);
+      lastAttn = shownAttn();
+      setInfo(rangeInfo(view.page, view.per_page, rows.length, view.matched), mPager);
+      renderPager(mPager, view.page, view.matched, view.per_page,
+        function (p) { mst.page = p; reload(); },
+        function (v) { mst.per = v; refilter(); });
+      if (!rows.length) {
+        emptyRow(allMode() && !schedList.length ? "Tidak ada jadwal yang sedang berlangsung. Buka sesi jadwalnya, atau pilih jadwal lain di saringan." :
+          !view.total ? (allMode() ? "Belum ada peserta di jadwal yang berlangsung." : "Belum ada peserta terdaftar di jadwal ini.") :
+          qEl.value.trim() ? "Tidak ada peserta yang cocok dengan pencarian." : "Tidak ada peserta di tab ini.");
       } else {
-        rowsEl.innerHTML = shown.map(rowHTML).join("");
+        rowsEl.innerHTML = rows.map(rowHTML).join("");
       }
       flashIds = {};
       updateBulk();
@@ -724,7 +711,7 @@
       return post(ADM + "/monitor/bulk/" + action, body, true).then(function (j) {
         bulkReport(action, j, body.minutes);
         sel = {};
-        loadSnapshot();
+        load();
       }).catch(fail);
     }
     function askMinutes() {
@@ -804,23 +791,23 @@
     function rowAction(act, r) {
       var aid = r.attempt_id, name = r.student_name;
       if (act === "unblock") {
-        post(ADM + "/monitor/unblock", { attempt_id: aid }).then(function () { note("Blokir " + name + " dibuka."); loadSnapshot(); }).catch(fail);
+        post(ADM + "/monitor/unblock", { attempt_id: aid }).then(function () { note("Blokir " + name + " dibuka."); load(); }).catch(fail);
       } else if (act === "extend") {
         askMinutes().then(function (n) {
           if (!n) return;
-          post(ADM + "/monitor/extend?minutes=" + n, { attempt_id: aid }).then(function () { note("Waktu " + name + " ditambah " + n + " menit."); loadSnapshot(); }).catch(fail);
+          post(ADM + "/monitor/extend?minutes=" + n, { attempt_id: aid }).then(function () { note("Waktu " + name + " ditambah " + n + " menit."); load(); }).catch(fail);
         });
       } else if (act === "finish") {
         ask("Selesaikan ujian " + name + "? Jawaban yang tersimpan langsung dinilai.", true, "Ya, selesaikan").then(function (y) {
-          if (y) post(ADM + "/monitor/force-finish", { attempt_id: aid }).then(function () { note("Ujian " + name + " diselesaikan."); loadSnapshot(); }).catch(fail);
+          if (y) post(ADM + "/monitor/force-finish", { attempt_id: aid }).then(function () { note("Ujian " + name + " diselesaikan."); load(); }).catch(fail);
         });
       } else if (act === "reset") {
         ask("Reset ujian " + name + "? Semua jawaban " + name + " di " + (schedName(r.schedule_id) || "jadwal ini") + " dihapus dan tidak bisa dikembalikan. Ujian mulai lagi dari soal pertama.\n\nHanya ingin membuka akun di HP lain? Pakai Reset login, jawabannya tidak dihapus.", true, "Hapus jawaban dan reset").then(function (y) {
-          if (y) post(ADM + "/monitor/reset", { attempt_id: aid }).then(function () { note("Ujian " + name + " direset."); loadSnapshot(); }).catch(fail);
+          if (y) post(ADM + "/monitor/reset", { attempt_id: aid }).then(function () { note("Ujian " + name + " direset."); load(); }).catch(fail);
         });
       } else if (act === "stop-retake") {
         ask("Hentikan ulang otomatis " + name + "? Nilainya tetap " + (r.score != null ? String(Math.round(r.score * 100) / 100).replace(".", ",") : "-") + " dan peserta bisa mengerjakan ujian lain.", true).then(function (y) {
-          if (y) post(ADM + "/monitor/stop-retake", { attempt_id: aid }).then(function () { note("Ulang otomatis " + name + " dihentikan."); loadSnapshot(); }).catch(fail);
+          if (y) post(ADM + "/monitor/stop-retake", { attempt_id: aid }).then(function () { note("Ulang otomatis " + name + " dihentikan."); load(); }).catch(fail);
         });
       } else if (act === "reset-login") {
         ask("Reset login " + name + "? Peserta harus masuk ulang. Jawaban tidak hilang.").then(function (y) {
@@ -855,13 +842,16 @@
       if (!b) return;
       tab = b.getAttribute("data-tab");
       $$("[data-tab]", tabsEl).forEach(function (t) { t.setAttribute("aria-selected", t === b ? "true" : "false"); });
-      mst.page = 1;
-      render();
+      refilter();
     });
-    qEl.addEventListener("input", function () { mst.page = 1; render(); });
-    roomEl.addEventListener("change", function () { mst.page = 1; render(); });
+    var qTimer = null;
+    qEl.addEventListener("input", function () {
+      clearTimeout(qTimer);
+      qTimer = setTimeout(refilter, 300);
+    });
+    roomEl.addEventListener("change", refilter);
 
-    onSF(function () { mst.page = 1; loadSnapshot(); });
+    onSF(function () { opts = null; refilter(); });
 
     // Pita jeda: jadwal yang sedang dijeda; dilanjutkan dari kartunya.
     function setPaused() {
@@ -879,16 +869,14 @@
         if (!y) return;
         post(ADM + "/monitor/" + (on ? "pause" : "resume"), { schedule_id: id }).then(function (j) {
           note((name || "Jadwal") + (on ? " dijeda (" : " dilanjutkan (") + j.attempts + " peserta).");
-          loadSnapshot();
+          load();
         }).catch(fail);
       });
     }
-    // Kartu per jadwal: satu bulatan per peserta. Di mode semua jadwal, judul
-    // kartu menyaring tabel ke jadwal itu.
+    // Kartu per jadwal: satu bulatan per peserta, dikelompokkan menurut status.
+    // Di mode semua jadwal, judul kartu menyaring tabel ke jadwal itu.
     var DOTS_MAX = 120;
-    function dotClass(r) {
-      return needsAttention(r) ? "dot-attn" : isRunning(r) ? "dot-run" : isDone(r) ? "dot-done" : "";
-    }
+    function dots(cls, n) { return new Array(n + 1).join('<span class="dot ' + cls + '"></span>'); }
     function keyItem(cls, n, text) {
       return '<span><span class="dot ' + cls + '" aria-hidden="true"></span><strong>' + n + "</strong> " + text + "</span>";
     }
@@ -896,23 +884,12 @@
       if (!schedList.length) { cardsEl.hidden = true; cardsEl.innerHTML = ""; return; }
       // Menu kartu yang sedang terbuka tidak digambar ulang supaya tidak tertutup.
       if (cardsEl.querySelector("details[open]")) return;
-      var st = {};
-      schedList.forEach(function (x) { st[x.id] = { rows: [], run: 0, wait: 0, done: 0, attn: 0 }; });
-      (snap.rows || []).forEach(function (r) {
-        var c = st[r.schedule_id];
-        if (!c || !sessOk(r)) return;
-        c.rows.push(r);
-        if (needsAttention(r)) c.attn++;
-        else if (isRunning(r)) c.run++;
-        else if (isDone(r)) c.done++;
-        else c.wait++;
-      });
       cardsEl.hidden = false;
       // Jadwal yang sudah ada kegiatannya di depan; yang belum dimulai siapa
       // pun cukup satu baris supaya tabel tidak terdorong jauh ke bawah.
-      function idle(x) { var c = st[x.id]; return !c.run && !c.done && !c.attn; }
+      function idle(x) { var c = x.counts; return !c.run && !c.done && !c.attn; }
       cardsEl.innerHTML = schedList.slice().sort(function (a, b) { return idle(a) - idle(b); }).map(function (x) {
-        var c = st[x.id], on = schedFilter === x.id || !allMode(), still = idle(x);
+        var c = x.counts, on = schedFilter === x.id || !allMode(), still = idle(x);
         var sub = [x.event_name, x.open_session || "Tertutup", still ? c.wait + " belum mulai" : ""].filter(Boolean).map(esc).join(", ");
         var head = '<span class="sched-card-title">' + esc(x.name) + "</span>" + (sub ? '<span class="sched-card-sub">' + sub + "</span>" : "");
         var items = canOpen ? (x.sessions || []).filter(function (s) { return s.id !== x.open_session_id; }).map(function (s) {
@@ -925,7 +902,7 @@
             (allMode() ? '<button type="button" class="sched-card-main" data-card-act="pick" aria-pressed="' + (schedFilter === x.id) + '" title="Saring tabel ke jadwal ini">' + head + "</button>" : '<div class="sched-card-main">' + head + "</div>") +
             (acts ? '<div class="sched-card-acts">' + acts + "</div>" : "") +
           "</div>" +
-          (!still && c.rows.length <= DOTS_MAX ? '<div class="dots" aria-hidden="true">' + c.rows.map(function (r) { return '<span class="dot ' + dotClass(r) + '"></span>'; }).join("") + "</div>" : "") +
+          (!still && c.attn + c.run + c.wait + c.done <= DOTS_MAX ? '<div class="dots" aria-hidden="true">' + dots("dot-attn", c.attn) + dots("dot-run", c.run) + dots("", c.wait) + dots("dot-done", c.done) + "</div>" : "") +
           (still ? "" : '<p class="dots-key">' + keyItem("dot-run", c.run, "mengerjakan") + keyItem("", c.wait, "belum mulai") + keyItem("dot-done", c.done, "selesai") +
             (c.attn ? keyItem("dot-attn", c.attn, "perlu perhatian") : "") + "</p>") +
         "</section>";
@@ -933,9 +910,8 @@
     }
     function pickSched(id) {
       schedFilter = id;
-      mst.page = 1;
       renderCards();
-      render();
+      refilter();
     }
     cardsEl.addEventListener("click", function (e) {
       var b = e.target.closest("[data-card-act]");
@@ -950,12 +926,12 @@
     // Menu Lainnya
     var allLogin = $("[data-act=reset-login-all]");
     if (allLogin) allLogin.addEventListener("click", function () {
-      if (!sid || !snap) { note("Pilih jadwal dulu.", true); return; }
-      var ids = (snap.rows || []).map(rowKey);
-      if (!ids.length) { note("Belum ada peserta di jadwal ini.", true); return; }
+      if (!sid || !opts) { note("Pilih jadwal dulu.", true); return; }
+      if (!opts.students) { note("Belum ada peserta di jadwal ini.", true); return; }
       var where = allMode() ? "di " + schedList.length + " jadwal berlangsung" : "jadwal ini";
-      ask("Reset login semua " + ids.length + " peserta " + where + "? Peserta yang sedang login harus masuk ulang. Jawaban tidak hilang.", true).then(function (y) {
-        if (y) runBulk("reset-login", ids);
+      ask("Reset login semua " + opts.students + " peserta " + where + "? Peserta yang sedang login harus masuk ulang. Jawaban tidak hilang.", true).then(function (y) {
+        if (!y) return;
+        post(ADM + "/monitor/reset-login-all?" + sfQS().slice(1), { schedule_id: sid }).then(function (j) { bulkReport("reset-login", j); }).catch(fail);
       });
     });
 
@@ -978,9 +954,7 @@
     // prepMsg menyiapkan modal sebelum dibuka: tujuan bawaan = jadwal yang
     // dipilih, atau semua jadwal berlangsung.
     function msgReach() {
-      var n = {};
-      ((snap && snap.rows) || []).forEach(function (r) { if (msgTo === "all" || r.schedule_id === msgTo) n[r.student_id] = 1; });
-      n = Object.keys(n).length;
+      var n = (opts && opts.reach[msgTo]) || 0;
       $("[data-role=msg-send]").textContent = n ? "Kirim ke " + n + " peserta" : "Kirim";
     }
     function prepMsg(target) {
@@ -1025,20 +999,14 @@
         setLive("on");
         // Setelah tersambung ulang, ambil ulang semua data supaya perubahan
         // selama terputus tidak terlewat.
-        if (retry > 0) loadSnapshot();
+        if (retry > 0) refreshSoon();
         retry = 0;
       };
       ws.onmessage = function (ev) {
         var m;
         try { m = JSON.parse(ev.data); } catch (e) { return; }
         if (m.type === "row") { applyRow(m.data); return; }
-        if (allMode()) {
-          if (m.type === "attempt" || m.type === "refresh" || m.type === "snapshot") scheduleReload();
-          return;
-        }
-        if (m.schedule_id && m.schedule_id !== sid) return;
-        if (m.type === "snapshot" && !sfQS()) applySnap(m.data);
-        else if (m.type === "snapshot" || m.type === "attempt" || m.type === "refresh") scheduleReload();
+        if (m.type === "refresh" && (allMode() || !m.schedule_id || m.schedule_id === sid)) refreshSoon();
       };
       ws.onclose = function () {
         setLive("retry");
@@ -1051,36 +1019,36 @@
     function select(v) {
       sid = v;
       mst.page = 1;
-      snap = null;
+      view = null;
+      opts = null;
       sel = {};
-      prevStatus = {};
       schedFilter = "";
       schedList = [];
       clearInterval(pollTimer);
       setPaused();
       renderCards();
+      $$("[data-count]", tabsEl).forEach(function (c) { c.textContent = "-"; });
       if (!sid) {
         if (ws) { ws.onclose = null; ws.close(); ws = null; }
         setLive("off");
         emptyRow("Pilih jadwal untuk memantau.");
-        $$("[data-count]", tabsEl).forEach(function (c) { c.textContent = "0"; });
         updateBulk();
         return;
       }
-      loadErr();
-      rowsEl.innerHTML = loadRows(COLS);
-      loadSnapshot();
+      reload();
       connect();
       // Cadangan bila WebSocket terputus (cek tiap 20 detik), plus sinkron
-      // penuh tiap 60 detik.
+      // penuh tiap 60 detik. Tab browser yang tidak dilihat tidak memuat apa pun.
       var ticks = 0;
       pollTimer = setInterval(function () {
         ticks++;
-        if (!ws || ws.readyState !== 1 || ticks % 3 === 0) loadSnapshot();
+        if (document.hidden || busy()) return;
+        if (ticks % 3 === 0) load(true); else if (!ws || ws.readyState !== 1) load();
       }, 20000);
     }
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) load(true); });
 
-    // Hitung mundur per detik; tabel digambar ulang bila jumlah "perlu
+    // Hitung mundur per detik; baris digambar ulang bila jumlah "perlu
     // perhatian" berubah (mis. sisa waktu baru turun di bawah 5 menit).
     setInterval(function () {
       $$("[data-deadline]", rowsEl).forEach(function (el) {
@@ -1088,10 +1056,7 @@
         el.textContent = remaining(d);
         el.classList.toggle("mon-late", (new Date(d) - Date.now()) < 300000);
       });
-      if (snap) {
-        var n = baseRows().filter(needsAttention).length;
-        if (n !== lastAttn) render();
-      }
+      if (view && shownAttn() !== lastAttn) { render(); refreshSoon(); }
     }, 1000);
 
     // Monitor dibuka di "Semua jadwal berlangsung" kecuali ?jadwal=<id>.

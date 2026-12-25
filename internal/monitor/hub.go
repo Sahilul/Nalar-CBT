@@ -15,7 +15,7 @@ const ChannelMonitor = "nalar:monitor"
 
 // Message adalah pesan yang dikirim ke klien monitor.
 type Message struct {
-	// Type adalah jenis pesan, mis. "snapshot", "update", "broadcast".
+	// Type adalah jenis pesan, mis. "row", "refresh", "broadcast".
 	Type string `json:"type"`
 	// ScheduleID adalah jadwal yang dipantau (kosong untuk semua).
 	ScheduleID string `json:"schedule_id,omitempty"`

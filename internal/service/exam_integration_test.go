@@ -13,7 +13,6 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"nalar/internal/db"
-	"nalar/internal/db/gen"
 	"nalar/internal/domain/attempt"
 	"nalar/internal/exam"
 	"nalar/internal/testutil"
@@ -247,7 +246,7 @@ func TestIntegrationResetClearsPause(t *testing.T) {
 		t.Fatalf("jeda: %v", err)
 	}
 	testutil.MustExec(t, pool, "UPDATE exam_attempts SET paused_total_ms = 600000 WHERE id = $1", id)
-	if err := NewMonitorService(gen.New(pool)).ResetAttempt(ctx, id); err != nil {
+	if err := NewMonitorService(pool).ResetAttempt(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	att, err := s.StartAttempt(ctx, id, time.Hour, 0)

@@ -176,7 +176,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	})
 	app.pesertaLimiter = auth.NewLoginLimiter(rdb, 10, 5*time.Minute)
 	app.exams = service.NewExamService(pool, app.examStore)
-	app.monitors = service.NewMonitorService(gen.New(pool))
+	app.monitors = service.NewMonitorService(pool)
 	// Setiap perubahan status peserta langsung dikirim ke Monitor.
 	app.exams.SetNotifier(app.publishAttemptRows)
 	app.devices = service.NewDeviceService(gen.New(pool))

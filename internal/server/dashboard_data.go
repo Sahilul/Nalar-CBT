@@ -66,37 +66,23 @@ func (a *App) dashRunning(ctx context.Context, seen map[uuid.UUID]bool) (out []w
 	}
 	active := a.activeAttempts(ctx, list)
 	slices.SortStableFunc(list, func(x, y service.MonitorSchedule) int { return cmp.Compare(active[y.ID], active[x.ID]) })
-	blurLimit := a.settings.GetInt(ctx, "security.max_blur")
 	for _, s := range list {
 		seen[s.ID] = true
-		if len(out) == dashMaxRunning {
-			more++
-			continue
-		}
-		snap, err := a.monitors.Snapshot(ctx, s.ID)
-		if err != nil {
-			a.log.Error("beranda: monitor", "err", err)
-			continue
-		}
-		r := web.DashRunning{ID: s.ID.String(), Name: s.Name, EventName: s.EventName, SessionName: s.SessionName}
-		for _, row := range snap.Rows {
-			switch {
-			case needsAttention(row, blurLimit, snap.At):
-				r.Attn++
-			case row.Status == "not_started":
-				// Sama dengan saringan bawaan Monitor: peserta sesi lain belum dihitung.
-				if s.SessionName == "" || row.SessionName == s.SessionName {
-					r.Idle++
-				}
-			case row.Status == "submitted" || row.Status == "graded":
-				r.Done++
-			default:
-				r.Run++
-			}
-		}
-		out = append(out, r)
 	}
-	return out, more
+	shown := list[:min(len(list), dashMaxRunning)]
+	counts, err := a.monitors.Counts(ctx, scheduleIDs(shown), a.settings.GetInt(ctx, "security.max_blur"))
+	if err != nil {
+		a.log.Error("beranda: monitor", "err", err)
+		return nil, len(list)
+	}
+	for _, s := range shown {
+		n := counts[s.ID]
+		out = append(out, web.DashRunning{
+			ID: s.ID.String(), Name: s.Name, EventName: s.EventName, SessionName: s.SessionName,
+			Run: n.Run, Done: n.Done, Idle: n.Wait, Attn: n.Attn,
+		})
+	}
+	return out, len(list) - len(shown)
 }
 
 // activeAttempts menghitung peserta yang sedang mengerjakan per jadwal, supaya
@@ -126,21 +112,6 @@ func (a *App) activeAttempts(ctx context.Context, list []service.MonitorSchedule
 		out[id] = n
 	}
 	return out
-}
-
-// needsAttention sama dengan tab "Perlu perhatian" di Monitor (pages.js).
-func needsAttention(r service.MonitorRow, blurLimit int, now time.Time) bool {
-	done := r.Status == "submitted" || r.Status == "graded"
-	if (r.Blocked && !done) || r.Status == "blocked" || r.RetakeState == "can_retake" {
-		return true
-	}
-	if done || r.Status == "not_started" {
-		return false
-	}
-	if blurLimit > 0 && int(r.BlurCount) >= blurLimit {
-		return true
-	}
-	return r.DeadlineAt != nil && r.DeadlineAt.Sub(now) < 5*time.Minute
 }
 
 func (a *App) dashToday(ctx context.Context, running map[uuid.UUID]bool) []web.DashToday {

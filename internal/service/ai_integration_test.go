@@ -376,7 +376,7 @@ func TestIntegrationAIResetCancelsJobs(t *testing.T) {
 	if res, _ := svc.Enqueue(ctx, f.attempt, false); res.Queued != 1 {
 		t.Fatalf("antre = %+v", res)
 	}
-	if err := NewMonitorService(gen.New(pool)).ResetAttempt(ctx, f.attempt); err != nil {
+	if err := NewMonitorService(pool).ResetAttempt(ctx, f.attempt); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
 	var n int

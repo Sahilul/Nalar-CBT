@@ -189,7 +189,7 @@ func TestIntegrationRetakeFlow(t *testing.T) {
 	}
 
 	// Reset menghapus riwayat.
-	if err := NewMonitorService(gen.New(pool)).ResetAttempt(ctx, f.attempt); err != nil {
+	if err := NewMonitorService(pool).ResetAttempt(ctx, f.attempt); err != nil {
 		t.Fatal(err)
 	}
 	att, _ = s.GetAttempt(ctx, f.attempt)

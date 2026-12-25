@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nalar/internal/db/gen"
 	"nalar/internal/domain/attempt"
@@ -61,12 +62,13 @@ type MonitorSummary struct {
 
 // MonitorService menyediakan data pemantauan ujian.
 type MonitorService struct {
-	q *gen.Queries
+	pool *pgxpool.Pool
+	q    *gen.Queries
 }
 
 // NewMonitorService membuat service monitor.
-func NewMonitorService(q *gen.Queries) *MonitorService {
-	return &MonitorService{q: q}
+func NewMonitorService(pool *pgxpool.Pool) *MonitorService {
+	return &MonitorService{pool: pool, q: gen.New(pool)}
 }
 
 // Snapshot mengambil semua peserta jadwal (termasuk yang belum mulai) dan
@@ -180,23 +182,6 @@ func (s *MonitorService) RunningSchedules(ctx context.Context) ([]MonitorSchedul
 	out := make([]MonitorSchedule, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, MonitorSchedule{ID: r.ID, Name: r.Name, EventName: r.EventName, SessionName: r.SessionName})
-	}
-	return out, nil
-}
-
-// SnapshotMany menggabungkan snapshot beberapa jadwal menjadi satu daftar.
-func (s *MonitorService) SnapshotMany(ctx context.Context, ids []uuid.UUID) (MonitorSummary, error) {
-	out := MonitorSummary{ByStatus: make(map[string]int64), Rows: []MonitorRow{}, At: time.Now()}
-	for _, id := range ids {
-		one, err := s.Snapshot(ctx, id)
-		if err != nil {
-			return MonitorSummary{}, err
-		}
-		out.Rows = append(out.Rows, one.Rows...)
-		for k, v := range one.ByStatus {
-			out.ByStatus[k] += v
-		}
-		out.Total += one.Total
 	}
 	return out, nil
 }

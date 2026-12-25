@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"nalar/internal/http/authmw"
 	"nalar/internal/monitor"
 	"nalar/internal/service"
+	"nalar/internal/web"
 )
 
 // registerMonitorRoutes mendaftarkan rute monitor realtime.
@@ -27,6 +29,7 @@ func (a *App) registerMonitorRoutes(admin fiber.Router) {
 	admin.Post("/monitor/stop-retake", a.requirePerm("monitor.reset"), a.handleMonitorStopRetake)
 	admin.Post("/monitor/extend", a.requirePerm("monitor.reset"), a.handleMonitorExtend)
 	admin.Post("/monitor/reset-login", a.requirePerm("monitor.reset"), a.handleMonitorResetLogin)
+	admin.Post("/monitor/reset-login-all", a.requirePerm("monitor.reset"), a.handleMonitorResetLoginAll)
 	admin.Post("/monitor/broadcast", a.requirePerm("monitor.view"), a.handleMonitorBroadcast)
 	admin.Get("/monitor/messages", a.requirePerm("monitor.view"), a.handleMonitorMessages)
 	admin.Post("/monitor/bulk/extend", a.requirePerm("monitor.reset"), a.handleMonitorBulk("extend"))
@@ -173,15 +176,6 @@ func (a *App) handleMonitorWS(c *websocket.Conn) {
 	client := a.hub.Register(clientID, scheduleID)
 	defer a.hub.Unregister(clientID)
 
-	// Kirim snapshot awal bila jadwal ditentukan.
-	if scheduleID != "" {
-		if sid, err := uuid.Parse(scheduleID); err == nil {
-			if snap, serr := a.monitors.Snapshot(context.Background(), sid); serr == nil {
-				client.Send(monitor.Message{Type: "snapshot", ScheduleID: scheduleID, Data: snap, At: time.Now()})
-			}
-		}
-	}
-
 	// Goroutine pembaca: menutup koneksi saat klien memutus.
 	done := make(chan struct{})
 	go func() {
@@ -233,8 +227,29 @@ func scheduleIDs(list []service.MonitorSchedule) []uuid.UUID {
 	return out
 }
 
-// handleMonitorSnapshot mengembalikan snapshot monitor satu jadwal, atau
-// gabungan semua jadwal berlangsung bila schedule_id=all.
+// monitorStudents membaca saringan jurusan/grup. Hasil nil berarti tanpa
+// saringan; q tidak ikut karena pencarian tidak mengubah angka di tab.
+func (a *App) monitorStudents(c *fiber.Ctx) ([]uuid.UUID, error) {
+	f := studentFilterFromQuery(c)
+	f.Q = ""
+	if f.IsEmpty() {
+		return nil, nil
+	}
+	set, err := a.students.IDSet(c.UserContext(), f)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]uuid.UUID, 0, len(set))
+	for id := range set {
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+// handleMonitorSnapshot mengembalikan satu halaman peserta beserta angka tab
+// dan kartu jadwal, untuk satu jadwal atau semua yang berlangsung
+// (schedule_id=all). Saringan: jadwal, room, sesi, tab, q, page, per, dan
+// jurusan/grup. opsi=1 menyertakan pilihan ruang dan sesi.
 func (a *App) handleMonitorSnapshot(c *fiber.Ctx) error {
 	ctx := c.UserContext()
 	scope, err := a.monitorScope(c, c.Query("schedule_id"))
@@ -244,82 +259,90 @@ func (a *App) handleMonitorSnapshot(c *fiber.Ctx) error {
 		}
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jadwal berlangsung")
 	}
-	snap, err := a.monitors.SnapshotMany(ctx, scheduleIDs(scope))
+	students, err := a.monitorStudents(c)
 	if err != nil {
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat filter")
+	}
+	f := service.MonitorFilter{
+		Schedules: scheduleIDs(scope),
+		Students:  students,
+		Room:      c.Query("room"),
+		Session:   c.Query("sesi"),
+		Tab:       c.Query("tab"),
+		Query:     strings.TrimSpace(c.Query("q")),
+		BlurLimit: a.settings.GetInt(ctx, "security.max_blur"),
+		Page:      c.QueryInt("page", 1),
+		PerPage:   web.ParsePerPage(c.Query("per"), 25),
+	}
+	// Jadwal yang sudah tidak berlangsung diabaikan, sama dengan di layar.
+	if only, perr := uuid.Parse(c.Query("jadwal")); perr == nil && slices.Contains(f.Schedules, only) {
+		f.Only = only
+	}
+	view, err := a.monitors.Page(ctx, f)
+	if err != nil {
+		a.log.Error("monitor gagal dimuat", "err", err)
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat monitor")
 	}
-	if len(scope) == 1 {
-		snap.ScheduleID = scope[0].ID
-		if len(snap.Rows) == 0 {
-			snap.PartTotal, _ = a.monitorPartTotal(c, scope[0].ID)
-		} else {
-			snap.PartTotal = snap.Rows[0].PartTotal
-		}
-	}
-	if f := studentFilterFromQuery(c); !f.IsEmpty() {
-		set, ferr := a.students.IDSet(ctx, f)
-		if ferr != nil {
-			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat filter")
-		}
-		kept := snap.Rows[:0]
-		snap.ByStatus = map[string]int64{}
-		snap.Total = 0
-		for _, r := range snap.Rows {
-			if set[r.StudentID] {
-				kept = append(kept, r)
-				snap.ByStatus[r.Status]++
-				snap.Total++
-			}
-		}
-		snap.Rows = kept
-	}
-	type sessOpt struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-	}
-	type schedInfo struct {
-		service.MonitorSchedule
-		Paused   bool       `json:"paused"`
-		PausedAt *time.Time `json:"paused_at"`
-		// Sesi yang dibuka (kosong = Tertutup) dan sesi event untuk menu Buka sesi.
-		OpenSessionID string    `json:"open_session_id"`
-		OpenSession   string    `json:"open_session"`
-		Sessions      []sessOpt `json:"sessions"`
-	}
-	allSess := []sessOpt{}
-	if ss, serr := a.events.ListSessions(ctx); serr == nil {
-		for _, s := range ss {
-			allSess = append(allSess, sessOpt{ID: s.ID.String(), Name: s.Name})
-		}
-	}
-	scheds := make([]schedInfo, 0, len(scope))
-	for _, sc := range scope {
-		p, at := a.schedulePausedAt(c, sc.ID.String())
-		info := schedInfo{MonitorSchedule: sc, Paused: p, PausedAt: at, Sessions: []sessOpt{}}
-		if full, gerr := a.events.GetSchedule(ctx, sc.ID); gerr == nil {
-			info.Name, info.EventName = full.Name, full.EventName
-			if full.OpenSessionID != nil {
-				info.OpenSessionID, info.OpenSession = full.OpenSessionID.String(), full.SessionName
-			}
-			info.Sessions = allSess
-		}
-		scheds = append(scheds, info)
-	}
 	out := fiber.Map{
-		"snapshot":   snap,
-		"schedules":  scheds,
-		"blur_limit": a.settings.GetInt(ctx, "security.max_blur"),
+		"rows":       view.Rows,
+		"page":       view.Page,
+		"per_page":   f.PerPage,
+		"matched":    view.Matched,
+		"total":      view.Total,
+		"tabs":       view.Tabs,
+		"schedules":  a.monitorCards(c, scope, view.Cards),
+		"blur_limit": f.BlurLimit,
 	}
-	if len(scheds) == 1 && c.Query("schedule_id") != "all" {
-		out["paused"], out["paused_at"] = scheds[0].Paused, scheds[0].PausedAt
+	if c.Query("opsi") == "1" {
+		opts, oerr := a.monitors.Options(ctx, f.Schedules, students)
+		if oerr != nil {
+			a.log.Error("pilihan saringan monitor gagal dimuat", "err", oerr)
+			return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat monitor")
+		}
+		out["options"] = opts
 	}
 	return apiOK(c, out)
 }
 
-// monitorPartTotal menghitung jumlah bagian satu jadwal (untuk jadwal tanpa peserta).
-func (a *App) monitorPartTotal(c *fiber.Ctx, sid uuid.UUID) (int, error) {
-	snap, err := a.monitors.Snapshot(c.UserContext(), sid)
-	return snap.PartTotal, err
+type monitorSession struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// monitorCard adalah satu kartu jadwal di Monitor.
+type monitorCard struct {
+	service.MonitorSchedule
+	Counts   service.MonitorCounts `json:"counts"`
+	Paused   bool                  `json:"paused"`
+	PausedAt *time.Time            `json:"paused_at"`
+	// Sesi yang dibuka (kosong = Tertutup) dan sesi event untuk menu Buka sesi.
+	OpenSessionID string           `json:"open_session_id"`
+	OpenSession   string           `json:"open_session"`
+	Sessions      []monitorSession `json:"sessions"`
+}
+
+func (a *App) monitorCards(c *fiber.Ctx, scope []service.MonitorSchedule, counts map[uuid.UUID]service.MonitorCounts) []monitorCard {
+	ctx := c.UserContext()
+	sessions := []monitorSession{}
+	if list, err := a.events.ListSessions(ctx); err == nil {
+		for _, s := range list {
+			sessions = append(sessions, monitorSession{ID: s.ID.String(), Name: s.Name})
+		}
+	}
+	out := make([]monitorCard, 0, len(scope))
+	for _, sc := range scope {
+		card := monitorCard{MonitorSchedule: sc, Counts: counts[sc.ID], Sessions: []monitorSession{}}
+		card.Paused, card.PausedAt = a.schedulePausedAt(c, sc.ID.String())
+		if full, err := a.events.GetSchedule(ctx, sc.ID); err == nil {
+			card.Name, card.EventName = full.Name, full.EventName
+			if full.OpenSessionID != nil {
+				card.OpenSessionID, card.OpenSession = full.OpenSessionID.String(), full.SessionName
+			}
+			card.Sessions = sessions
+		}
+		out = append(out, card)
+	}
+	return out
 }
 
 // handleMonitorReset mengembalikan attempt peserta ke keadaan belum mulai.
@@ -430,6 +453,40 @@ func (a *App) handleMonitorResetLogin(c *fiber.Ctx) error {
 	}
 	a.audit(c, "monitor.reset_login", studentID, map[string]any{"sessions": n})
 	return apiOK(c, fiber.Map{"sessions": n})
+}
+
+// handleMonitorResetLoginAll menghapus sesi login semua peserta jadwal yang
+// dipantau (sesuai saringan jurusan/grup). Daftarnya dibaca di server karena
+// browser hanya memegang satu halaman.
+func (a *App) handleMonitorResetLoginAll(c *fiber.Ctx) error {
+	ctx := c.UserContext()
+	raw := c.FormValue("schedule_id")
+	scope, err := a.monitorScope(c, raw)
+	if err != nil {
+		if errors.Is(err, errBadSchedule) {
+			return apiErr(c, fiber.StatusBadRequest, "BAD_REQUEST", "Jadwal tidak valid")
+		}
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat jadwal berlangsung")
+	}
+	students, err := a.monitorStudents(c)
+	if err != nil {
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat filter")
+	}
+	ids, err := a.monitors.StudentIDs(ctx, scheduleIDs(scope), students)
+	if err != nil {
+		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat peserta")
+	}
+	done, failed := 0, 0
+	for _, id := range ids {
+		if _, err := a.examStore.DeleteStudentSessions(ctx, id.String()); err != nil {
+			a.log.Warn("reset login peserta gagal", "err", err, "student", id)
+			failed++
+			continue
+		}
+		done++
+	}
+	a.audit(c, "monitor.bulk_reset_login", raw, map[string]any{"done": done, "failed": failed})
+	return apiOK(c, fiber.Map{"done": done, "failed": failed})
 }
 
 // handleMonitorBroadcast mengirim pesan pengawas ke peserta satu jadwal, atau

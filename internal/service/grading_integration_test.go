@@ -256,7 +256,7 @@ func TestIntegrationCorrectionRejectsStaleAttempt(t *testing.T) {
 	check("kiriman yang sama", nil)
 	testExec(t, pool, "UPDATE exam_attempts SET status = 'graded' WHERE id = $1", f.attempt)
 	check("sudah dinilai", nil)
-	if err := NewMonitorService(q).ResetAttempt(ctx, f.attempt); err != nil {
+	if err := NewMonitorService(pool).ResetAttempt(ctx, f.attempt); err != nil {
 		t.Fatal(err)
 	}
 	check("setelah reset", ErrStaleReview)

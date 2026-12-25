@@ -15,7 +15,6 @@ import (
 
 	"nalar/internal/config"
 	"nalar/internal/db"
-	"nalar/internal/db/gen"
 	"nalar/internal/exam"
 	"nalar/internal/logx"
 	"nalar/internal/monitor"
@@ -65,7 +64,7 @@ func run() error {
 	store := exam.NewStore(rdb)
 	exams := service.NewExamService(pool, store)
 	// Auto-submit oleh worker ikut dikirim ke Monitor lewat Redis.
-	monitors := service.NewMonitorService(gen.New(pool))
+	monitors := service.NewMonitorService(pool)
 	exams.SetNotifier(func(ctx context.Context, ids []uuid.UUID) {
 		rows, err := monitors.Rows(ctx, ids)
 		if err != nil {

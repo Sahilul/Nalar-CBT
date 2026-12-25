@@ -713,13 +713,14 @@ batas, atau sisa waktu kurang dari 5 menit.
 |---|---|---|---|
 | GET | `/monitor` | monitor.view | Halaman |
 | GET | `/monitor/ws` | monitor.view | WebSocket, `?schedule_id=` ID atau `all` |
-| GET | `/monitor/snapshot` | monitor.view | `schedule_id` (ID atau `all`), `major_id`, `group_id` |
+| GET | `/monitor/snapshot` | monitor.view | Satu halaman peserta, lihat parameternya di bawah |
 | GET | `/monitor/messages` | monitor.view | `schedule_id` → `messages[]` |
 | POST | `/monitor/broadcast` | monitor.view | `schedule_id`, `message` |
 | POST | `/monitor/unblock` | monitor.reset | `attempt_id` |
 | POST | `/monitor/extend` | monitor.reset | `attempt_id`, `?minutes=` 1 sampai 240 |
 | POST | `/monitor/reset` | monitor.reset | `attempt_id`; jawaban dihapus |
 | POST | `/monitor/reset-login` | monitor.reset | `student_id` |
+| POST | `/monitor/reset-login-all` | monitor.reset | `schedule_id` (ID atau `all`); saringan `major_id` dan `group_id` di query string |
 | POST | `/monitor/stop-retake` | monitor.reset | `attempt_id` |
 | POST | `/monitor/force-finish` | monitor.finish | `attempt_id` |
 | POST | `/monitor/bulk/extend` | monitor.reset | JSON `targets[{schedule_id,student_id}]`, `minutes` |
@@ -735,30 +736,50 @@ Aksi massal dibatasi 2.000 peserta per permintaan dan menjawab `done`, `skipped`
 
 **Isi snapshot**
 
+Server menyaring, mengurutkan, dan memotong daftar; browser hanya memegang satu halaman.
+
+| Parameter | Isi |
+|---|---|
+| `schedule_id` | ID jadwal, atau `all` untuk semua yang berlangsung |
+| `jadwal` | Mempersempit tab dan tabel ke satu jadwal; kartu jadwal tetap semua |
+| `tab` | `all`, `attention`, `running`, `waiting`, `done` |
+| `q`, `room` | Cari nama atau nomor; nama ruang |
+| `sesi` | `open` (sesi yang dibuka), nama sesi, atau kosong untuk semua |
+| `major_id`, `group_id` | Jurusan dan grup |
+| `page`, `per` | Nomor halaman dan jumlah baris (bawaan 25) |
+| `opsi=1` | Menyertakan `options`: pilihan ruang dan sesi, serta jumlah peserta |
+
 ```json
 {
   "ok": true,
   "blur_limit": 3,
   "schedules": [{
     "id": "...", "name": "Matematika", "event_name": "PAS Ganjil",
+    "counts": { "attn": 1, "run": 29, "wait": 4, "done": 2 },
     "paused": false, "paused_at": null,
     "open_session_id": "...", "open_session": "Sesi 1",
     "sessions": [{ "id": "...", "name": "Sesi 1" }]
   }],
-  "snapshot": {
-    "total": 36, "part_total": 1, "by_status": { "in_progress": 30 },
-    "rows": [{
-      "schedule_id": "...", "student_id": "...", "attempt_id": "...",
-      "exam_no": "2026-001", "student_name": "...", "room_name": "Ruang 1",
-      "session_id": "...", "session_name": "Sesi 1",
-      "status": "in_progress", "current_part": 0, "part_total": 1,
-      "blur_count": 0, "blocked": false, "score": null,
-      "started_at": "...", "deadline_at": "...", "submitted_at": null, "updated_at": "...",
-      "try_no": 1, "retake_state": "", "ai_pending": false
-    }]
+  "page": 1, "per_page": 25, "matched": 36, "total": 36,
+  "tabs": { "all": 36, "attention": 1, "running": 30, "waiting": 4, "done": 2 },
+  "rows": [{
+    "schedule_id": "...", "student_id": "...", "attempt_id": "...",
+    "exam_no": "2026-001", "student_name": "...", "room_name": "Ruang 1",
+    "session_id": "...", "session_name": "Sesi 1",
+    "status": "in_progress", "current_part": 0, "part_total": 1,
+    "blur_count": 0, "blocked": false, "score": null,
+    "started_at": "...", "deadline_at": "...", "submitted_at": null, "updated_at": "...",
+    "try_no": 1, "retake_state": "", "ai_pending": false
+  }],
+  "options": {
+    "rooms": ["Ruang 1"], "sessions": ["Sesi 1"],
+    "reach": { "all": 36, "<id jadwal>": 36 }, "students": 36
   }
 }
 ```
+
+Di `counts` tiap peserta dihitung sekali. Di `tabs`, peserta yang perlu perhatian juga
+dihitung di tab statusnya. `matched` adalah jumlah baris yang cocok di semua halaman.
 
 `attempt_id` kosong bila peserta belum mulai. Kenali baris dari pasangan
 `schedule_id` + `student_id`, karena satu peserta bisa muncul di beberapa jadwal.
@@ -767,13 +788,15 @@ Aksi massal dibatasi 2.000 peserta per permintaan dan menjawab `done`, `skipped`
 
 | `type` | Yang dilakukan frontend |
 |---|---|
-| `snapshot` | Ganti seluruh data jadwal |
-| `row` | Perbarui satu baris dari `data` |
-| `refresh`, `attempt` | Ambil ulang `/monitor/snapshot` |
+| `row` | Perbarui baris itu dari `data` bila sedang tampil, lalu ambil ulang `/monitor/snapshot` |
+| `refresh` | Ambil ulang `/monitor/snapshot` |
 | `broadcast` | Pesan pengawas terkirim |
 
 Bila koneksi terputus: sambung ulang dengan jeda makin panjang, tampilkan statusnya
 ("Langsung" atau "Terputus, menyambung ulang..."), dan ambil snapshot tiap 20 detik.
+
+Pengambilan ulang karena pesan digabung: paling sering tiap 5 detik, dan lebih jarang bila
+server lambat menjawab. Tab browser yang tidak dilihat tidak mengambil apa pun.
 
 ### 7.9 Kartu ujian
 
