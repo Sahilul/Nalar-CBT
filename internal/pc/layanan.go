@@ -97,6 +97,7 @@ func Jalankan(ctx context.Context, f Folder, versi string, layar io.Writer) (err
 		log.Warn("port Redis masih dipakai, mencoba mengambil alih", "port", p.PortRedis)
 	}
 
+	f.buangSisaRedis()
 	rds := &Redis{
 		Exe: f.redisExe(), Dir: f.redis(), Log: filepath.Join(f.log(), "redis.log"),
 		Port: p.PortRedis, Password: p.SandiRedis, Logger: log,

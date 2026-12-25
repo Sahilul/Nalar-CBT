@@ -211,3 +211,33 @@ func TestPortBebas(t *testing.T) {
 		t.Fatalf("port %d yang baru dilepas dianggap terpakai", p)
 	}
 }
+
+func TestDataRedisKembaliUtuh(t *testing.T) {
+	f := Folder{Data: t.TempDir()}
+	aof := filepath.Join(f.redisData(), "appendonly.aof.1.incr.aof")
+	tulis(t, aof, "jawaban")
+	simpanan := filepath.Join(f.Data, "simpanan")
+	if err := f.simpanRedis(simpanan); err != nil {
+		t.Fatal(err)
+	}
+	tulis(t, aof, "versi baru")
+	if err := f.kembalikanRedis(simpanan); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(aof); err != nil || string(b) != "jawaban" {
+		t.Errorf("isi %q, err %v", b, err)
+	}
+	// Tanpa simpanan, data yang ada tidak boleh hilang.
+	if err := f.kembalikanRedis(filepath.Join(f.Data, "tidak-ada")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(aof); err != nil {
+		t.Error("data Redis terhapus padahal tidak ada simpanannya")
+	}
+	if err := f.kosongkanRedis(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f.redisData()); !os.IsNotExist(err) {
+		t.Error("data Redis belum dikosongkan")
+	}
+}

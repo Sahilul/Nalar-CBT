@@ -324,13 +324,13 @@ func (f Folder) pasangCadangan(ctx context.Context, p Pengaturan, berkas string)
 		kembalikan()
 		return p, fmt.Errorf("ganti media: %w", err)
 	}
+	// Kedua ganti nama dalam satu perintah berarti satu transaksi, jadi listrik
+	// yang mati di tengahnya tidak menyisakan PC tanpa database.
 	if err := p.jalankanSQL(ctx, "postgres",
 		"DROP DATABASE IF EXISTS nalar_lama WITH (FORCE)",
 		"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'nalar'",
-		"ALTER DATABASE nalar RENAME TO nalar_lama",
-		"ALTER DATABASE nalar_baru RENAME TO nalar",
+		"BEGIN; ALTER DATABASE nalar RENAME TO nalar_lama; ALTER DATABASE nalar_baru RENAME TO nalar; COMMIT",
 	); err != nil {
-		_ = p.jalankanSQL(ctx, "postgres", "ALTER DATABASE nalar_lama RENAME TO nalar")
 		kembalikan()
 		return p, err
 	}
@@ -339,10 +339,55 @@ func (f Folder) pasangCadangan(ctx context.Context, p Pengaturan, berkas string)
 		return p, err
 	}
 	// Login dan jawaban sementara milik database lama tidak berlaku lagi.
-	_ = os.RemoveAll(filepath.Join(f.redis(), "appendonlydir"))
+	if err := f.kosongkanRedis(); err != nil {
+		return p, fmt.Errorf("kosongkan Redis: %w", err)
+	}
 	_ = os.RemoveAll(lama)
 	_ = p.jalankanSQL(ctx, "postgres", "DROP DATABASE IF EXISTS nalar_lama WITH (FORCE)")
 	return p, nil
+}
+
+// redisData menyimpan login dan jawaban yang belum dipindahkan ke database.
+func (f Folder) redisData() string { return filepath.Join(f.redis(), "appendonlydir") }
+
+// simpanRedis menyalin data Redis ke dir. Redis harus sudah mati.
+func (f Folder) simpanRedis(dir string) error {
+	if _, err := os.Stat(f.redisData()); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return os.CopyFS(dir, os.DirFS(f.redisData()))
+}
+
+// kembalikanRedis memasang lagi salinan dari simpanRedis.
+func (f Folder) kembalikanRedis(dir string) error {
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err := f.kosongkanRedis(); err != nil {
+		return err
+	}
+	return os.CopyFS(f.redisData(), os.DirFS(dir))
+}
+
+const redisDibuang = "dibuang-"
+
+// kosongkanRedis mengganti nama folder data Redis lalu menghapusnya. Isinya
+// dibuat Cygwin dengan izin sendiri dan bisa menolak dihapus admin; sisanya
+// dibuang layanan Nalar saat menyala.
+func (f Folder) kosongkanRedis() error {
+	buang := filepath.Join(f.redis(), redisDibuang+time.Now().Format("20060102-150405.000"))
+	if err := os.Rename(f.redisData(), buang); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	_ = os.RemoveAll(buang)
+	return nil
+}
+
+func (f Folder) buangSisaRedis() {
+	sisa, _ := filepath.Glob(filepath.Join(f.redis(), redisDibuang+"*"))
+	for _, d := range sisa {
+		_ = os.RemoveAll(d)
+	}
 }
 
 const (

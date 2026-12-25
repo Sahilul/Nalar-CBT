@@ -281,11 +281,19 @@ func (f Folder) Pulihkan(ctx context.Context, berkas string, paksa bool) (aman s
 	if err := p.tahanBilaUjian(ctx, paksa); err != nil {
 		return "", err
 	}
-	if aman, err = f.Cadangkan(ctx, labelPulih); err != nil {
-		return "", fmt.Errorf("cadangan pengaman gagal, data tidak diubah: %w", err)
-	}
+	// Dimatikan sebelum dicadangkan, supaya jawaban yang masuk belakangan tidak
+	// tertinggal bila data lama harus dikembalikan.
 	if err := hentikanLayanan(ctx, layananNalar); err != nil {
-		return aman, err
+		return "", err
+	}
+	redisLama := filepath.Join(f.Data, "redis-sebelum-pulih")
+	_ = os.RemoveAll(redisLama)
+	defer func() { _ = os.RemoveAll(redisLama) }()
+	if aman, err = f.Cadangkan(ctx, labelPulih); err == nil {
+		err = f.simpanRedis(redisLama)
+	}
+	if err != nil {
+		return "", errors.Join(fmt.Errorf("cadangan pengaman gagal, data tidak diubah: %w", err), f.Mulai(ctx))
 	}
 	baru, err := f.pasangCadangan(ctx, p, berkas)
 	if err != nil {
@@ -293,7 +301,11 @@ func (f Folder) Pulihkan(ctx context.Context, berkas string, paksa bool) (aman s
 	}
 	if err := f.Mulai(ctx); err != nil {
 		_ = hentikanLayanan(ctx, layananNalar)
-		if _, e := f.pasangCadangan(ctx, baru, aman); e != nil {
+		_, e := f.pasangCadangan(ctx, baru, aman)
+		if e == nil {
+			e = f.kembalikanRedis(redisLama)
+		}
+		if e != nil {
 			return aman, errors.Join(err, fmt.Errorf("data sebelumnya ada di %s: %w", aman, e))
 		}
 		return aman, errors.Join(fmt.Errorf("cadangan itu tidak bisa dijalankan versi ini, data yang lama dikembalikan: %w", err), f.Mulai(ctx))
@@ -312,8 +324,10 @@ type versiLama struct {
 
 func (f Folder) catatanLama() string { return filepath.Join(f.versiLama(), "catatan.json") }
 
-// SebelumGanti dipanggil installer sebelum menimpa program: mencadangkan data,
-// menyimpan program lama, lalu mematikan semua layanan.
+func (f Folder) redisLama() string { return filepath.Join(f.versiLama(), "redis") }
+
+// SebelumGanti dipanggil installer sebelum menimpa program: mematikan Nalar,
+// mencadangkan data, menyimpan program lama, lalu mematikan database.
 func (f Folder) SebelumGanti(ctx context.Context, paksa bool) error {
 	p, err := f.baca()
 	if errors.Is(err, os.ErrNotExist) {
@@ -322,34 +336,51 @@ func (f Folder) SebelumGanti(ctx context.Context, paksa bool) error {
 	if err != nil {
 		return err
 	}
-	if err := p.tahanBilaUjian(ctx, paksa); err != nil {
+	if err := f.Berhenti(ctx, paksa, false); err != nil {
 		return err
 	}
 	_ = os.RemoveAll(f.versiLama())
-	_, adaProgram := os.Stat(f.nalar())
-	if f.dbAda() && adaProgram == nil && keadaanLayanan(layananDB) != KeadaanKosong {
-		berkas, err := f.Cadangkan(ctx, labelUpdate)
-		if err != nil {
+	if f.bisaKembali(ctx, p) {
+		if err := f.simpanVersiLama(ctx); err != nil {
+			_ = os.RemoveAll(f.versiLama())
 			return fmt.Errorf("cadangan sebelum update gagal: %w", err)
 		}
-		sisakan(f.cadangan(), labelUpdate, 5)
-		if err := os.MkdirAll(f.versiLama(), 0o750); err != nil {
-			return err
-		}
-		for _, n := range berkasProgram {
-			if err := salin(filepath.Join(f.Program, n), filepath.Join(f.versiLama(), n)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("simpan program lama: %w", err)
-			}
-		}
-		b, err := json.Marshal(versiLama{Cadangan: berkas})
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(f.catatanLama(), b, 0o600); err != nil {
+	}
+	return hentikanLayanan(ctx, layananDB)
+}
+
+// bisaKembali bernilai false bila pemasangan lama sudah rusak. Memasang ulang
+// justru memperbaikinya, jadi tidak boleh tertahan karena tidak bisa
+// dicadangkan.
+func (f Folder) bisaKembali(ctx context.Context, p Pengaturan) bool {
+	if _, err := os.Stat(f.nalar()); err != nil || !f.dbAda() {
+		return false
+	}
+	return mulaiLayanan(ctx, layananDB) == nil && p.tungguDB(ctx, time.Minute) == nil
+}
+
+func (f Folder) simpanVersiLama(ctx context.Context) error {
+	berkas, err := f.Cadangkan(ctx, labelUpdate)
+	if err != nil {
+		return err
+	}
+	sisakan(f.cadangan(), labelUpdate, 5)
+	if err := os.MkdirAll(f.versiLama(), 0o750); err != nil {
+		return err
+	}
+	for _, n := range berkasProgram {
+		if err := salin(filepath.Join(f.Program, n), filepath.Join(f.versiLama(), n)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
-	return f.Berhenti(ctx, true, true)
+	if err := f.simpanRedis(f.redisLama()); err != nil {
+		return err
+	}
+	b, err := json.Marshal(versiLama{Cadangan: berkas})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(f.catatanLama(), b, 0o600)
 }
 
 // Siapkan dipanggil installer setelah berkas program terpasang, baik pasang
@@ -406,6 +437,9 @@ func (f Folder) kembali(ctx context.Context, lama versiLama) error {
 		return err
 	}
 	if _, err := f.pasangCadangan(ctx, p, lama.Cadangan); err != nil {
+		return err
+	}
+	if err := f.kembalikanRedis(f.redisLama()); err != nil {
 		return err
 	}
 	if err := f.Mulai(ctx); err != nil {

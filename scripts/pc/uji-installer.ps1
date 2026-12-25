@@ -25,6 +25,7 @@ function Simulasi {
   if ($LASTEXITCODE -ne 0) { throw $keluar }
   $keluar.Trim()
 }
+function UkuranRedis { [long](Get-ChildItem "$data\redis\appendonlydir" -File | Measure-Object Length -Sum).Sum }
 function Pastikan($syarat, $pesan) { if (-not $syarat) { throw $pesan } }
 function Potret($nama) {
   if (-not $Gambar) { return }
@@ -74,7 +75,8 @@ Langkah 'Akun dan izin' {
   $dengar = Get-NetTCPConnection -State Listen | Where-Object { (Get-Process -Id $_.OwningProcess).Name -in 'postgres', 'redis-server' }
   Pastikan (-not ($dengar | Where-Object { $_.LocalAddress -notin '127.0.0.1', '::1' })) 'database atau Redis terbuka ke jaringan'
   Pastikan (Get-NetFirewallRule -DisplayName 'Nalar CBT') 'aturan firewall tidak ada'
-  'layanan memakai akun sendiri, database dan Redis hanya di PC ini'
+  $aof = (& icacls "$data\redis\appendonlydir") -join ' '
+  "layanan memakai akun sendiri, database dan Redis hanya di PC ini. Izin data Redis: $aof"
 }
 Langkah 'Setup awal lewat browser' { Simulasi setup }
 Langkah 'Panel' {
@@ -106,14 +108,19 @@ Langkah 'Update' {
   "$k. $(Simulasi -siswa 40 periksa)"
 }
 Langkah 'Update yang gagal kembali ke versi lama' {
+  $redis = UkuranRedis
   $k = Pasang 'rusak' @(10)
   $s = Status
+  Pastikan ((UkuranRedis) -ge $redis) "data Redis tidak kembali: $(UkuranRedis) dari $redis byte"
   Pastikan ($s.sehat -and $s.versi -eq 'uji-2') "versi $($s.versi), sehat $($s.sehat), $($s.masalah)"
   "$k. $(Simulasi -siswa 40 periksa)"
 }
 Langkah 'Pulihkan cadangan' {
+  $redis = UkuranRedis
   $aman = Nalar pulihkan $cadangan
   Pastikan (Status).sehat 'tidak menyala setelah dipulihkan'
+  Pastikan ((UkuranRedis) -lt $redis / 2) "data Redis lama masih ada: $(UkuranRedis) dari $redis byte"
+  Pastikan (-not (Test-Path "$data\redis\dibuang-*")) 'sisa data Redis tidak dibersihkan'
   "$(Simulasi -siswa 40 periksa). Cadangan pengaman $([IO.Path]::GetFileName($aman))"
 }
 Langkah 'Berkas bukan cadangan ditolak' {
