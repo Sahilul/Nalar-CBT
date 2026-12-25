@@ -452,6 +452,12 @@ func (f Folder) siapkan(ctx context.Context, lapor func(string)) error {
 	for _, n := range berkasProgram {
 		_ = os.Remove(filepath.Join(f.Program, n+".gagal"))
 	}
+	// Akun layanan baru dikenal Windows setelah layanannya terdaftar, dan izin
+	// folder memakai akun itu.
+	lapor("Mendaftarkan layanan Windows")
+	if err := f.pasangLayanan(ctx); err != nil {
+		return err
+	}
 	lapor("Menyiapkan folder data")
 	if err := f.siapkanFolder(ctx); err != nil {
 		return err
@@ -484,10 +490,6 @@ func (f Folder) siapkan(ctx context.Context, lapor func(string)) error {
 		}
 	}
 	if err := f.aturDB(p); err != nil {
-		return err
-	}
-	lapor("Mendaftarkan layanan Windows")
-	if err := f.pasangLayanan(ctx); err != nil {
 		return err
 	}
 	lapor("Menyalakan database")
