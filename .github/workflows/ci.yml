@@ -3,6 +3,11 @@ name: CI
 on:
   push:
     branches: [main]
+    # CI yang lulus di main memicu Rilis. Perubahan halaman situs saja tidak
+    # perlu membuat rilis aplikasi baru.
+    paths-ignore:
+      - "situs/**"
+      - ".github/workflows/situs.yml"
   pull_request:
 
 env:
