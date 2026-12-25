@@ -27,6 +27,11 @@ function Simulasi {
 }
 function UkuranRedis { [long](Get-ChildItem "$data\redis\appendonlydir" -File | Measure-Object Length -Sum).Sum }
 function Pastikan($syarat, $pesan) { if (-not $syarat) { throw $pesan } }
+function Simpan($teks) {
+  if (-not $Gambar) { return }
+  New-Item -ItemType Directory -Force $Gambar | Out-Null
+  Set-Content "$Gambar\hasil.txt" $teks
+}
 function Potret($nama) {
   if (-not $Gambar) { return }
   try {
@@ -48,6 +53,8 @@ function Langkah($nama, [scriptblock]$isi) {
     Get-ChildItem "$data\db\log" -ErrorAction SilentlyContinue | ForEach-Object { $pesan += "`n--- $($_.Name)`n" + ((Get-Content $_.FullName -Tail 15) -join "`n") }
     $sebelum = $ringkas -join "`n"
     Write-Host "$sebelum`n$pesan"
+    Potret 'gagal'
+    Simpan "GAGAL`n$sebelum`n$pesan"
     Write-Host "::error title=Uji installer::$("$sebelum`n$pesan".Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
     exit 1
   }
@@ -168,4 +175,5 @@ Langkah 'Lepas beserta data' {
   'bersih'
 }
 $teks = $ringkas -join "`n"
+Simpan "LULUS`n$teks"
 Write-Host "::notice title=Uji installer::$($teks.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"

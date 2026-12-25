@@ -5,6 +5,10 @@ on:
     branches: [varian-pc]
   workflow_call:
 
+concurrency:
+  group: pc-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   GO_VERSION: "1.26"
 
@@ -198,5 +202,5 @@ jobs:
           git checkout --orphan $cabang
           git rm -rfq --cached .
           git add -f gambar
-          git commit -qm 'Gambar uji panel'
+          git commit -qm 'Hasil uji ${{ github.sha }}'
           git push -fq origin $cabang
