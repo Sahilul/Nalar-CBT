@@ -16,19 +16,19 @@ namespace Nalar.Pengelola
 
         private readonly Label keadaan = Buat.Teks("Memeriksa…", 14f, FontStyle.Bold);
         private readonly Label rincian = Buat.Teks("", 10f, FontStyle.Regular, Warna.Abu);
-        private readonly Panel lampu = new Panel { Width = 12, Margin = new Padding(0, 0, 12, 0), Dock = DockStyle.Fill, BackColor = Warna.Kotak };
+        private readonly Panel lampu = new Panel { Size = new Size(14, 14), Margin = new Padding(0, 7, 6, 0), BackColor = Warna.Kotak };
         private readonly TextBox alamat = new TextBox
         {
             ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Color.White, ForeColor = Warna.Tinta,
-            Font = new Font("Consolas", 20f, FontStyle.Bold), Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 8),
+            Font = new Font("Consolas", 20f, FontStyle.Bold), Dock = DockStyle.Fill, Margin = new Padding(Buat.TepiTeks, 4, 0, 8),
             AccessibleName = "Alamat untuk siswa",
         };
         private readonly PictureBox qr = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(170, 170), Margin = new Padding(16, 0, 0, 0), AccessibleName = "QR alamat untuk siswa" };
-        private readonly ComboBox jaringan = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330, Margin = new Padding(0, 0, 0, 8), AccessibleName = "Jaringan yang dipakai siswa" };
+        private readonly ComboBox jaringan = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330, Margin = new Padding(Buat.TepiTeks, 0, 0, 10), AccessibleName = "Jaringan yang dipakai siswa" };
         private readonly Label judulJaringan = Buat.Teks("PC ini tersambung ke beberapa jaringan. Pilih yang dipakai siswa:", 10f, FontStyle.Regular, Warna.Abu);
         private readonly Label cadangan = Buat.Teks("");
         private readonly Label salinan = Buat.Teks("", 10f, FontStyle.Regular, Warna.Abu);
-        private readonly CheckBox tidur = new CheckBox { Text = "Cegah PC tidur sendiri selama Nalar menyala", AutoSize = true, Margin = new Padding(0, 0, 0, 8) };
+        private readonly CheckBox tidur = new CheckBox { Text = "Cegah PC tidur sendiri selama Nalar menyala", AutoSize = true, Margin = new Padding(Buat.TepiTeks, 0, 0, 8) };
         private readonly Label versi = Buat.Teks("", 10f, FontStyle.Regular, Warna.Abu);
         private readonly Button daya, ulang, admin, salinAlamat;
         private readonly Label sibuk = Buat.Teks("", 10f);
@@ -48,8 +48,8 @@ namespace Nalar.Pengelola
             AutoScaleDimensions = new SizeF(96f, 96f);
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(620, 520);
-            ClientSize = new Size(740, 690);
+            MinimumSize = new Size(740, 480);
+            ClientSize = new Size(740, 680);
             using (var s = typeof(Utama).Assembly.GetManifestResourceStream("nalar.ico"))
                 if (s != null) Icon = new Icon(s);
 
@@ -58,11 +58,10 @@ namespace Nalar.Pengelola
             ulang = Buat.Tombol("Nyalakan ulang", async (s, e) => await Ulangi());
             salinAlamat = Buat.Tombol("Salin alamat", (s, e) => SalinTeks(alamat.Text, salinAlamat));
 
-            var kepala = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14) };
-            kepala.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            kepala.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            kepala.Controls.Add(lampu, 0, 0);
-            kepala.Controls.Add(Buat.Kolom(keadaan, rincian, Buat.Baris(admin, daya, ulang)), 1, 0);
+            rincian.Margin = new Padding(0, 0, 0, 10);
+            salinan.Margin = new Padding(0, 0, 0, 10);
+            var kepala = Buat.Kolom(Buat.Baris(lampu, keadaan), rincian, Buat.Baris(admin, daya, ulang));
+            kepala.Margin = new Padding(0, 0, 0, 8);
 
             var untukSiswa = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill, Margin = Padding.Empty };
             untukSiswa.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -171,7 +170,7 @@ namespace Nalar.Pengelola
 
             var daftar = (baru.jaringan ?? new List<Jaringan>()).ToArray();
             var pilihan = daftar.FirstOrDefault(j => baru.alamat != null && new Uri(baru.alamat).Host == j.ip);
-            bool banyak = daftar.Count(j => !j.@virtual) > 1 || (pilihan != null && pilihan.@virtual);
+            bool banyak = daftar.Length > 1 && (daftar.Count(j => !j.@virtual) > 1 || (pilihan != null && pilihan.@virtual));
             judulJaringan.Visible = jaringan.Visible = banyak;
             if (!jaringan.DroppedDown && !jaringan.Items.Cast<Jaringan>().Select(j => j.ToString()).SequenceEqual(daftar.Select(j => j.ToString())))
             {

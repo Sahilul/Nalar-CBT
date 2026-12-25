@@ -225,7 +225,7 @@ func (u *uji) kirim(c *http.Client, metode, alamat string, badan any, batas time
 		return jawaban{}, err
 	}
 	akhir := errors.New("waktu habis")
-	for time.Now().Before(batas) {
+	for ulang := false; time.Now().Before(batas); ulang = true {
 		kode, teks, err := minta(c, metode, u.situs+"/api/peserta/"+alamat, "application/json", bytes.NewReader(b))
 		var j jawaban
 		if err == nil && json.Unmarshal([]byte(teks), &j) == nil && j.OK {
@@ -234,6 +234,9 @@ func (u *uji) kirim(c *http.Client, metode, alamat string, badan any, batas time
 		switch {
 		case err != nil:
 			akhir = err
+		// Kiriman sebelumnya sudah tersimpan, hanya balasannya yang hilang.
+		case ulang && j.Code == "STALE":
+			return j, nil
 		case j.Code == "QUEUED":
 			time.Sleep(time.Duration(max(j.WaitMS, 200)) * time.Millisecond)
 			continue

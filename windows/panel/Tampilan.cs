@@ -56,9 +56,14 @@ namespace Nalar.Pengelola
             return b;
         }
 
+        /// <summary>Jarak kiri bawaan teks Label, dipakai supaya kontrol lain rata dengannya.</summary>
+        public const int TepiTeks = 3;
+
+        // Tidak melipat: tinggi baris yang melipat dihitung sebelum lebarnya
+        // diketahui dan menyisakan ruang kosong. Lebar minimum jendela cukup.
         public static FlowLayoutPanel Baris(params Control[] isi)
         {
-            var p = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = Padding.Empty, Dock = DockStyle.Fill };
+            var p = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(TepiTeks, 0, 0, 0) };
             p.Controls.AddRange(isi);
             return p;
         }
@@ -80,7 +85,7 @@ namespace Nalar.Pengelola
         {
             var p = Kolom();
             p.Padding = new Padding(0, 12, 0, 6);
-            p.Paint += (s, e) => { using (var pena = new Pen(Warna.Garis)) e.Graphics.DrawLine(pena, 0, 0, p.Width, 0); };
+            p.Paint += (s, e) => { using (var pena = new Pen(Warna.Garis)) e.Graphics.DrawLine(pena, TepiTeks, 0, p.Width, 0); };
             p.Controls.Add(Teks(judul, 12f, FontStyle.Bold));
             foreach (var c in isi) p.Controls.Add(c);
             return p;

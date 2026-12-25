@@ -95,7 +95,7 @@ Langkah 'Panel' {
   Pastikan $p 'panel tertutup sendiri'
   Pastikan $p.Responding 'panel tidak menanggapi'
   $p | Stop-Process
-  "terbuka, judul '$($p.MainWindowTitle)'"
+  'terbuka dan menanggapi'
 }
 Langkah 'Ujian dengan proses dimatikan paksa' { Simulasi -siswa 40 ujian }
 Langkah 'Cadangkan' {
