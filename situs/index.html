@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nalar CBT, aplikasi ujian sekolah di server sendiri</title>
+<meta name="description" content="Aplikasi ujian berbasis komputer untuk sekolah. Siswa mengerjakan dari browser HP atau laptop, pengawas memantau langsung. Dipasang di server sendiri dengan satu perintah.">
+<link rel="canonical" href="https://nalarcbt.id/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="id_ID">
+<meta property="og:url" content="https://nalarcbt.id/">
+<meta property="og:title" content="Nalar CBT, aplikasi ujian sekolah di server sendiri">
+<meta property="og:description" content="Siswa mengerjakan dari browser HP atau laptop, pengawas memantau langsung. Dipasang dengan satu perintah.">
+<meta property="og:image" content="https://nalarcbt.id/gambar/bagikan.jpg">
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="gambar/logo.svg" type="image/svg+xml">
+<link rel="preload" href="huruf/atkinson-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="gaya.css">
+<script src="skrip.js" defer></script>
+</head>
+<body>
+<a class="lompat" href="#isi">Langsung ke isi</a>
+
+<header class="kop">
+  <div class="kop-isi">
+    <a class="merek" href="#atas"><img src="gambar/logo.svg" width="40" height="40" alt=""><span>Nalar CBT</span></a>
+    <nav class="kop-nav" id="menu" aria-label="Utama">
+      <a href="#alur">Cara kerja</a>
+      <a href="#tipe">Tipe soal</a>
+      <a href="#server">Ukuran server</a>
+      <a href="https://github.com/Sahilul/Nalar-CBT/blob/main/docs/PANDUAN-PENGGUNA.md">Panduan</a>
+      <a href="https://github.com/Sahilul/Nalar-CBT">GitHub</a>
+    </nav>
+    <a class="tb tb-kecil" href="#pasang">Pasang<span>&nbsp;Nalar</span></a>
+    <button type="button" class="tb tb-kecil tb-garis kop-menu" aria-expanded="false" aria-controls="menu">Menu</button>
+  </div>
+</header>
+
+<main id="isi">
+
+<section class="buka tepi" id="atas" aria-labelledby="judul">
+  <div class="lebar buka-teks">
+    <h1 id="judul">Ujian sekolah di server milik sendiri</h1>
+    <p class="pengantar">Siswa mengerjakan dari browser HP atau laptop, dan pengawas memantau langsung. Sekolah mana pun boleh memasang Nalar CBT tanpa biaya lisensi.</p>
+    <div class="aksi">
+      <a class="tb tb-terang" href="#pasang">Pasang di server</a>
+      <a class="tb tb-luar" href="https://github.com/Sahilul/Nalar-CBT">Lihat kode di GitHub</a>
+    </div>
+  </div>
+
+  <div class="lebar panggung">
+    <section class="kartu kartu-pantau" aria-labelledby="pantau-j">
+      <div class="kartu-kepala">
+        <h2 id="pantau-j">Monitor peserta</h2>
+        <p class="kartu-ket">Yang dilihat pengawas</p>
+      </div>
+      <div class="kursi" id="kursi" aria-hidden="true"></div>
+      <ul class="kunci" id="kunci" aria-live="off">
+        <li><i class="titik t-jalan"></i><b data-n="jalan">18</b> mengerjakan</li>
+        <li><i class="titik"></i><b data-n="belum">1</b> belum mulai</li>
+        <li><i class="titik t-selesai"></i><b data-n="selesai">5</b> selesai</li>
+      </ul>
+      <dl class="baris-kamu">
+        <div><dt>Peserta</dt><dd>Kamu</dd></div>
+        <div><dt>Status</dt><dd id="p-status" class="st">Belum mulai</dd></div>
+        <div><dt>Keluar layar</dt><dd id="p-keluar">0 kali</dd></div>
+        <div><dt>Sisa waktu</dt><dd id="p-sisa" class="mono">5:00</dd></div>
+      </dl>
+    </section>
+
+    <div class="hp" id="hp">
+      <div class="hp-layar">
+        <div class="uj" id="uj">
+          <div class="uj-atas">
+            <div>
+              <h2>Contoh ujian</h2>
+              <p class="simpan"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span id="uj-simpan">Tersimpan otomatis</span></p>
+            </div>
+            <div class="waktu" id="uj-waktu" role="timer" aria-label="Sisa waktu">5:00</div>
+          </div>
+          <div class="nomor" id="uj-nomor" aria-hidden="true"><i class="is-buka"></i><i></i><i></i><i></i><i></i></div>
+          <div class="uj-soal">
+            <div class="uj-kepala"><span class="no" id="uj-no">1</span><p>Pilih satu jawaban</p></div>
+            <fieldset id="uj-form">
+              <legend id="uj-teks">Hasil dari 12 × 8 adalah …</legend>
+              <div id="uj-opsi">
+                <label class="opt"><input type="radio" name="jawab" value="0"><span class="bulat">A</span><span>86</span></label>
+                <label class="opt"><input type="radio" name="jawab" value="1"><span class="bulat">B</span><span>96</span></label>
+                <label class="opt"><input type="radio" name="jawab" value="2"><span class="bulat">C</span><span>98</span></label>
+                <label class="opt"><input type="radio" name="jawab" value="3"><span class="bulat">D</span><span>106</span></label>
+              </div>
+            </fieldset>
+          </div>
+          <div class="pindah">
+            <button type="button" id="uj-prev" aria-label="Soal sebelumnya" disabled><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <button type="button" id="uj-ragu" aria-pressed="false">Ragu-ragu</button>
+            <button type="button" id="uj-next" class="lanjut">Berikutnya</button>
+          </div>
+        </div>
+        <div class="fin" id="fin" hidden>
+          <h2 id="fin-j" tabindex="-1">Ujian selesai</h2>
+          <p id="fin-teks"></p>
+          <h3>Nilaimu</h3>
+          <div id="fin-nilai"></div>
+          <button type="button" class="tb" id="fin-ulang">Kerjakan ulang</button>
+        </div>
+      </div>
+    </div>
+
+    <section class="kartu kartu-hasil" aria-labelledby="hasil-j">
+      <div class="kartu-kepala">
+        <h2 id="hasil-j">Hasil ujian</h2>
+        <p class="kartu-ket">Yang dilihat guru</p>
+      </div>
+      <dl class="angka">
+        <div><dt>selesai dinilai</dt><dd id="h-n">5</dd></div>
+        <div><dt>rata-rata</dt><dd id="h-rata" class="is-tinta">72</dd></div>
+      </dl>
+      <div class="sebaran" id="sebaran" role="img" aria-label="Sebaran nilai peserta"></div>
+      <p class="kartu-kaki" id="h-kamu">Nilaimu masuk setelah dikumpulkan.</p>
+    </section>
+  </div>
+  <p class="lebar panggung-ket">Coba jawab soal di HP itu. Panel pengawas dan guru ikut berubah, dan pindah tab sebentar pun tercatat. Siswa lain di panel adalah data contoh.</p>
+</section>
+
+<section class="cerita" id="cerita" aria-labelledby="cerita-j">
+  <div class="cerita-layar tepi">
+    <h2 id="cerita-j">Masih dikoreksi manual?</h2>
+    <ul class="slip">
+      <li>Fotokopi soal sampai sore</li>
+      <li>Koreksi dibawa pulang</li>
+      <li>Lembar jawaban tercecer</li>
+      <li>Nilai diketik ulang ke Excel</li>
+      <li>Soal susulan dicetak lagi</li>
+      <li>Nilai keluar minggu depan</li>
+    </ul>
+    <div class="kisi" id="kisi" aria-hidden="true"></div>
+    <div class="akhir">
+      <p class="akhir-kiri">Kumpulkan,</p>
+      <div class="hp hp-mini" role="img" aria-label="Layar siswa setelah ujian: nilai 85, dikumpulkan pukul 09.12">
+        <div class="hp-layar" aria-hidden="true">
+          <div class="fin">
+            <p class="fin-h">Ujian selesai</p>
+            <p>Terima kasih sudah mengerjakan dengan jujur.</p>
+            <p class="fin-h3">Nilaimu</p>
+            <div class="fin-jajar">
+              <div data-nilai="85"></div>
+              <dl class="fakta"><dt>Ujian</dt><dd>Matematika</dd><dt>Dikumpulkan</dt><dd>Pukul 09.12</dd><dt>Batas lulus</dt><dd>75</dd></dl>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="akhir-kanan">nilai keluar.</p>
+      <p class="akhir-ket">Uraian dan Setuju/Tidak menunggu koreksi. 13 tipe soal lainnya dinilai otomatis.</p>
+    </div>
+  </div>
+</section>
+
+<section class="alur tepi" id="alur" aria-labelledby="alur-j">
+  <div class="lebar">
+    <h2 id="alur-j">Dari bank soal sampai ledger nilai</h2>
+    <div class="alur-isi">
+      <ol class="langkah">
+        <li data-langkah="0">
+          <h3>Guru menulis soal</h3>
+          <p>Soal ditulis di aplikasi, atau di Word memakai templat yang bisa diunduh. Nomor yang salah format ditunjukkan letaknya sebelum disimpan.</p>
+          <figure><img src="gambar/soal.webp" width="1440" height="900" loading="lazy" alt="Editor soal pilihan ganda dengan daftar nomor di sebelah kanan"></figure>
+        </li>
+        <li data-langkah="1">
+          <h3>Pengawas memantau ruang ujian</h3>
+          <p>Status setiap siswa terlihat langsung. Dari layar yang sama pengawas menambah waktu, menjeda ujian, membuka blokir, atau mengirim pesan ke siswa.</p>
+          <figure class="polos"><img src="gambar/sampul.webp" width="1920" height="1120" loading="lazy" alt="Halaman Monitor peserta di laptop dan layar ujian siswa di HP"></figure>
+        </li>
+        <li data-langkah="2">
+          <h3>Uraian dikoreksi per soal</h3>
+          <p>Guru membaca jawaban satu soal berurutan dan mengetik nilainya. Koreksi AI dari penyedia pilihan sekolah bisa dinyalakan, dan nilai dari guru selalu yang dipakai.</p>
+          <figure><img src="gambar/koreksi.webp" width="1440" height="900" loading="lazy" alt="Halaman Koreksi dengan soal, jawaban rujukan, dan kotak nilai untuk tiap siswa"></figure>
+        </li>
+        <li data-langkah="3">
+          <h3>Nilai diunduh ke Excel</h3>
+          <p>Hasil ujian dan ledger bisa diunduh. Siswa di bawah KKM bisa langsung mengulang dengan urutan soal yang diacak lagi.</p>
+          <figure><img src="gambar/hasil.webp" width="1440" height="900" loading="lazy" alt="Halaman Hasil ujian dengan rata-rata, sebaran nilai, dan daftar peserta"></figure>
+        </li>
+      </ol>
+      <div class="alur-layar" id="alur-layar"></div>
+    </div>
+  </div>
+</section>
+
+<section class="tipe tepi" id="tipe" aria-labelledby="tipe-j">
+  <div class="lebar tipe-isi">
+    <div class="tipe-kiri">
+      <h2 id="tipe-j">15 tipe soal, dari pilihan ganda sampai label gambar</h2>
+      <fieldset class="tipe-daftar" id="tipe-daftar">
+        <legend>Pilih nomor untuk melihat contohnya</legend>
+      </fieldset>
+    </div>
+    <div class="lembar" id="lembar" aria-live="polite">
+      <article data-tipe="Pilihan ganda">
+        <p class="tanya">Planet yang paling dekat dengan Matahari adalah …</p>
+        <ul class="c-opsi"><li><b>A</b>Venus</li><li class="on"><b>B</b>Merkurius</li><li><b>C</b>Mars</li><li><b>D</b>Bumi</li></ul>
+      </article>
+      <article data-tipe="Uraian">
+        <p class="tanya">Jelaskan mengapa air laut terasa asin.</p>
+        <p class="c-tulis">Air hujan melarutkan garam mineral dari batuan, lalu sungai membawanya ke laut. Air laut menguap, tetapi garamnya tertinggal.</p>
+        <p class="c-ket">Siswa juga bisa memotret jawaban di kertas bila sekolah mengizinkan.</p>
+      </article>
+      <article data-tipe="Listening">
+        <div class="c-rekam"><svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg><p><b>Putar rekaman</b>Sisa putar 2 dari 2</p></div>
+        <p class="tanya">Where does the conversation take place?</p>
+        <ul class="c-opsi"><li><b>A</b>At a library</li><li class="on"><b>B</b>At a train station</li><li><b>C</b>At a restaurant</li></ul>
+      </article>
+      <article data-tipe="Pilihan ganda kompleks">
+        <p class="tanya">Manakah yang termasuk bilangan prima?</p>
+        <ul class="c-opsi c-kotak"><li class="on"><b>A</b>2</li><li><b>B</b>9</li><li class="on"><b>C</b>11</li><li><b>D</b>15</li></ul>
+        <p class="c-ket">2 jawaban dipilih</p>
+      </article>
+      <article data-tipe="Menjodohkan">
+        <p class="tanya">Pasangkan provinsi dengan ibu kotanya.</p>
+        <dl class="c-pasang"><dt>Jawa Barat</dt><dd>Bandung</dd><dt>Bali</dt><dd>Denpasar</dd><dt>Sumatera Utara</dt><dd>Medan</dd></dl>
+      </article>
+      <article data-tipe="Isian singkat">
+        <p class="tanya">Berapa hasil 15% dari 200?</p>
+        <p class="c-isian mono">30</p>
+        <p class="c-ket">Guru boleh menulis beberapa kunci untuk satu soal.</p>
+      </article>
+      <article data-tipe="Mengurutkan">
+        <p class="tanya">Urutkan tahap daur air.</p>
+        <ol class="c-urut"><li><b>1</b>Penguapan</li><li><b>2</b>Pengembunan</li><li><b>3</b>Hujan</li><li><b>4</b>Peresapan ke tanah</li></ol>
+      </article>
+      <article data-tipe="Benar/Salah">
+        <p class="tanya">Tentukan benar atau salah.</p>
+        <ul class="c-bs"><li>Segitiga punya tiga sisi<span><b class="on">B</b><b>S</b></span></li><li>Paus adalah ikan<span><b>B</b><b class="on">S</b></span></li><li>Air mendidih pada 50 °C<span><b>B</b><b class="on">S</b></span></li></ul>
+      </article>
+      <article data-tipe="Setuju/Tidak">
+        <p class="tanya">Pekerjaan rumah sebaiknya dihapus.</p>
+        <p class="c-pil"><span>Setuju</span><span class="on">Tidak setuju</span></p>
+        <p class="c-tulis">Alasan: latihan di rumah membantu saya mengingat pelajaran, asal jumlahnya wajar.</p>
+      </article>
+      <article data-tipe="Menjodohkan banyak">
+        <p class="tanya">Pasangkan hewan ke kelompoknya. Satu kelompok bisa berisi beberapa hewan.</p>
+        <dl class="c-pasang"><dt>Mamalia</dt><dd>Paus</dd><dd>Kelelawar</dd><dt>Unggas</dt><dd>Bebek</dd><dt>Reptil</dt><dd>Kadal</dd><dd>Buaya</dd></dl>
+      </article>
+      <article data-tipe="Matriks teks">
+        <p class="tanya">Lengkapi tabel berikut.</p>
+        <table class="c-tabel"><thead><tr><th scope="col">Bilangan</th><th scope="col">Kuadrat</th><th scope="col">Kubik</th></tr></thead><tbody><tr><th scope="row">2</th><td><b>4</b></td><td><b>8</b></td></tr><tr><th scope="row">3</th><td><b>9</b></td><td><b>27</b></td></tr><tr><th scope="row">4</th><td><b>16</b></td><td><b>64</b></td></tr></tbody></table>
+      </article>
+      <article data-tipe="Matriks centang">
+        <p class="tanya">Centang sifat yang sesuai untuk setiap bangun.</p>
+        <table class="c-tabel c-centang"><thead><tr><th scope="col">Bangun</th><th scope="col">Sisi sama panjang</th><th scope="col">Sudut siku-siku</th></tr></thead><tbody><tr><th scope="row">Persegi</th><td><i class="on">ya</i></td><td><i class="on">ya</i></td></tr><tr><th scope="row">Persegi panjang</th><td><i>tidak</i></td><td><i class="on">ya</i></td></tr><tr><th scope="row">Belah ketupat</th><td><i class="on">ya</i></td><td><i>tidak</i></td></tr></tbody></table>
+      </article>
+      <article data-tipe="Mengelompokkan">
+        <p class="tanya">Kelompokkan sumber energi berikut.</p>
+        <div class="c-grup"><div><h4>Terbarukan</h4><p><span>Surya</span><span>Angin</span><span>Air</span></p></div><div><h4>Tak terbarukan</h4><p><span>Batu bara</span><span>Minyak bumi</span></p></div></div>
+      </article>
+      <article data-tipe="Isi rumpang">
+        <p class="tanya">Isi setiap rumpang.</p>
+        <p class="c-rumpang">Proklamasi dibacakan pada tanggal <b>17 Agustus 1945</b> di Jalan <b>Pegangsaan Timur</b>, Jakarta.</p>
+      </article>
+      <article data-tipe="Label gambar">
+        <p class="tanya">Beri nama setiap bagian tumbuhan.</p>
+        <div class="c-label">
+          <svg viewBox="0 0 220 240" width="220" height="240" role="img" aria-label="Gambar tumbuhan dengan tiga titik bernomor" fill="none" stroke="#1c1d22" stroke-width="4" stroke-linecap="square">
+            <path d="M20 168H200" stroke="#87a9f4"/><path d="M110 168V56"/><path d="M110 118C74 118 56 98 50 70c34 0 56 16 60 48zM110 92c4-34 26-50 60-52-4 32-24 50-60 52z" fill="#f0f4fe"/><path d="M110 168v52M110 178l-34 34M110 178l34 34M110 196l-16 26M110 196l16 26"/>
+            <g stroke="none"><circle cx="66" cy="84" r="13" fill="#2563eb"/><circle cx="110" cy="142" r="13" fill="#2563eb"/><circle cx="110" cy="204" r="13" fill="#2563eb"/></g>
+            <g stroke="none" fill="#fff" font-family="Atkinson Hyperlegible Mono, monospace" font-weight="700" font-size="16" text-anchor="middle"><text x="66" y="89.5">1</text><text x="110" y="147.5">2</text><text x="110" y="209.5">3</text></g>
+          </svg>
+          <ol class="c-urut"><li><b>1</b>Daun</li><li><b>2</b>Batang</li><li><b>3</b>Akar</li></ol>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="putus tepi" id="putus" aria-labelledby="putus-j">
+  <div class="lebar">
+    <div class="putus-teks">
+      <h2 id="putus-j">Internet putus, siswa tetap mengerjakan</h2>
+      <p>Jawaban disimpan dulu di HP, lalu terkirim sendiri begitu tersambung lagi. Coba putuskan sambungannya, lalu jawab beberapa soal.</p>
+    </div>
+    <div class="jalur" id="jalur">
+      <div class="ujung">
+        <h3>HP siswa</h3>
+        <div class="strip" id="s-hp" aria-hidden="true"></div>
+      </div>
+      <div class="kabel"><i class="kiriman" id="kiriman" aria-hidden="true"></i>
+        <button type="button" role="switch" aria-checked="true" id="saklar"><span class="saklar-bulat" aria-hidden="true"></span><span id="saklar-teks">Tersambung</span></button>
+      </div>
+      <div class="ujung">
+        <h3>Server sekolah</h3>
+        <div class="strip" id="s-server" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div class="putus-kaki">
+      <button type="button" class="tb tb-terang" id="jawab">Jawab soal 1</button>
+      <p id="putus-status" role="status">Belum ada jawaban.</p>
+    </div>
+  </div>
+</section>
+
+<section class="server tepi" id="server" aria-labelledby="server-j">
+  <div class="lebar">
+    <h2 id="server-j">Berapa siswa yang ikut ujian?</h2>
+    <fieldset class="jumlah" id="jumlah">
+      <legend class="sr">Jumlah siswa</legend>
+      <label><input type="radio" name="siswa" value="2000"><span>2.000</span></label>
+      <label><input type="radio" name="siswa" value="5000" checked><span>5.000</span></label>
+      <label><input type="radio" name="siswa" value="10000"><span>10.000</span></label>
+    </fieldset>
+    <div class="server-isi">
+      <div class="lautan" id="lautan" aria-hidden="true"></div>
+      <div class="server-hasil" id="server-hasil" aria-live="polite">
+        <div data-siswa="2000" hidden>
+          <p class="spek">1 vCPU, memori 1 GB</p>
+          <dl><dt>Server uji</dt><dd>AWS t3.micro dengan swap 2 GB</dd><dt>Hasil</dt><dd>Semua jawaban tersimpan. CPU sempat penuh saat login.</dd><dt>Antrean login</dt><dd>Siswa terakhir menunggu sekitar 5,5 menit.</dd></dl>
+        </div>
+        <div data-siswa="5000">
+          <p class="spek">2 vCPU, memori 2 GB</p>
+          <dl><dt>Server uji</dt><dd>AWS t3.small</dd><dt>Hasil</dt><dd>Semua jawaban tersimpan. CPU penuh saat login dan mengumpulkan.</dd><dt>Antrean login</dt><dd>Sediakan sekitar 17 menit sampai semuanya masuk.</dd></dl>
+        </div>
+        <div data-siswa="10000" hidden>
+          <p class="spek">8 vCPU, memori 16 GB</p>
+          <dl><dt>Server uji</dt><dd>AWS c5.2xlarge</dd><dt>Hasil</dt><dd>Semua jawaban tersimpan. CPU tertinggi 56%.</dd><dt>Beban puncak</dt><dd>Sekitar 8.000 siswa mengerjakan bersamaan.</dd></dl>
+        </div>
+      </div>
+    </div>
+    <p class="catatan">Satu bulatan mewakili 50 siswa. Kami mengujinya dengan siswa simulasi: 50 soal, satu jawaban tiap 10 detik, lalu semuanya mengumpulkan dalam satu menit. <a href="https://github.com/Sahilul/Nalar-CBT/blob/main/README.md#ukuran-server">Baca rincian ujinya</a>.</p>
+  </div>
+</section>
+
+<section class="pasang tepi" id="pasang" aria-labelledby="pasang-j">
+  <div class="lebar">
+    <h2 id="pasang-j">Pasang dengan satu perintah</h2>
+    <div class="perintah">
+      <code id="perintah">curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>Sahilul/<wbr><span class="utuh">Nalar-CBT/</span><wbr>main/<wbr>installer/<wbr>pasang.sh <span class="utuh">| sudo bash</span></code>
+      <button type="button" class="tb" id="salin">Salin perintah</button>
+    </div>
+    <p class="sr" role="status" id="salin-status"></p>
+    <div class="pasang-isi">
+      <ol class="urutan">
+        <li><p><b>Siapkan VPS Linux yang belum berisi situs lain.</b> Disarankan Ubuntu 24.04 dengan memori minimal 1&nbsp;GB dan sisa disk sekitar 5&nbsp;GB.</p></li>
+        <li><p><b>Tempel perintah di atas di terminal server.</b> Tunggu sampai alamat situsnya muncul.</p></li>
+        <li><p><b>Buka alamat itu dan isi Setup awal.</b> Isinya data sekolah dan akun admin.</p></li>
+        <li><p><b>Pasang domain dengan mengetik <code>nalar domain</code>.</b> Lakukan sebelum ujian sungguhan supaya password terkirim lewat HTTPS.</p></li>
+      </ol>
+      <div class="pasang-lain">
+        <h3>Sebelum mulai</h3>
+        <p>Pemasangnya hanya untuk Linux. Komputer Windows belum bisa dijadikan server, tetapi siswa dan guru bisa membuka Nalar dari perangkat apa saja lewat browser.</p>
+        <p>Sudah memakai Dokploy atau Kubernetes? Caranya ada di <a href="https://github.com/Sahilul/Nalar-CBT/blob/main/docs/PANDUAN-DEPLOY.md">panduan server</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="kaki tepi">
+  <div class="lebar kaki-isi">
+    <div class="kaki-nama">
+      <p class="merek"><img src="gambar/logo.svg" width="40" height="40" alt=""><span>Nalar CBT</span></p>
+      <p>Nalar berarti daya pikir. CBT singkatan dari computer based test, ujian berbasis komputer.</p>
+    </div>
+    <ul>
+      <li><a href="https://github.com/Sahilul/Nalar-CBT/blob/main/docs/PANDUAN-PENGGUNA.md">Panduan pengguna</a></li>
+      <li><a href="https://github.com/Sahilul/Nalar-CBT/blob/main/docs/PANDUAN-DEPLOY.md">Panduan server</a></li>
+      <li><a href="https://github.com/Sahilul/Nalar-CBT">Kode sumber</a></li>
+      <li><a href="https://github.com/Sahilul/Nalar-CBT/issues">Laporkan bug</a></li>
+    </ul>
+    <p class="kaki-hak">© 2026 Sahilul. Dirilis dengan lisensi <a href="https://github.com/Sahilul/Nalar-CBT/blob/main/LICENSE">AGPL v3</a>: bebas dipasang dan diubah. Bila versi yang diubah dibagikan atau dijalankan untuk orang lain, kodenya wajib dibuka. Nama sekolah dan siswa di halaman ini adalah data contoh.</p>
+  </div>
+</footer>
+</body>
+</html>
