@@ -9,7 +9,7 @@ param(
   [switch]$TanpaKomponen
 )
 $ErrorActionPreference = 'Stop'
-$akar = Resolve-Path "$PSScriptRoot/.."
+$akar = (Resolve-Path "$PSScriptRoot/..").Path
 $isi = "$akar/dist/pc"
 function Cek($apa) { if ($LASTEXITCODE -ne 0) { throw "$apa gagal (kode $LASTEXITCODE)" } }
 
@@ -41,7 +41,8 @@ try {
   go run ./scripts/pc/cekdll $isi
   Cek 'pemeriksaan DLL'
 
-  New-Item -ItemType Directory -Force $Hasil | Out-Null
+  # Inno Setup membaca path relatif dari folder skripnya.
+  $Hasil = (New-Item -ItemType Directory -Force $Hasil).FullName
   & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersi=$Versi" "/DVersiAngka=$angka" "/DIsi=$isi" "/DHasil=$Hasil" "/DKompresi=$Kompresi" "$PSScriptRoot/installer/nalar.iss"
   Cek 'Inno Setup'
   $setup = Get-Item "$Hasil/Nalar-CBT-Setup.exe"
