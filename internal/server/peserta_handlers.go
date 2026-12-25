@@ -32,7 +32,7 @@ func (a *App) invalidatePaket(c *fiber.Ctx, bankID uuid.UUID) {
 
 // registerPesertaRoutes mendaftarkan API aplikasi peserta.
 func (a *App) registerPesertaRoutes(f *fiber.App) {
-	g := f.Group("/api/peserta")
+	g := f.Group("/api/peserta", sesiTakTerbaca)
 
 	g.Get("/config", a.handleExamConfig)
 	g.Post("/login", a.handlePesertaLogin)
@@ -71,6 +71,10 @@ func (a *App) pesertaFromCookie(c *fiber.Ctx) (pesertaSession, bool) {
 	}
 	sess, err := a.examStore.GetSession(c.UserContext(), token)
 	if err != nil {
+		if !errors.Is(err, exam.ErrNotFound) {
+			a.log.Error("sesi peserta tidak terbaca", "err", err)
+			c.Locals(localSesiGalat, true)
+		}
 		return pesertaSession{}, false
 	}
 	return pesertaSession{
@@ -80,6 +84,18 @@ func (a *App) pesertaFromCookie(c *fiber.Ctx) (pesertaSession, bool) {
 		ExamNo:     sess.ExamNo,
 		Name:       sess.Name,
 	}, true
+}
+
+const localSesiGalat = "peserta_sesi_galat"
+
+// sesiTakTerbaca mengganti 401 menjadi 503 bila sesi gagal dibaca karena Redis
+// tidak menjawab. Halaman ujian mencoba lagi, tidak menyuruh siswa login ulang.
+func sesiTakTerbaca(c *fiber.Ctx) error {
+	err := c.Next()
+	if err == nil && c.Locals(localSesiGalat) != nil && c.Response().StatusCode() == fiber.StatusUnauthorized {
+		return apiErr(c, fiber.StatusServiceUnavailable, "SERVER", "Server sedang tidak siap. Tunggu sebentar, lalu coba lagi.")
+	}
+	return err
 }
 
 func (a *App) setPesertaCookie(c *fiber.Ctx, token string) {

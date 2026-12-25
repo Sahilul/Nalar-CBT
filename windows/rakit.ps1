@@ -30,7 +30,7 @@ try {
     Copy-Item "$crt/vcruntime140.dll", "$crt/vcruntime140_1.dll", "$crt/msvcp140.dll" "$isi/pgsql/bin/"
     Copy-Item "$PSScriptRoot/LISENSI.txt" $isi
     Copy-Item "$akar/LICENSE" "$isi/LICENSE.txt"
-    dotnet build "$PSScriptRoot/panel/Panel.csproj" -c Release -o "$akar/dist/panel" --nologo -v q -p:Version=$angka -p:InformationalVersion=$Versi
+    dotnet build "$PSScriptRoot/panel/Panel.csproj" -c Release -o "$akar/dist/panel" --nologo -v q "-p:Version=$angka" "-p:InformationalVersion=$Versi"
     Cek 'panel'
     Copy-Item "$akar/dist/panel/Pengelola Nalar CBT.exe" $isi
   }

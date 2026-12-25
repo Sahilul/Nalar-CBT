@@ -134,18 +134,22 @@ jobs:
 
       - name: Rakit
         run: |
+          $jenis = 'notice'
           try {
-            $r = ./windows/rakit.ps1 -Hasil dist/setup/baru *>&1 | Out-String
-            # Dua varian untuk uji update: satu lebih baru, satu sengaja rusak.
-            $r += ./windows/rakit.ps1 -Hasil dist/setup/lebih-baru -Versi uji-2 -Kompresi lzma2/fast -TanpaKomponen *>&1 | Out-String
-            $r += ./windows/rakit.ps1 -Hasil dist/setup/rusak -Versi uji-3 -Tag rusak -Kompresi lzma2/fast -TanpaKomponen *>&1 | Out-String
-            go build -o dist/alat/ujiujian.exe ./scripts/pc/ujiujian
-            Write-Host $r
-            Write-Host "::notice title=Rakit::$($r.Trim().Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
+            & {
+              ./windows/rakit.ps1 -Hasil dist/setup/baru
+              # Dua varian untuk uji update: satu lebih baru, satu sengaja rusak.
+              ./windows/rakit.ps1 -Hasil dist/setup/lebih-baru -Versi uji-2 -Kompresi lzma2/fast -TanpaKomponen
+              ./windows/rakit.ps1 -Hasil dist/setup/rusak -Versi uji-3 -Tag rusak -Kompresi lzma2/fast -TanpaKomponen
+              go build -o dist/alat/ujiujian.exe ./scripts/pc/ujiujian
+              if ($LASTEXITCODE -ne 0) { throw 'ujiujian gagal dibangun' }
+            } *> rakit.log
           } catch {
-            Write-Host "::error title=Rakit::$("$r $_".Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
-            exit 1
+            $jenis = 'error'
+            "$_" >> rakit.log
           }
+          ./scripts/pc/lapor.ps1 -Jenis $jenis -Judul 'Rakit' -Teks (Get-Content rakit.log -Raw)
+          if ($jenis -eq 'error') { exit 1 }
 
       - uses: actions/upload-artifact@v4
         with:
