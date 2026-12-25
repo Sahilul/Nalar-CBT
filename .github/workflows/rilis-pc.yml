@@ -1,0 +1,54 @@
+name: Rilis PC
+
+# Menerbitkan Nalar-CBT-Setup.exe. Tekan Run workflow di tab Actions, atau
+# dorong tag pc-<versi>. Panel di PC sekolah menawarkan rilis ini sebagai
+# versi baru, jadi installer diuji dulu dari pasang sampai lepas.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["pc-*"]
+
+concurrency:
+  group: rilis-pc
+  cancel-in-progress: false
+
+jobs:
+  uji:
+    uses: ./.github/workflows/pc.yml
+
+  terbit:
+    name: Terbitkan
+    needs: uji
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: setup
+          path: hasil
+
+      - name: Terbitkan rilis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versi="$(TZ=Asia/Jakarta git log -1 --date=format-local:%Y.%m.%d --format=%cd)-$(git rev-parse --short=7 HEAD)"
+          tag="pc-$versi"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME tidak cocok dengan commit ini, seharusnya $tag"
+            exit 1
+          fi
+          cd hasil/setup/baru
+          sha256sum Nalar-CBT-Setup.exe > Nalar-CBT-Setup.exe.sha256
+          cat > catatan.md <<TEKS
+          Installer Nalar CBT untuk PC Windows, masih **beta**.
+
+          Butuh Windows 10 versi 1809 atau lebih baru, 64-bit. Unduh \`Nalar-CBT-Setup.exe\` lalu jalankan. Kalau Nalar sudah terpasang, berkas yang sama dipakai untuk update dan datanya tetap ada.
+
+          Setiap rilis diuji otomatis di Windows Server 2022 dan 2025. Cara pasang dan hal yang perlu diperiksa sebelum ujian sungguhan ada di [panduan PC Windows](https://github.com/Sahilul/Nalar-CBT/blob/main/docs/PANDUAN-PC.md).
+          TEKS
+          gh release create "$tag" Nalar-CBT-Setup.exe Nalar-CBT-Setup.exe.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Nalar CBT untuk PC Windows $versi (beta)" --notes-file catatan.md

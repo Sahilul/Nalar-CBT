@@ -113,6 +113,11 @@ func uji(exe string, siswa, soal int, lama, bunuh, jeda time.Duration, pool int,
 	buka := time.Since(mulai)
 	defer r.Berhenti()
 
+	// Koneksi lama masih menunjuk ke Redis yang sudah mati, dan go-redis di
+	// Windows tidak memeriksanya sebelum dipakai.
+	baru := redis.NewClient(&redis.Options{Addr: r.Alamat(), Password: r.Password})
+	defer func() { _ = baru.Close() }()
+	store = exam.NewStore(baru)
 	hilang, total := 0, 0
 	for att, m := range h.akhir {
 		ada, err := store.ListCachedAnswers(ctx, att)
