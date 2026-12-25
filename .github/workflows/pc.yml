@@ -77,7 +77,7 @@ jobs:
           path: dist/unduhan
           key: pc-komponen-${{ hashFiles('windows/komponen.json') }}
 
-      - name: Nyalakan PostgreSQL dan Redis
+      - name: Nyalakan PostgreSQL
         run: |
           ./windows/ambil.ps1 -Nama postgres, redis
           $pg = "$PWD/dist/pc/pgsql/bin"
@@ -87,9 +87,6 @@ jobs:
           & $pg/pg_ctl.exe -D uji-db -l uji-db.log -w start
           $env:PGPASSWORD = 'nalar'
           & $pg/psql.exe -h 127.0.0.1 -U nalar -d postgres -c 'CREATE DATABASE nalar_test'
-          New-Item -ItemType Directory uji-redis | Out-Null
-          Set-Content uji-redis/redis.conf "bind 127.0.0.1`nport 6379`nsave `"`"`nappendonly yes`n" -NoNewline
-          Start-Process -FilePath "$PWD/dist/pc/redis/redis-server.exe" -WorkingDirectory "$PWD/uji-redis" -ArgumentList 'redis.conf' -RedirectStandardOutput uji-redis.log
 
       - name: Test integrasi
         env:
@@ -97,6 +94,12 @@ jobs:
           TEST_DATABASE_URL: postgres://nalar:nalar@127.0.0.1:5432/nalar_test?sslmode=disable
           TEST_REDIS_ADDR: 127.0.0.1:6379
         run: |
+          # Runner mematikan proses milik langkah sebelumnya, jadi Redis
+          # dinyalakan di langkah yang memakainya.
+          New-Item -ItemType Directory uji-redis | Out-Null
+          Set-Content uji-redis/redis.conf "bind 127.0.0.1`nport 6379`nsave `"`"`nappendonly yes`n" -NoNewline
+          Start-Process -FilePath "$PWD/dist/pc/redis/redis-server.exe" -WorkingDirectory "$PWD/uji-redis" -ArgumentList 'redis.conf' -RedirectStandardOutput uji-redis.log
+          go mod download
           $keluar = (go test ./... -count=1 -p 1 2>&1 | Out-String).Replace("`r", '')
           $kode = $LASTEXITCODE
           Write-Host $keluar
