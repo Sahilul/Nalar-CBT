@@ -39,6 +39,8 @@ foreach ($n in $Nama) {
     Copy-Item -Recurse "$isi/pgsql/lib" "$hasil/lib"
     Get-ChildItem "$hasil/lib" -Recurse -Include *.lib, *.a, pkgconfig, pgxs | Remove-Item -Recurse -Force
     Copy-Item -Recurse "$isi/pgsql/share" "$hasil/share"
+    # Bahasa Perl, Python, dan Tcl butuh program yang tidak ikut dipasang.
+    Get-ChildItem "$hasil/lib", "$hasil/share/extension" -Recurse -Include *plperl*, *plpython*, *pltcl*, system_stats* | Remove-Item -Recurse -Force
     Remove-Item -Recurse -Force "$hasil/share/locale", "$hasil/share/doc", "$hasil/share/man" -ErrorAction SilentlyContinue
     Get-ChildItem "$isi/pgsql" -Filter '*license*' -File | Copy-Item -Destination $hasil
   } else {
