@@ -92,3 +92,88 @@ jobs:
           }
           Write-Host "::notice title=Test integrasi::$lulus paket lulus, kode $kode"
           exit $kode
+
+  rakit:
+    name: Rakit installer
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - uses: actions/cache@v4
+        with:
+          path: dist/unduhan
+          key: pc-komponen-${{ hashFiles('windows/komponen.json') }}
+
+      - name: Rakit
+        run: |
+          try {
+            $r = ./windows/rakit.ps1 -Hasil dist/setup/baru *>&1 | Out-String
+            # Dua varian untuk uji update: satu lebih baru, satu sengaja rusak.
+            $r += ./windows/rakit.ps1 -Hasil dist/setup/lebih-baru -Versi uji-2 -Kompresi lzma2/fast -TanpaKomponen *>&1 | Out-String
+            $r += ./windows/rakit.ps1 -Hasil dist/setup/rusak -Versi uji-3 -Tag rusak -Kompresi lzma2/fast -TanpaKomponen *>&1 | Out-String
+            go build -o dist/alat/ujiujian.exe ./scripts/pc/ujiujian
+            Write-Host $r
+            Write-Host "::notice title=Rakit::$($r.Trim().Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
+          } catch {
+            Write-Host "::error title=Rakit::$("$r $_".Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
+            exit 1
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup
+          path: |
+            dist/setup
+            dist/alat
+          compression-level: 0
+          retention-days: 7
+
+  installer:
+    name: Uji installer di ${{ matrix.os }}
+    needs: rakit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    defaults:
+      run:
+        shell: pwsh
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: setup
+          path: hasil
+
+      - name: Uji installer
+        run: ./scripts/pc/uji-installer.ps1 -Setup "$PWD\hasil\setup" -Alat "$PWD\hasil\alat" -Gambar "$PWD\gambar"
+
+      # Sementara, untuk melihat tampilan panel selama pengembangan.
+      - name: Simpan gambar
+        if: always()
+        run: |
+          if (-not (Test-Path gambar)) { exit 0 }
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          $cabang = 'gambar-uji-${{ matrix.os }}'
+          git checkout --orphan $cabang
+          git rm -rfq --cached .
+          git add -f gambar
+          git commit -qm 'Gambar uji panel'
+          git push -fq origin $cabang
