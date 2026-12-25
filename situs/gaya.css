@@ -1610,6 +1610,25 @@ main > section .fin h2,
 .pasang-lain p {
   margin-top: 12px;
 }
+.pasang-pc {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 32px clamp(32px, 6vw, 96px);
+  margin-top: 56px;
+  padding-top: 40px;
+  border-top: 2px solid #fff;
+}
+.pasang-pc h3 + p {
+  max-width: 34em;
+  margin-top: 12px;
+}
+.pasang-pc p + p {
+  margin-top: 12px;
+}
+.pasang-pc .tb {
+  margin-top: 24px;
+  color: var(--tinta-tua);
+}
 
 /* Kaki */
 .kaki {
@@ -1815,7 +1834,8 @@ main > section .fin h2,
     order: 2;
   }
   .tipe-isi,
-  .pasang-isi {
+  .pasang-isi,
+  .pasang-pc {
     grid-template-columns: 1fr;
   }
   .lembar {

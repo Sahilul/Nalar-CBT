@@ -2,7 +2,7 @@ using System;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace Nalar.Panel
+namespace Nalar.Pengelola
 {
     internal static class Program
     {

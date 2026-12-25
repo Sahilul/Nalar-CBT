@@ -6,7 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
-namespace Nalar.Panel
+namespace Nalar.Pengelola
 {
     internal sealed class Hasil
     {

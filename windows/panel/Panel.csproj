@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net472</TargetFramework>
     <AssemblyName>Pengelola Nalar CBT</AssemblyName>
-    <RootNamespace>Nalar.Panel</RootNamespace>
+    <RootNamespace>Nalar.Pengelola</RootNamespace>
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>

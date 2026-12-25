@@ -60,6 +60,10 @@ Setelah selesai, buka alamat yang ditampilkan dan isi **Setup awal**. Siswa masu
 
 Pasang domain dengan `nalar domain` sebelum dipakai ujian sungguhan, supaya password terkirim lewat HTTPS.
 
+### PC Windows (beta)
+
+Untuk ujian lewat WiFi atau kabel jaringan sekolah tanpa internet, Nalar bisa dipasang di satu PC Windows 10 atau lebih baru. Unduh [Nalar-CBT-Setup.exe](https://github.com/Sahilul/Nalar-CBT/releases/latest/download/Nalar-CBT-Setup.exe) dan ikuti [panduan PC Windows](docs/PANDUAN-PC.md). Installer ini belum dicoba di PC sekolah, jadi coba dulu sebelum dipakai ujian sungguhan.
+
 ### Ukuran server
 
 Pemasang butuh minimal memori 1 GB dan sisa disk 3 GB, di prosesor x86-64 atau ARM64. Angka di bawah berasal dari uji di server AWS dengan siswa simulasi. Tiap siswa mendapat 50 soal dan menjawab satu soal per 10 detik, lalu semuanya mengumpulkan dalam satu menit. Pada uji 10.000 siswa, yang mengerjakan bersamaan paling banyak sekitar 8.000.
@@ -93,6 +97,7 @@ Daftar lengkapnya ada di [panduan server](docs/PANDUAN-DEPLOY.md#15-pasang-di-sa
 |---|---|
 | [Panduan pengguna](docs/PANDUAN-PENGGUNA.md) | admin, operator, dan guru |
 | [Panduan server](docs/PANDUAN-DEPLOY.md) | yang memasang dan merawat server |
+| [Panduan PC Windows](docs/PANDUAN-PC.md) | yang memasang Nalar di PC sekolah |
 | [Menu, izin, dan API](docs/DOKUMENTASI-FRONTEND.md) | pengembang |
 | [Ikut mengembangkan](CONTRIBUTING.md) | pengembang |
 

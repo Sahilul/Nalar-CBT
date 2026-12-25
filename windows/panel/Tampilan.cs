@@ -2,7 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 
-namespace Nalar.Panel
+namespace Nalar.Pengelola
 {
     /// <summary>Warna dari palet Acuan UI (internal/web/theme.go).</summary>
     internal static class Warna

@@ -8,7 +8,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace Nalar.Panel
+namespace Nalar.Pengelola
 {
     internal sealed class Utama : Form
     {
