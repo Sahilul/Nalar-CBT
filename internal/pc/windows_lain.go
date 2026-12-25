@@ -28,6 +28,7 @@ func (f Folder) copotLayanan(context.Context) error  { return errHanyaWindows }
 func keadaanLayanan(string) string                   { return KeadaanTanya }
 func mulaiLayanan(context.Context, string) error     { return errHanyaWindows }
 func hentikanLayanan(context.Context, string) error  { return errHanyaWindows }
+func nyalakanDB() error                              { return errHanyaWindows }
 func cegahTidur(context.Context)                     {}
 func memoriMB() int                                  { return 4096 }
 func sisaDiskMB(string) uint64                       { return 0 }

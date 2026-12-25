@@ -149,9 +149,66 @@ func (f Folder) pasangLayanan(ctx context.Context) error {
 	}, "layanan"); err != nil {
 		return err
 	}
+	if err := izinkanMenyalakan(layananDB, sidLayanan(layananNalar)); err != nil {
+		return fmt.Errorf("izin menyalakan database: %w", err)
+	}
 	_ = perintah(ctx, "netsh.exe", "advfirewall", "firewall", "delete", "rule", "name="+aturanApi)
 	return perintah(ctx, "netsh.exe", "advfirewall", "firewall", "add", "rule", "name="+aturanApi,
 		"dir=in", "action=allow", "protocol=TCP", "profile=any", "program="+f.nalar())
+}
+
+// izinkanMenyalakan memberi akun izin menyalakan satu layanan, tanpa izin
+// mematikan atau mengubahnya.
+func izinkanMenyalakan(layanan, akun string) error {
+	sid, err := windows.StringToSid(akun)
+	if err != nil {
+		return err
+	}
+	sd, err := windows.GetNamedSecurityInfo(layanan, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return err
+	}
+	lama, _, err := sd.DACL()
+	if err != nil {
+		return err
+	}
+	baru, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
+		AccessPermissions: windows.SERVICE_START | windows.SERVICE_QUERY_STATUS,
+		AccessMode:        windows.GRANT_ACCESS,
+		Inheritance:       windows.NO_INHERITANCE,
+		Trustee: windows.TRUSTEE{
+			TrusteeForm:  windows.TRUSTEE_IS_SID,
+			TrusteeType:  windows.TRUSTEE_IS_USER,
+			TrusteeValue: windows.TrusteeValueFromSID(sid),
+		},
+	}}, lama)
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(layanan, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION, nil, nil, baru, nil)
+}
+
+// nyalakanDB menyalakan layanan database dengan izin dari izinkanMenyalakan.
+// mulaiLayanan tidak bisa dipakai di sini karena membutuhkan hak admin.
+func nyalakanDB() error {
+	h, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = windows.CloseServiceHandle(h) }()
+	n, err := windows.UTF16PtrFromString(layananDB)
+	if err != nil {
+		return err
+	}
+	s, err := windows.OpenService(h, n, windows.SERVICE_START)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = windows.CloseServiceHandle(s) }()
+	if err := windows.StartService(s, 0, nil); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return err
+	}
+	return nil
 }
 
 func (f Folder) copotLayanan(ctx context.Context) error {

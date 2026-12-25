@@ -87,6 +87,9 @@ func Jalankan(ctx context.Context, f Folder, versi string, layar io.Writer) (err
 		return fmt.Errorf("baca pengaturan: %w", err)
 	}
 	log.Info("Nalar PC mulai", "versi", versi, "port", p.Port)
+	jaga, hentiJaga := context.WithCancel(ctx)
+	defer hentiJaga()
+	go jagaDB(jaga, log)
 	if err := p.tungguDB(ctx, 5*time.Minute); err != nil {
 		return err
 	}
@@ -151,6 +154,32 @@ func Jalankan(ctx context.Context, f Folder, versi string, layar io.Writer) (err
 	default:
 		log.Info("Nalar PC berhenti")
 		return nil
+	}
+}
+
+// jagaDB menyalakan lagi database yang berhenti mendadak. pg_ctl melapor ke
+// Windows seolah berhenti normal, jadi pemulihan layanan dari Windows tidak
+// berjalan. Nalar selalu dimatikan lebih dulu daripada database, jadi database
+// yang mati selagi Nalar menyala pasti bukan disengaja.
+func jagaDB(ctx context.Context, log *slog.Logger) {
+	const awal, terlama = 2 * time.Second, 30 * time.Second
+	tunggu := awal
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(tunggu):
+		}
+		switch keadaanLayanan(layananDB) {
+		case KeadaanMati:
+			log.Error("database berhenti, dihidupkan lagi")
+			if err := nyalakanDB(); err != nil {
+				log.Error("database belum bisa dihidupkan", "err", err)
+			}
+			tunggu = min(tunggu*2, terlama)
+		case KeadaanMenyala:
+			tunggu = awal
+		}
 	}
 }
 

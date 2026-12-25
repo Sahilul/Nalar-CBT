@@ -54,3 +54,27 @@ func TestIntegrationResetClientSeq(t *testing.T) {
 		t.Fatalf("urutan dalam satu perangkat tetap diperiksa: err = %v", err)
 	}
 }
+
+// go-redis mengulang skrip bila koneksi putus setelah skrip dijalankan. Entri
+// yang sama persis harus dianggap tersimpan dan tidak ditulis dua kali.
+func TestIntegrationSaveAnswerDiulang(t *testing.T) {
+	ctx := context.Background()
+	rdb := newTestRedis(t)
+	s := NewStore(rdb)
+	e := AutosaveEntry{AttemptID: "a2", QuestionID: "q1", Answer: json.RawMessage(`{"choice":"A"}`), Version: 1000, At: time.Now()}
+	v1, err := s.SaveAnswer(ctx, e)
+	if err != nil {
+		t.Fatalf("simpan: %v", err)
+	}
+	v2, err := s.SaveAnswer(ctx, e)
+	if err != nil || v2 != v1 {
+		t.Fatalf("kiriman ulang: versi %d, err %v, mau versi %d", v2, err, v1)
+	}
+	if n := rdb.XLen(ctx, StreamKey).Val(); n != 1 {
+		t.Fatalf("stream berisi %d entri, mau 1", n)
+	}
+	e.Answer = json.RawMessage(`{"choice":"B"}`)
+	if _, err := s.SaveAnswer(ctx, e); !errors.Is(err, ErrStaleAnswer) {
+		t.Fatalf("jawaban lain dengan nomor urut sama: err = %v, mau ErrStaleAnswer", err)
+	}
+}
