@@ -273,13 +273,14 @@ func (u *uji) ujian() error {
 	usai := make(chan struct{})
 	go func() { wg.Wait(); close(usai) }()
 
-	// Gangguan pertama hanya Redis, gangguan kedua semua proses sekaligus.
+	// Hanya Redis, lalu semua proses sekaligus, lalu hanya database.
 	for _, g := range []struct {
 		pada   int64
 		proses []string
 	}{
 		{total / 4, []string{"redis-server.exe"}},
 		{total / 2, []string{"nalar-pc.exe", "redis-server.exe", "postgres.exe", "pg_ctl.exe"}},
+		{total * 3 / 4, []string{"postgres.exe"}},
 	} {
 		for terkirim.Load() < g.pada {
 			select {
@@ -356,6 +357,11 @@ func (u *uji) kerjakan(i int, jadwal string, batas time.Time, terkirim *atomic.I
 	return err
 }
 
+// batasPeriksa menunggu jawaban yang tertunda. Bila database mati saat jawaban
+// dipindahkan dari Redis, worker baru mencobanya lagi setelah satu menit
+// (Autosave.minIdle dan reclaimEvery).
+const batasPeriksa = 150 * time.Second
+
 // periksa membandingkan jawaban dan nilai di database dengan yang dikirim.
 func (u *uji) periksa(ctx context.Context) error {
 	c, err := pgx.Connect(ctx, u.db)
@@ -364,10 +370,11 @@ func (u *uji) periksa(ctx context.Context) error {
 	}
 	defer func() { _ = c.Close(ctx) }()
 	var pesan string
-	for range 30 {
+	mulai := time.Now()
+	for time.Since(mulai) < batasPeriksa {
 		pesan = ""
 		rows, err := c.Query(ctx, `SELECT st.exam_no, a.status, COALESCE(a.score, -1)::float8,
-				(SELECT count(*) FROM attempt_answers x WHERE x.attempt_id = a.id)
+				(SELECT count(DISTINCT x.question_id) FROM attempt_answers x WHERE x.attempt_id = a.id)
 			FROM exam_attempts a JOIN students st ON st.id = a.student_id
 			WHERE st.exam_no LIKE 'UJI%' ORDER BY st.exam_no`)
 		if err != nil {
@@ -397,7 +404,7 @@ func (u *uji) periksa(ctx context.Context) error {
 			pesan = fmt.Sprintf("hanya ada %d dari %d siswa", n, u.siswa)
 		}
 		if pesan == "" {
-			fmt.Printf("%d siswa diperiksa: semua jawaban ada dan semua nilai tepat\n", n)
+			fmt.Printf("%d siswa diperiksa: semua jawaban ada dan semua nilai tepat, lengkap di database setelah %.0f detik\n", n, time.Since(mulai).Seconds())
 			return nil
 		}
 		time.Sleep(time.Second)
