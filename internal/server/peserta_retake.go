@@ -122,7 +122,7 @@ func (a *App) handlePesertaRetake(c *fiber.Ctx) error {
 	ctx := c.UserContext()
 	cfg, err := a.exams.GetScheduleConfig(ctx, scheduleID)
 	if err != nil {
-		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
+		return a.gagalData(c, err, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
 	}
 	if ok, err := a.requireEnrolled(c, scheduleID, studentID); !ok {
 		return err

@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 
 	"nalar/internal/auth"
 	"nalar/internal/config"
+	"nalar/internal/db"
 	"nalar/internal/db/gen"
 )
 
@@ -49,6 +52,30 @@ func ensureAdmin(ctx context.Context, pool *pgxpool.Pool, cfg config.Admin, log 
 	printAdminBanner(what, "Kosongkan lagi ADMIN_RESET_PASSWORD di tab Environment supaya password tidak direset setiap deploy.")
 	log.Warn("password admin direset lewat ADMIN_RESET_PASSWORD", "username", adminUsername)
 	return id, nil
+}
+
+// ResetAdmin mengganti password akun admin (dibuat bila belum ada) dan mencabut
+// login lamanya, tanpa mematikan server. Dipakai varian PC.
+func ResetAdmin(ctx context.Context, cfg config.Config, password string) (username string, err error) {
+	pool, err := db.NewPool(ctx, db.PoolConfig{URL: cfg.Postgres.URL, MaxConns: 2, MinConns: 0, ConnectTimeout: 5 * time.Second})
+	if err != nil {
+		return "", err
+	}
+	defer pool.Close()
+	q := gen.New(pool)
+	id, _, err := setAdminPassword(ctx, q, password)
+	if err != nil {
+		return "", err
+	}
+	if err := q.MarkSetupDone(ctx); err != nil {
+		return "", fmt.Errorf("tandai setup selesai: %w", err)
+	}
+	rdb := redis.NewClient(&redis.Options{Addr: cfg.Redis.Addr, Password: cfg.Redis.Password, DB: cfg.Redis.DB})
+	defer func() { _ = rdb.Close() }()
+	if _, err := auth.NewSessionStore(rdb, time.Hour).DeleteUser(ctx, id.String(), ""); err != nil {
+		return "", fmt.Errorf("cabut login lama: %w", err)
+	}
+	return adminUsername, nil
 }
 
 // setAdminPassword mengganti password akun admin, atau membuatnya bila belum

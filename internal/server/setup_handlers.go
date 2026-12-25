@@ -137,10 +137,9 @@ func (a *App) handleSetupDone(c *fiber.Ctx) error {
 	if a.cfg.HTTPSOnly() {
 		scheme = "https"
 	}
-	base := scheme + "://" + c.Hostname()
 	v := web.SetupDoneView{
-		StudentURL: base + "/",
-		AdminURL:   base + paths.Admin,
+		StudentURL: scheme + "://" + a.examHost(c) + "/",
+		AdminURL:   scheme + "://" + c.Hostname() + paths.Admin,
 		Brand:      a.loginBrand(c),
 	}
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)

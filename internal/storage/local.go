@@ -31,7 +31,8 @@ func NewLocal(root string) (*Local, error) {
 // path mengubah key menjadi path aman di dalam root (mencegah path traversal).
 func (l *Local) path(key string) (string, error) {
 	clean := filepath.Clean("/" + key)
-	if clean == "/" || strings.Contains(clean, "..") {
+	// IsLocal juga menolak nama yang punya arti khusus di Windows, misalnya NUL.
+	if strings.Contains(clean, "..") || !filepath.IsLocal(strings.TrimPrefix(clean, string(filepath.Separator))) {
 		return "", fmt.Errorf("storage: key tidak valid %q", key)
 	}
 	return filepath.Join(l.root, clean), nil
@@ -63,7 +64,7 @@ func (l *Local) Get(_ context.Context, key string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(p)
+	f, err := buka(p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, ErrNotFound

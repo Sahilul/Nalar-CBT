@@ -32,7 +32,7 @@ func (a *App) handlePesertaUpload(c *fiber.Ctx) error {
 	}
 	att, err := a.exams.GetAttempt(ctx, attemptID)
 	if err != nil {
-		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Data ujianmu tidak ditemukan")
+		return a.gagalData(c, err, fiber.StatusNotFound, "NOT_FOUND", "Data ujianmu tidak ditemukan")
 	}
 	if att.Status != attempt.StatusInProgress {
 		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Ujian tidak sedang berlangsung")

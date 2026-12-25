@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"nalar/internal/domain/attempt"
 	"nalar/internal/domain/question"
@@ -32,7 +33,7 @@ func (a *App) invalidatePaket(c *fiber.Ctx, bankID uuid.UUID) {
 
 // registerPesertaRoutes mendaftarkan API aplikasi peserta.
 func (a *App) registerPesertaRoutes(f *fiber.App) {
-	g := f.Group("/api/peserta")
+	g := f.Group("/api/peserta", sesiTakTerbaca)
 
 	g.Get("/config", a.handleExamConfig)
 	g.Post("/login", a.handlePesertaLogin)
@@ -71,6 +72,10 @@ func (a *App) pesertaFromCookie(c *fiber.Ctx) (pesertaSession, bool) {
 	}
 	sess, err := a.examStore.GetSession(c.UserContext(), token)
 	if err != nil {
+		if !errors.Is(err, exam.ErrNotFound) {
+			a.log.Error("sesi peserta tidak terbaca", "err", err)
+			c.Locals(localSesiGalat, true)
+		}
 		return pesertaSession{}, false
 	}
 	return pesertaSession{
@@ -80,6 +85,31 @@ func (a *App) pesertaFromCookie(c *fiber.Ctx) (pesertaSession, bool) {
 		ExamNo:     sess.ExamNo,
 		Name:       sess.Name,
 	}, true
+}
+
+const localSesiGalat = "peserta_sesi_galat"
+
+const pesanTidakSiap = "Server sedang tidak siap. Tunggu sebentar, lalu coba lagi."
+
+// gagalData membalas kegagalan membaca atau mengubah data ujian. Kode dan pesan
+// dari pemanggil hanya dipakai bila penolakannya pasti. Database yang tidak
+// menjawab dibalas 503 supaya halaman ujian mencoba lagi.
+func (a *App) gagalData(c *fiber.Ctx, err error, status int, code, msg string) error {
+	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, attempt.ErrInvalidTransition) || errors.Is(err, service.ErrAttemptBusy) {
+		return apiErr(c, status, code, msg)
+	}
+	a.log.Error("data ujian tidak terbaca", "err", err, "path", c.Path())
+	return apiErr(c, fiber.StatusServiceUnavailable, "SERVER", pesanTidakSiap)
+}
+
+// sesiTakTerbaca mengganti 401 menjadi 503 bila sesi gagal dibaca karena Redis
+// tidak menjawab. Halaman ujian mencoba lagi, tidak menyuruh siswa login ulang.
+func sesiTakTerbaca(c *fiber.Ctx) error {
+	err := c.Next()
+	if err == nil && c.Locals(localSesiGalat) != nil && c.Response().StatusCode() == fiber.StatusUnauthorized {
+		return apiErr(c, fiber.StatusServiceUnavailable, "SERVER", pesanTidakSiap)
+	}
+	return err
 }
 
 func (a *App) setPesertaCookie(c *fiber.Ctx, token string) {
@@ -386,7 +416,7 @@ func (a *App) checkExamToken(c *fiber.Ctx, scheduleID uuid.UUID, att service.Att
 	}
 	uses, err := a.exams.ScheduleUsesToken(c.UserContext(), scheduleID)
 	if err != nil {
-		return uuid.Nil, false, apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
+		return uuid.Nil, false, a.gagalData(c, err, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
 	}
 	if !uses {
 		return uuid.Nil, true, nil
@@ -443,7 +473,7 @@ func (a *App) handlePesertaStart(c *fiber.Ctx) error {
 	}
 	cfg, err := a.exams.GetScheduleConfig(c.UserContext(), scheduleID)
 	if err != nil {
-		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
+		return a.gagalData(c, err, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
 	}
 	if ok, err := a.requireEnrolled(c, scheduleID, studentID); !ok {
 		return err
@@ -709,7 +739,7 @@ func (a *App) handlePesertaNextPart(c *fiber.Ctx) error {
 	scheduleID, _ := uuid.Parse(sess.ScheduleID)
 	cfg, err := a.exams.GetScheduleConfig(c.UserContext(), scheduleID)
 	if err != nil {
-		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
+		return a.gagalData(c, err, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
 	}
 	// ?continue=1 menutup layar transisi dan melanjutkan ke part berikutnya.
 	ev := attempt.EventPartDone
@@ -736,7 +766,7 @@ func (a *App) handlePesertaNextPart(c *fiber.Ctx) error {
 		if errors.Is(err, attempt.ErrLastPart) {
 			return apiErr(c, fiber.StatusConflict, "LAST_PART", "Ini part terakhir. Tekan Selesai untuk mengumpulkan ujian.")
 		}
-		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Tidak dapat pindah part")
+		return a.gagalData(c, err, fiber.StatusConflict, "INVALID_STATE", "Tidak dapat pindah part")
 	}
 	if ev == attempt.EventPartDone {
 		a.rdb.Set(c.UserContext(), transitionKey(sess.AttemptID), time.Now().UnixMilli(), 24*time.Hour)
@@ -758,7 +788,7 @@ func (a *App) handlePesertaBlur(c *fiber.Ctx) error {
 	att, err := a.exams.ApplyBlur(ctx, attemptID,
 		a.settings.GetBool(ctx, "security.auto_block"), a.settings.GetInt(ctx, "security.max_blur"))
 	if err != nil {
-		return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Catatan keluar halaman tidak bisa disimpan")
+		return a.gagalData(c, err, fiber.StatusConflict, "INVALID_STATE", "Catatan keluar halaman tidak bisa disimpan")
 	}
 	// Terjemahan browser dihitung sebagai keluar layar (keputusan F) dan
 	// dicatat terpisah supaya pengawas tahu sebabnya.
@@ -811,7 +841,7 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 	defer leave()
 	cfg, err := a.exams.GetScheduleConfig(c.UserContext(), scheduleID)
 	if err != nil {
-		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
+		return a.gagalData(c, err, fiber.StatusNotFound, "NOT_FOUND", "Jadwal tidak ditemukan")
 	}
 	var in struct {
 		// Auto: dikirim halaman ujian karena hitung mundurnya habis.
@@ -852,7 +882,10 @@ func (a *App) handlePesertaFinish(c *fiber.Ctx) error {
 		// Sudah dikumpulkan (klik ganda, atau kirim ulang setelah koneksi
 		// putus): balas seperti submit yang berhasil.
 		cur, gerr := a.exams.GetAttempt(c.UserContext(), attemptID)
-		if gerr != nil || (cur.Status != attempt.StatusSubmitted && cur.Status != attempt.StatusGraded) {
+		if gerr != nil {
+			return a.gagalData(c, gerr, fiber.StatusConflict, "INVALID_STATE", "Ujian tidak dapat diselesaikan")
+		}
+		if cur.Status != attempt.StatusSubmitted && cur.Status != attempt.StatusGraded {
 			return apiErr(c, fiber.StatusConflict, "INVALID_STATE", "Ujian tidak dapat diselesaikan")
 		}
 		att, resent = cur, true
@@ -956,7 +989,7 @@ func (a *App) handlePesertaStatus(c *fiber.Ctx) error {
 	}
 	att, err := a.exams.GetAttempt(c.UserContext(), attemptID)
 	if err != nil {
-		return apiErr(c, fiber.StatusNotFound, "NOT_FOUND", "Data ujianmu tidak ditemukan")
+		return a.gagalData(c, err, fiber.StatusNotFound, "NOT_FOUND", "Data ujianmu tidak ditemukan")
 	}
 	remaining := int64(0)
 	if att.DeadlineAt != nil {

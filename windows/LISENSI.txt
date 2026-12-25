@@ -1,0 +1,20 @@
+Nalar CBT dirilis dengan lisensi GNU AGPL v3 (berkas LICENSE.txt).
+Kode sumber: https://github.com/Sahilul/Nalar-CBT
+
+Installer ini juga memasang program lain, tanpa diubah:
+
+PostgreSQL 16, lisensi PostgreSQL (pgsql\server_license.txt dan
+pgsql\commandlinetools_3rd_party_licenses.txt).
+Paket Windows dari EDB: https://www.enterprisedb.com/download-postgresql-binaries
+Kode sumber: https://www.postgresql.org/ftp/source/
+
+Redis 8, dipakai dengan lisensi GNU AGPL v3 (sama dengan LICENSE.txt).
+Paket Windows dari redis-windows: https://github.com/redis-windows/redis-windows
+Kode sumber: https://github.com/redis/redis
+
+Cygwin (cygwin1.dll dan DLL berawalan cyg), lisensi GNU LGPL v3 atau
+lisensi pustaka masing-masing.
+Kode sumber: https://cygwin.com
+
+Microsoft Visual C++ Runtime (vcruntime140*.dll, msvcp140*.dll), disertakan
+sesuai izin distribusi ulang Microsoft Visual Studio.

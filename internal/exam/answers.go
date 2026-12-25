@@ -28,7 +28,9 @@ func versionsKey(attemptID string) string { return "exam:ansver:" + attemptID }
 func lockKey(attemptID string) string     { return "exam:anslock:" + attemptID }
 
 // saveAnswerScript menyimpan jawaban secara atomik:
-//  1. tolak bila versi klien tidak lebih baru dari versi klien tersimpan;
+//  1. tolak bila versi klien tidak lebih baru dari versi klien tersimpan,
+//     kecuali entrinya sama persis: go-redis mengirim ulang skrip bila
+//     koneksinya putus setelah skrip dijalankan;
 //  2. tetapkan versi server per soal = max(versi sebelumnya + 1, waktu server ms)
 //     sehingga tetap monoton dan sebanding dengan data lama (Date.now klien);
 //  3. simpan entri terbaru di hash attempt;
@@ -42,10 +44,13 @@ if redis.call('EXISTS', KEYS[4]) == 1 then
 end
 local cv = tonumber(ARGV[2])
 local prev = tonumber(redis.call('HGET', KEYS[2], 'c:' .. ARGV[1]) or '-1')
+local sv = tonumber(redis.call('HGET', KEYS[2], 'v:' .. ARGV[1]) or '0')
+if cv == prev and redis.call('HGET', KEYS[1], ARGV[1]) == ARGV[3] then
+  return sv
+end
 if cv <= prev then
   return -1
 end
-local sv = tonumber(redis.call('HGET', KEYS[2], 'v:' .. ARGV[1]) or '0')
 local v = tonumber(ARGV[6])
 if v <= sv then
   v = sv + 1

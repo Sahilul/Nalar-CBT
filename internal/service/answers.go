@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"nalar/internal/db/gen"
 	"nalar/internal/domain/attempt"
@@ -127,8 +128,11 @@ type AnswerInput struct {
 // Mengembalikan versi jawaban yang ditetapkan server.
 func (s *ExamService) SaveAnswerChecked(ctx context.Context, in AnswerInput) (int64, error) {
 	att, err := s.GetAttempt(ctx, in.AttemptID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrAttemptNotFound
+	}
 	if err != nil {
-		return 0, WrapNotFound(err)
+		return 0, err
 	}
 	if want := max(in.TryNo, 1); att.TryNo > 0 && want != att.TryNo {
 		return 0, ErrStaleTry

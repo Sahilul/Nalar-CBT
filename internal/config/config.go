@@ -86,6 +86,11 @@ type HTTP struct {
 	// PlainHTTP (COOKIE_SECURE=false) mengizinkan login lewat http:// di mode
 	// produksi, untuk server yang diakses lewat IP tanpa domain.
 	PlainHTTP bool
+	// LANAddress (LAN_ADDRESS) dipakai varian PC: "auto" atau satu IP. Bila
+	// admin membuka situs lewat localhost atau nama komputer, alamat untuk
+	// siswa (QR, kartu ujian) diganti ke IP jaringan lokal. Kosong = memakai
+	// alamat yang dibuka admin.
+	LANAddress string
 }
 
 // Addr mengembalikan alamat listen, mis. "0.0.0.0:9989".
@@ -350,6 +355,15 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, err)
 		} else {
 			cfg.HTTP.TrustedProxies = proxies
+		}
+	}
+
+	if v, ok := lookup("LAN_ADDRESS"); ok {
+		v = strings.TrimSpace(v)
+		if v != "" && v != "auto" && net.ParseIP(v) == nil {
+			errs = append(errs, fmt.Errorf("LAN_ADDRESS: %q bukan IP valid (atau isi auto)", v))
+		} else {
+			cfg.HTTP.LANAddress = v
 		}
 	}
 

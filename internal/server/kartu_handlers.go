@@ -254,7 +254,7 @@ func (a *App) kartuSheet(c *fiber.Ctx, ev *service.Event) web.PrintCards {
 	p := web.PrintCards{
 		School:    a.printSchool(c),
 		EventName: ev.Name,
-		LoginHost: c.Hostname(),
+		LoginHost: a.examHost(c),
 		Back:      paths.Admin + "/kartu?event_id=" + ev.ID.String(),
 	}
 	if a.settings != nil {

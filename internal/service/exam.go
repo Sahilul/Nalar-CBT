@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"hash/fnv"
 	"strings"
 	"time"
@@ -662,7 +661,7 @@ var ErrTokenExpired = errors.New("token kedaluwarsa")
 func (s *ExamService) ScheduleUsesToken(ctx context.Context, scheduleID uuid.UUID) (bool, error) {
 	row, err := s.q.GetExamSchedule(ctx, scheduleID)
 	if err != nil {
-		return false, ErrTokenInvalid
+		return false, err
 	}
 	return row.UseToken, nil
 }
@@ -999,11 +998,3 @@ func (s *ExamService) loadGradeKey(ctx context.Context, scheduleID uuid.UUID) (g
 
 // ErrAttemptNotFound dikembalikan bila attempt tidak ada.
 var ErrAttemptNotFound = errors.New("attempt tidak ditemukan")
-
-// WrapNotFound membungkus err dengan ErrAttemptNotFound.
-func WrapNotFound(err error) error {
-	if err == nil {
-		return nil
-	}
-	return fmt.Errorf("%w: %w", ErrAttemptNotFound, err)
-}

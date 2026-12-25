@@ -72,7 +72,7 @@ func (a *App) registerOpsPages(admin fiber.Router) {
 					}
 				}
 			case "setting-perangkat":
-				op.ExamURL = examURL(c)
+				op.ExamURL = a.examURL(c)
 			case "setting-shortcut":
 				op.Menu = groups
 			case "setting-ai":
