@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code signing policy, Nalar CBT</title>
+<meta name="description" content="Aturan tanda tangan digital untuk installer Windows Nalar CBT.">
+<link rel="canonical" href="https://nalarcbt.id/code-signing-policy.html">
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="gambar/logo.svg" type="image/svg+xml">
+<link rel="preload" href="huruf/atkinson-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="gaya.css">
+</head>
+<body>
+<a class="lompat" href="#isi">Langsung ke isi</a>
+
+<header class="kop">
+  <div class="kop-isi">
+    <a class="merek" href="./"><img src="gambar/logo.svg" width="40" height="40" alt=""><span>Nalar CBT</span></a>
+  </div>
+</header>
+
+<main id="isi" class="naskah tepi">
+  <div class="lebar">
+    <h1>Code signing policy</h1>
+    <p>Aturan tanda tangan digital untuk installer Windows Nalar CBT. <a href="#english" lang="en">English version</a></p>
+
+    <h2>Keadaan sekarang</h2>
+    <p>Installer Windows belum bertanda tangan digital, sehingga Windows bisa menampilkan peringatan saat installer dibuka. Kami berencana mengajukan tanda tangan gratis ke SignPath Foundation. Halaman ini diperbarui bila sudah ada hasilnya.</p>
+
+    <h2>Cara installer dibuat</h2>
+    <ul>
+      <li>Installer dirakit otomatis di GitHub Actions dari <a href="https://github.com/Sahilul/Nalar-CBT">kode sumber yang terbuka</a>, bukan di komputer pribadi.</li>
+      <li>Rilis hanya terbit bila pengujian otomatisnya lulus.</li>
+      <li>Setiap rilis menyertakan sidik SHA-256 untuk memeriksa berkas yang diunduh.</li>
+      <li>PostgreSQL, Redis, dan Cygwin di dalam installer dibuat oleh proyek lain dan tidak ditandatangani atas nama Nalar.</li>
+    </ul>
+
+    <h2>Penanggung jawab</h2>
+    <ul>
+      <li>Penulis dan pemeriksa kode: <a href="https://github.com/Sahilul">Sahilul</a></li>
+      <li>Penyetuju tanda tangan: <a href="https://github.com/Sahilul">Sahilul</a></li>
+    </ul>
+    <p>Data yang disimpan dan dikirim Nalar dijelaskan di <a href="privasi.html">kebijakan privasi</a>.</p>
+
+    <section id="english" lang="en">
+      <h2>English version</h2>
+      <p><b>Status:</b> the Windows installer is not signed yet. We plan to apply to SignPath Foundation. If the project is accepted, signed releases will carry this notice: free code signing provided by <a href="https://signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a>.</p>
+      <p><b>Builds:</b> the installer is built by GitHub Actions from the public source repository. A release is published only after its automated tests pass. PostgreSQL, Redis and Cygwin are bundled as built by their upstream projects and are not signed in the name of Nalar CBT.</p>
+      <ul>
+        <li>Committers and reviewers: <a href="https://github.com/Sahilul">Sahilul</a></li>
+        <li>Approvers: <a href="https://github.com/Sahilul">Sahilul</a></li>
+      </ul>
+      <p><b>Privacy:</b> this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See the <a href="privasi.html#english">privacy policy</a>.</p>
+    </section>
+  </div>
+</main>
+
+<footer class="kaki tepi">
+  <div class="lebar kaki-isi">
+    <ul>
+      <li><a href="./">Halaman utama</a></li>
+      <li><a href="privasi.html">Kebijakan privasi</a></li>
+      <li><a href="https://github.com/Sahilul/Nalar-CBT">Kode sumber</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>
