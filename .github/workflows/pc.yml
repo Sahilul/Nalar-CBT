@@ -52,6 +52,30 @@ jobs:
           }
           exit $gagal
 
+  # Sementara: mencari sebab Redis berhenti saat dijalankan akun layanan.
+  diagnosa:
+    name: Diagnosa Redis di layanan
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./windows/ambil.ps1 -Nama redis
+      - run: ./scripts/pc/diagnosa.ps1
+      - if: always()
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git checkout --orphan gambar-uji-diagnosa
+          git rm -rfq --cached .
+          git add -f diagnosa
+          git commit -qm 'Hasil uji ${{ github.sha }}'
+          git push -fq origin gambar-uji-diagnosa
+
   test:
     name: Test integrasi di ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

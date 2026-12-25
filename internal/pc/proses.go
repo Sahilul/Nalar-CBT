@@ -29,7 +29,11 @@ func jalankanProses(exe, folder, log string, env []string, args ...string) (*pro
 	cmd := exec.Command(exe, args...) //nolint:gosec // program bawaan pemasangan
 	cmd.Dir = folder
 	cmd.Env = append(os.Environ(), env...)
-	cmd.Stdout, cmd.Stderr = out, out
+	// Lewat pipa: Cygwin tidak bisa menulis ke berkas yang dibuka khusus
+	// menambah, jadi log Redis akan kosong.
+	pipa := struct{ io.Writer }{out}
+	cmd.Stdout, cmd.Stderr = pipa, pipa
+	cmd.WaitDelay = 5 * time.Second
 	aturProses(cmd)
 	if err := cmd.Start(); err != nil {
 		_ = out.Close()
