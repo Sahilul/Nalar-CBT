@@ -32,7 +32,7 @@ func main() {
 	}
 	folder := map[string]map[string]bool{}
 	var berkas []string
-	err := filepath.WalkDir(os.Args[1], func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(os.Args[1], func(p string, d fs.DirEntry, err error) error { //nolint:gosec // folder pilihan pemakai alat
 		if err != nil || d.IsDir() {
 			return err
 		}

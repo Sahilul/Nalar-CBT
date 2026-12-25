@@ -402,7 +402,7 @@ func (f Folder) Siapkan(ctx context.Context, lapor func(string)) error {
 	}
 	lapor("Versi baru tidak menyala. Kembali ke versi lama")
 	if e := f.kembali(ctx, lama); e != nil {
-		return fmt.Errorf("update gagal: %w. Kembali ke versi lama juga gagal: %v. Data aman di %s", err, e, lama.Cadangan)
+		return fmt.Errorf("update gagal: %w. Kembali ke versi lama juga gagal: %w. Data aman di %s", err, e, lama.Cadangan)
 	}
 	return fmt.Errorf("update dibatalkan dan versi lama sudah menyala lagi. Penyebabnya: %w", err)
 }

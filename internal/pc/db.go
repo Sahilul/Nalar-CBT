@@ -93,7 +93,7 @@ func (f Folder) aturDB(p Pengaturan) error {
 	if strings.Contains(string(b), muat) {
 		return nil
 	}
-	return os.WriteFile(utama, append(b, []byte("\n"+muat+"\n")...), 0o600)
+	return os.WriteFile(utama, append(b, []byte("\n"+muat+"\n")...), 0o600) //nolint:gosec // path dari pemasangan
 }
 
 func (p Pengaturan) sambung(ctx context.Context, nama string) (*pgx.Conn, error) {

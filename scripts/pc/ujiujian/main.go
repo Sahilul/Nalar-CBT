@@ -89,7 +89,15 @@ func klien() *http.Client {
 	return &http.Client{Jar: jar, Timeout: 15 * time.Second}
 }
 
-func isi(res *http.Response, err error) (int, string, error) {
+func minta(c *http.Client, metode, alamat, jenis string, badan io.Reader) (int, string, error) {
+	req, err := http.NewRequestWithContext(context.Background(), metode, alamat, badan)
+	if err != nil {
+		return 0, "", err
+	}
+	if jenis != "" {
+		req.Header.Set("Content-Type", jenis)
+	}
+	res, err := c.Do(req) //nolint:gosec // server di PC ini sendiri
 	if err != nil {
 		return 0, "", err
 	}
@@ -107,7 +115,7 @@ var (
 // untuk siswa memakai IP jaringan.
 func (u *uji) setup() error {
 	c := klien()
-	kode, html, err := isi(c.Get(u.situs + "/"))
+	kode, html, err := minta(c, http.MethodGet, u.situs+"/", "", nil)
 	if err != nil {
 		return err
 	}
@@ -115,10 +123,10 @@ func (u *uji) setup() error {
 	if m == nil {
 		return fmt.Errorf("halaman setup tidak terbuka (kode %d)", kode)
 	}
-	kode, html, err = isi(c.PostForm(u.situs+"/setup", url.Values{
+	kode, html, err = minta(c, http.MethodPost, u.situs+"/setup", "application/x-www-form-urlencoded", strings.NewReader(url.Values{
 		"_csrf": {m[1]}, "school_name": {namaSekolah}, "school_city": {"Bandung"},
 		"admin_name": {"Admin Uji"}, "username": {"penguji"}, "password": {"rahasia-uji-1"}, "password_confirm": {"rahasia-uji-1"},
-	}))
+	}.Encode()))
 	if err != nil {
 		return err
 	}
@@ -218,12 +226,7 @@ func (u *uji) kirim(c *http.Client, metode, alamat string, badan any, batas time
 	}
 	akhir := errors.New("waktu habis")
 	for time.Now().Before(batas) {
-		req, err := http.NewRequest(metode, u.situs+"/api/peserta/"+alamat, bytes.NewReader(b)) //nolint:noctx // klien punya batas waktu
-		if err != nil {
-			return jawaban{}, err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		kode, teks, err := isi(c.Do(req))
+		kode, teks, err := minta(c, metode, u.situs+"/api/peserta/"+alamat, "application/json", bytes.NewReader(b))
 		var j jawaban
 		if err == nil && json.Unmarshal([]byte(teks), &j) == nil && j.OK {
 			return j, nil

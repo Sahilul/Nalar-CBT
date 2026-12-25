@@ -47,7 +47,7 @@ var berkasHasil string
 
 func tulisHasil(keadaan, pesan string) {
 	if berkasHasil != "" {
-		_ = os.WriteFile(berkasHasil, []byte(keadaan+"\n"+pesan+"\n"), 0o600)
+		_ = os.WriteFile(berkasHasil, []byte(keadaan+"\n"+pesan+"\n"), 0o600) //nolint:gosec // path dari installer
 	}
 }
 

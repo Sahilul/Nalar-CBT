@@ -41,19 +41,18 @@ func FolderBawaan() (Folder, error) {
 func (f Folder) pg(nama string) string {
 	return filepath.Join(f.Program, "pgsql", "bin", nama+namaExe)
 }
-func (f Folder) redisExe() string    { return filepath.Join(f.Program, "redis", "redis-server"+namaExe) }
-func (f Folder) nalar() string       { return filepath.Join(f.Program, "nalar-pc"+namaExe) }
-func (f Folder) db() string          { return filepath.Join(f.Data, "db") }
-func (f Folder) redis() string       { return filepath.Join(f.Data, "redis") }
-func (f Folder) media() string       { return filepath.Join(f.Data, "media") }
-func (f Folder) cadangan() string    { return filepath.Join(f.Data, "cadangan") }
-func (f Folder) log() string         { return filepath.Join(f.Data, "log") }
-func (f Folder) versiLama() string   { return filepath.Join(f.Data, "versi-lama") }
-func (f Folder) unduhan() string     { return filepath.Join(f.Data, "unduhan") }
-func (f Folder) pengaturan() string  { return filepath.Join(f.Data, "pengaturan.json") }
-func (f Folder) galat() string       { return filepath.Join(f.log(), "galat-terakhir.txt") }
-func (f Folder) logNalar() string    { return filepath.Join(f.log(), "nalar.log") }
-func (f Folder) logPerintah() string { return filepath.Join(f.log(), "perintah.log") }
+func (f Folder) redisExe() string   { return filepath.Join(f.Program, "redis", "redis-server"+namaExe) }
+func (f Folder) nalar() string      { return filepath.Join(f.Program, "nalar-pc"+namaExe) }
+func (f Folder) db() string         { return filepath.Join(f.Data, "db") }
+func (f Folder) redis() string      { return filepath.Join(f.Data, "redis") }
+func (f Folder) media() string      { return filepath.Join(f.Data, "media") }
+func (f Folder) cadangan() string   { return filepath.Join(f.Data, "cadangan") }
+func (f Folder) log() string        { return filepath.Join(f.Data, "log") }
+func (f Folder) versiLama() string  { return filepath.Join(f.Data, "versi-lama") }
+func (f Folder) unduhan() string    { return filepath.Join(f.Data, "unduhan") }
+func (f Folder) pengaturan() string { return filepath.Join(f.Data, "pengaturan.json") }
+func (f Folder) galat() string      { return filepath.Join(f.log(), "galat-terakhir.txt") }
+func (f Folder) logNalar() string   { return filepath.Join(f.log(), "nalar.log") }
 
 // Pengaturan adalah isi pengaturan.json: port, rahasia, dan pilihan operator.
 type Pengaturan struct {
@@ -104,11 +103,11 @@ func acak(n int) string {
 func acakDari(huruf string, n int) string {
 	out := make([]byte, 0, n)
 	b := make([]byte, 64)
-	batas := byte(256 - 256%len(huruf))
+	batas := 256 - 256%len(huruf)
 	for len(out) < n {
 		_, _ = rand.Read(b)
 		for _, x := range b {
-			if x < batas && len(out) < n {
+			if int(x) < batas && len(out) < n {
 				out = append(out, huruf[int(x)%len(huruf)])
 			}
 		}

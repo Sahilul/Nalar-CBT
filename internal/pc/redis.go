@@ -127,7 +127,7 @@ func (r *Redis) nyalakan(ctx context.Context) error {
 			return nil
 		}
 		if !p.hidup() {
-			return fmt.Errorf("redis berhenti saat dinyalakan (%v): %s", p.err, strings.TrimSpace(ekorLog(r.Log, 1500)))
+			return fmt.Errorf("redis berhenti saat dinyalakan: %w", errors.Join(p.err, errors.New(strings.TrimSpace(ekorLog(r.Log, 1500)))))
 		}
 		if ctx.Err() != nil || time.Now().After(batas) {
 			p.tungguMati(0)
