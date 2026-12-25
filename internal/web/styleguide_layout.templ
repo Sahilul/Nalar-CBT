@@ -61,6 +61,18 @@ templ sgTable(page, per int) {
 				@pagerSized(page, 240, per, paths.Admin+"/acuan-ui?")
 			</div>
 		}
+		@sgItem("pagerBar() di dalam [data-client-rows]", "Daftar yang dimuat utuh, dipotong per halaman di browser. Beri data-row pada setiap isi, boleh baris tabel atau kartu. data-client-rows=\"keep\" menjaga centang di halaman lain; tanpa itu centang yang tersembunyi dilepas. Isi yang dipasang belakangan digambar dengan NalarUI.clientRows. Untuk daftar yang bisa ribuan baris, pakai pagerSized.") {
+			<div data-client-rows>
+				<div class="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
+					for i := range 60 {
+						<p class="bg-slate-100 p-3" data-row>Ruang { fmtInt(i + 1) }</p>
+					}
+				</div>
+				<div class="list-foot">
+					@pagerBar()
+				</div>
+			</div>
+		}
 	}
 }
 

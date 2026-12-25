@@ -230,6 +230,9 @@ func (a *App) handleMediaUploadJSON(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"ok": true, "media": toMediaJSON(m.ID.String(), m.Name, m.Mime, m.Kind)})
 }
 
+// mediaPickPerPage adalah jumlah berkas per halaman di dialog pemilih.
+const mediaPickPerPage = 60
+
 // handleMediaPickJSON mendaftar media aktif untuk dialog pemilih (filter kind & q).
 func (a *App) handleMediaPickJSON(c *fiber.Ctx) error {
 	f := false
@@ -237,10 +240,10 @@ func (a *App) handleMediaPickJSON(c *fiber.Ctx) error {
 	if v, err := strconv.Atoi(c.Query("page")); err == nil && v > 0 {
 		page = v
 	}
-	// Jenis disaring di query (bukan setelah mengambil 60 item) dan unggahan
+	// Jenis disaring di query (bukan setelah mengambil satu halaman) dan unggahan
 	// jawaban peserta tidak ikut tampil.
 	items, total, err := a.media.List(c.UserContext(), service.MediaFilter{
-		Q: c.Query("q"), Trashed: &f, Kind: c.Query("kind"), HideAnswers: true, Page: page, PerPage: 60,
+		Q: c.Query("q"), Trashed: &f, Kind: c.Query("kind"), HideAnswers: true, Page: page, PerPage: mediaPickPerPage,
 	})
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"ok": false, "error": mediaErrMsg(err)})
@@ -249,5 +252,5 @@ func (a *App) handleMediaPickJSON(c *fiber.Ctx) error {
 	for _, m := range items {
 		out = append(out, toMediaJSON(m.ID.String(), m.Name, m.Mime, m.Kind))
 	}
-	return c.JSON(fiber.Map{"ok": true, "items": out, "total": total, "page": page})
+	return c.JSON(fiber.Map{"ok": true, "items": out, "total": total, "page": page, "per_page": mediaPickPerPage})
 }

@@ -85,13 +85,15 @@ func NewStudentService(pool *pgxpool.Pool) *StudentService {
 // StudentFilter adalah filter daftar peserta (semua opsional).
 type StudentFilter struct {
 	Q, MajorID, GroupID, RoomID, EventID, SessionID string
+	// NotGroupID menyaring peserta yang belum menjadi anggota group ini.
+	NotGroupID string
 }
 
 // List mengembalikan peserta dengan filter dan paginasi.
 func (s *StudentService) List(ctx context.Context, f StudentFilter, page, perPage int) ([]Student, int64, error) {
 	page, perPage = normPage(page, perPage)
-	ids := make([]pgtype.UUID, 5)
-	for i, v := range []string{f.MajorID, f.GroupID, f.RoomID, f.EventID, f.SessionID} {
+	ids := make([]pgtype.UUID, 6)
+	for i, v := range []string{f.MajorID, f.GroupID, f.RoomID, f.EventID, f.SessionID, f.NotGroupID} {
 		u, err := nullableUUID(v)
 		if err != nil {
 			return nil, 0, err
@@ -99,25 +101,27 @@ func (s *StudentService) List(ctx context.Context, f StudentFilter, page, perPag
 		ids[i] = u
 	}
 	rows, err := s.q.ListStudents(ctx, gen.ListStudentsParams{
-		Limit:     int32(perPage),              //nolint:gosec // dibatasi
-		Offset:    int32((page - 1) * perPage), //nolint:gosec // dibatasi
-		Q:         textOrNull(f.Q),
-		MajorID:   ids[0],
-		GroupID:   ids[1],
-		RoomID:    ids[2],
-		EventID:   ids[3],
-		SessionID: ids[4],
+		Limit:      int32(perPage),              //nolint:gosec // dibatasi
+		Offset:     int32((page - 1) * perPage), //nolint:gosec // dibatasi
+		Q:          textOrNull(f.Q),
+		MajorID:    ids[0],
+		GroupID:    ids[1],
+		RoomID:     ids[2],
+		EventID:    ids[3],
+		SessionID:  ids[4],
+		NotGroupID: ids[5],
 	})
 	if err != nil {
 		return nil, 0, err
 	}
 	total, err := s.q.CountStudents(ctx, gen.CountStudentsParams{
-		Q:         textOrNull(f.Q),
-		MajorID:   ids[0],
-		GroupID:   ids[1],
-		RoomID:    ids[2],
-		EventID:   ids[3],
-		SessionID: ids[4],
+		Q:          textOrNull(f.Q),
+		MajorID:    ids[0],
+		GroupID:    ids[1],
+		RoomID:     ids[2],
+		EventID:    ids[3],
+		SessionID:  ids[4],
+		NotGroupID: ids[5],
 	})
 	if err != nil {
 		return nil, 0, err

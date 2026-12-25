@@ -25,15 +25,18 @@ WHERE ($1::text IS NULL OR s.name ILIKE '%' || $1::text || '%' OR s.exam_no ILIK
         SELECT 1 FROM event_room_members rm JOIN event_rooms er ON er.id = rm.room_id
         WHERE rm.student_id = s.id AND er.event_id = $5::uuid))
   AND ($6::uuid IS NULL OR s.session_id = $6::uuid)
+  AND ($7::uuid IS NULL OR NOT EXISTS (
+        SELECT 1 FROM group_members gm WHERE gm.student_id = s.id AND gm.group_id = $7::uuid))
 `
 
 type CountStudentsParams struct {
-	Q         pgtype.Text `json:"q"`
-	MajorID   pgtype.UUID `json:"major_id"`
-	GroupID   pgtype.UUID `json:"group_id"`
-	RoomID    pgtype.UUID `json:"room_id"`
-	EventID   pgtype.UUID `json:"event_id"`
-	SessionID pgtype.UUID `json:"session_id"`
+	Q          pgtype.Text `json:"q"`
+	MajorID    pgtype.UUID `json:"major_id"`
+	GroupID    pgtype.UUID `json:"group_id"`
+	RoomID     pgtype.UUID `json:"room_id"`
+	EventID    pgtype.UUID `json:"event_id"`
+	SessionID  pgtype.UUID `json:"session_id"`
+	NotGroupID pgtype.UUID `json:"not_group_id"`
 }
 
 func (q *Queries) CountStudents(ctx context.Context, arg CountStudentsParams) (int64, error) {
@@ -44,6 +47,7 @@ func (q *Queries) CountStudents(ctx context.Context, arg CountStudentsParams) (i
 		arg.RoomID,
 		arg.EventID,
 		arg.SessionID,
+		arg.NotGroupID,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -240,19 +244,22 @@ WHERE ($3::text IS NULL OR s.name ILIKE '%' || $3::text || '%' OR s.exam_no ILIK
         SELECT 1 FROM event_room_members rm JOIN event_rooms er ON er.id = rm.room_id
         WHERE rm.student_id = s.id AND er.event_id = $7::uuid))
   AND ($8::uuid IS NULL OR s.session_id = $8::uuid)
-ORDER BY s.name
+  AND ($9::uuid IS NULL OR NOT EXISTS (
+        SELECT 1 FROM group_members gm WHERE gm.student_id = s.id AND gm.group_id = $9::uuid))
+ORDER BY s.name, s.exam_no
 LIMIT $1 OFFSET $2
 `
 
 type ListStudentsParams struct {
-	Limit     int32       `json:"limit"`
-	Offset    int32       `json:"offset"`
-	Q         pgtype.Text `json:"q"`
-	MajorID   pgtype.UUID `json:"major_id"`
-	GroupID   pgtype.UUID `json:"group_id"`
-	RoomID    pgtype.UUID `json:"room_id"`
-	EventID   pgtype.UUID `json:"event_id"`
-	SessionID pgtype.UUID `json:"session_id"`
+	Limit      int32       `json:"limit"`
+	Offset     int32       `json:"offset"`
+	Q          pgtype.Text `json:"q"`
+	MajorID    pgtype.UUID `json:"major_id"`
+	GroupID    pgtype.UUID `json:"group_id"`
+	RoomID     pgtype.UUID `json:"room_id"`
+	EventID    pgtype.UUID `json:"event_id"`
+	SessionID  pgtype.UUID `json:"session_id"`
+	NotGroupID pgtype.UUID `json:"not_group_id"`
 }
 
 type ListStudentsRow struct {
@@ -281,6 +288,7 @@ func (q *Queries) ListStudents(ctx context.Context, arg ListStudentsParams) ([]L
 		arg.RoomID,
 		arg.EventID,
 		arg.SessionID,
+		arg.NotGroupID,
 	)
 	if err != nil {
 		return nil, err

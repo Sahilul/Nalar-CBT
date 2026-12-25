@@ -152,15 +152,20 @@ templ userImportBody(errMsg string, report []ImportError, csrf string) {
 		</form>
 		if len(report) > 0 {
 			<h2 class="sec-title mt-8 mb-3">Baris yang tidak diimpor</h2>
-			<div class="overflow-x-auto">
-				<table class="min-w-full text-left">
-					<thead><tr><th class="w-20 text-right">Baris</th><th>Masalah</th></tr></thead>
-					<tbody>
-						for _, e := range report {
-							<tr><td class="text-right font-mono">{ fmtInt(e.Row) }</td><td>{ e.Message }</td></tr>
-						}
-					</tbody>
-				</table>
+			<div data-client-rows>
+				<div class="overflow-x-auto">
+					<table class="min-w-full text-left">
+						<thead><tr><th class="w-20 text-right">Baris</th><th>Masalah</th></tr></thead>
+						<tbody>
+							for _, e := range report {
+								<tr data-row><td class="text-right font-mono">{ fmtInt(e.Row) }</td><td>{ e.Message }</td></tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				<div class="list-foot">
+					@pagerBar()
+				</div>
 			</div>
 		}
 	</div>

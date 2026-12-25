@@ -14,11 +14,19 @@ import (
 )
 
 const countDevices = `-- name: CountDevices :one
-SELECT count(*)::bigint FROM devices
+SELECT count(*)::bigint FROM devices d
+JOIN students s ON s.id = d.student_id
+WHERE ($1::text IS NULL OR s.name ILIKE '%' || $1::text || '%' OR s.exam_no ILIKE '%' || $1::text || '%')
+  AND ($2::boolean IS NULL OR d.verified = $2::boolean)
 `
 
-func (q *Queries) CountDevices(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countDevices)
+type CountDevicesParams struct {
+	Q        pgtype.Text `json:"q"`
+	Verified pgtype.Bool `json:"verified"`
+}
+
+func (q *Queries) CountDevices(ctx context.Context, arg CountDevicesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countDevices, arg.Q, arg.Verified)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -85,13 +93,17 @@ SELECT d.id, d.student_id, s.exam_no, s.name AS student_name,
        d.verified_at, d.last_seen_at
 FROM devices d
 JOIN students s ON s.id = d.student_id
-ORDER BY d.last_seen_at DESC
+WHERE ($3::text IS NULL OR s.name ILIKE '%' || $3::text || '%' OR s.exam_no ILIKE '%' || $3::text || '%')
+  AND ($4::boolean IS NULL OR d.verified = $4::boolean)
+ORDER BY d.last_seen_at DESC, d.id
 LIMIT $1 OFFSET $2
 `
 
 type ListDevicesParams struct {
-	Limit  int32 `json:"limit"`
-	Offset int32 `json:"offset"`
+	Limit    int32       `json:"limit"`
+	Offset   int32       `json:"offset"`
+	Q        pgtype.Text `json:"q"`
+	Verified pgtype.Bool `json:"verified"`
 }
 
 type ListDevicesRow struct {
@@ -110,7 +122,12 @@ type ListDevicesRow struct {
 }
 
 func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]ListDevicesRow, error) {
-	rows, err := q.db.Query(ctx, listDevices, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, listDevices,
+		arg.Limit,
+		arg.Offset,
+		arg.Q,
+		arg.Verified,
+	)
 	if err != nil {
 		return nil, err
 	}

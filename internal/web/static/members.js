@@ -88,6 +88,7 @@
         result.innerHTML = html;
         $("[data-gm-step]", box).hidden = true;
         result.hidden = false;
+        window.NalarUI.clientRows($("[data-client-rows]", result));
         resultSync(box);
         var first = $("input[name=ids], [data-gm-back]", result);
         if (first) first.focus();
@@ -162,7 +163,8 @@
   });
   // Modal Tambah: cari peserta, centang, simpan.
   var addForm = $("[data-gm-add]");
-  var picked = {}; // id -> true, bertahan saat pencarian diganti
+  var picked = {}; // id -> true, bertahan saat pencarian atau halaman diganti
+  var addPage = 1, addPer = 25;
   var timer = null, seq = 0, resetting = false;
   function pickedCount() { return Object.keys(picked).length; }
   function addSync() {
@@ -180,17 +182,25 @@
   function addMessage(text) {
     $("[data-gm-list]", addForm).innerHTML = '<tr><td colspan="4" class="py-8 text-center text-slate-600">' + esc(text) + "</td></tr>";
   }
+  function addDraw(total, shown) {
+    window.NalarUI.drawPager($("[data-pager-bar]", addForm), addPage, total, addPer, shown,
+      function (p) { addPage = p; addLoad(); },
+      function (v) { addPer = v === "all" ? 5000 : Number(v); addPage = 1; addLoad(); });
+  }
+  function addSearch() { clearTimeout(timer); addPage = 1; addLoad(); }
   function addLoad() {
     var q = $("[data-gm-q]", addForm).value.trim();
     var major = $("[data-gm-major]", addForm).value;
     var my = ++seq;
-    var url = addForm.getAttribute("data-src") + "?q=" + encodeURIComponent(q) + "&major=" + encodeURIComponent(major);
+    var url = addForm.getAttribute("data-src") + "?q=" + encodeURIComponent(q) + "&major=" + encodeURIComponent(major) +
+      "&page=" + addPage + "&per=" + (addPer >= 5000 ? "all" : addPer);
     fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (j) {
         if (my !== seq) return; // hasil pencarian lama, abaikan
         var list = j.students || [];
-        $("[data-gm-more]", addForm).hidden = !j.more;
+        addDraw(j.total || 0, list.length);
+        $(".gm-scroll", addForm).scrollTop = 0;
         if (!list.length) {
           addMessage(q || major ? "Tidak ada peserta yang cocok, atau semuanya sudah jadi anggota." : "Semua peserta sudah jadi anggota group ini.");
           addSync();
@@ -207,6 +217,7 @@
       })
       .catch(function () {
         if (my !== seq) return;
+        addDraw(0, 0);
         addMessage("Gagal memuat peserta. Periksa koneksi lalu ketik ulang pencarian.");
       });
   }
@@ -219,19 +230,19 @@
     resetting = false;
     addMessage("Memuat peserta...");
     addSync();
-    addLoad();
+    addSearch();
     $("[data-gm-q]", addForm).focus();
   }
   if (addForm) {
     $("[data-gm-q]", addForm).addEventListener("input", function () {
       clearTimeout(timer);
-      timer = setTimeout(addLoad, 250);
+      timer = setTimeout(addSearch, 250);
     });
     $("[data-gm-q]", addForm).addEventListener("keydown", function (e) {
-      if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); addLoad(); }
+      if (e.key === "Enter") { e.preventDefault(); addSearch(); }
     });
     $("[data-gm-major]", addForm).addEventListener("change", function () {
-      if (!resetting) addLoad();
+      if (!resetting) addSearch();
     });
     addForm.addEventListener("change", function (e) {
       var b = e.target;

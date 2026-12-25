@@ -59,6 +59,7 @@
         '<label class="btn btn-second"><input type="file" class="sr-only" accept="' + kind + '/*" data-media-file><span data-up>Unggah dari komputer</span></label></div>' +
         '<p class="mt-3" role="status" data-status hidden></p>' +
         '<div class="media-pick-grid mt-4" data-grid></div>' +
+        '<div class="mt-4" data-foot></div>' +
         '<p class="mt-4 text-slate-600">' + (kind === "audio" ? "MP3, WAV, OGG, atau M4A." : "JPG, PNG, GIF, atau WEBP.") + ' Berkas juga bisa diseret ke sini.</p>' +
         '<div class="imp-actions"><button type="button" class="btn" data-x>Batal</button></div></div></div>';
       document.body.appendChild(ov);
@@ -107,15 +108,22 @@
         upload(e.dataTransfer.files[0]);
       });
 
-      var timer;
+      var timer, page = 1, seq = 0, foot = one("[data-foot]");
+      foot.innerHTML = window.NalarUI.pagerBarHTML(false);
+      function draw(total, per, shown) {
+        window.NalarUI.drawPager(foot.firstChild, page, total, per, shown, function (p) { page = p; load(); });
+      }
       function load() {
+        var my = ++seq;
         grid.innerHTML = "";
         grid.appendChild(el("p", "text-slate-600", "Memuat..."));
-        fetch(base + "/pick.json?kind=" + kind + "&q=" + encodeURIComponent(q.value), {
+        fetch(base + "/pick.json?kind=" + kind + "&q=" + encodeURIComponent(q.value) + "&page=" + page, {
           credentials: "same-origin", headers: { Accept: "application/json" }
         }).then(function (r) { return r.json(); }).then(function (j) {
+          if (my !== seq) return; // hasil pencarian lama, abaikan
           grid.innerHTML = "";
           var items = (j && j.items) || [];
+          draw((j && j.total) || 0, (j && j.per_page) || 60, items.length);
           if (!items.length) { grid.appendChild(el("p", "text-slate-600", q.value ? "Tidak ada " + label + " dengan nama itu." : "Belum ada " + label + ". Unggah yang pertama.")); return; }
           items.forEach(function (m) {
             var b = el("button", "media-pick-item");
@@ -128,11 +136,13 @@
             grid.appendChild(b);
           });
         }).catch(function () {
+          if (my !== seq) return;
+          draw(0, 60, 0);
           grid.innerHTML = "";
           grid.appendChild(el("p", "font-bold text-red-600", "Gagal memuat media. Tutup lalu buka lagi."));
         });
       }
-      q.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(load, 300); });
+      q.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { page = 1; load(); }, 300); });
       load();
       q.focus();
     });

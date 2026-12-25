@@ -25,6 +25,9 @@ type TokenPageData struct {
 	Previous    string
 	GraceText   string
 	Logs        []TokenLogRow
+	Page        int
+	PerPage     int
+	Total       int64
 }
 
 // TokenPage menampilkan token ujian global, hitung mundur pergantian,
@@ -106,10 +109,10 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 		}
 	</div>
 	<h2 class="sec-title mt-8 mb-3">Riwayat token</h2>
-	if len(d.Logs) == 0 {
+	if d.Total == 0 {
 		<p class="border-t-2 border-brand-600 pt-4 text-slate-600">Belum ada riwayat. Token pertama muncul di sini setelah dibuat.</p>
 	} else {
-		<div class="card card-flat" data-client-rows>
+		<div class="card card-flat">
 			<div class="overflow-x-auto">
 				<table class="min-w-full text-left">
 					<thead>
@@ -124,7 +127,7 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 					</thead>
 					<tbody>
 						for _, l := range d.Logs {
-							<tr data-row>
+							<tr>
 								<td class="font-mono text-lg font-bold tracking-wider">{ l.Token }</td>
 								<td class="whitespace-nowrap font-mono">{ l.StartsAt }</td>
 								<td class="whitespace-nowrap font-mono">{ l.EndsAt }</td>
@@ -148,7 +151,7 @@ templ tokenBody(d TokenPageData, can CanFunc, flash, errMsg, csrf string) {
 				</table>
 			</div>
 			<div class="list-foot">
-				@pagerBar()
+				@pagerSized(d.Page, d.Total, d.PerPage, paths.Admin+"/token")
 			</div>
 		</div>
 	}
@@ -297,7 +300,7 @@ templ opsTableCard(searchPH string, extra templ.Component) {
 }
 
 // pagerBar adalah versi JS dari pagerSized (Acuan UI > Paginasi), diisi
-// NalarUI.renderPager (ui.js) lewat pages.js atau tabel [data-client-rows].
+// NalarUI.renderPager (ui.js) lewat pages.js atau daftar [data-client-rows].
 // Pilihan baris dan nomor halaman tampil selama ada data.
 templ pagerBar() {
 	<div class="pager" data-pager-bar>

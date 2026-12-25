@@ -10,6 +10,7 @@ import (
 	"nalar/internal/paths"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -553,11 +554,16 @@ func (a *App) handleImportValidation(c *fiber.Ctx) error {
 		v.Map = append(v.Map, cell)
 	}
 	base := paths.Admin + "/banksoal/" + s.BankID + "/import/validasi/" + token + "/gambar/"
+	var items []importPlanItem
 	for _, it := range plan.Items {
-		st := it.status()
-		if !filterMatch(v.Filter, st) {
-			continue
+		if filterMatch(v.Filter, it.status()) {
+			items = append(items, it)
 		}
+	}
+	v.Total, v.PerPage = int64(len(items)), web.ParsePerPage(c.Query("per"), 25)
+	items, v.Page = importItemsPage(items, c.QueryInt("page", 1), v.PerPage, c.QueryInt("nomor"))
+	for _, it := range items {
+		st := it.status()
 		iv := web.ImportItemView{
 			Number:    it.Number,
 			Where:     it.Where,
@@ -588,6 +594,20 @@ func (a *App) handleImportValidation(c *fiber.Ctx) error {
 		v.Items = append(v.Items, iv)
 	}
 	return renderHTML(c, web.ImportValidationPage(sess, groups, can, v, csrf))
+}
+
+// importItemsPage memotong items menjadi satu halaman. number (dari peta nomor)
+// membuka halaman yang memuat nomor itu; page di luar jangkauan dipindah ke
+// halaman terakhir.
+func importItemsPage(items []importPlanItem, page, per, number int) ([]importPlanItem, int) {
+	if number > 0 {
+		if i := slices.IndexFunc(items, func(it importPlanItem) bool { return it.Number == number }); i >= 0 {
+			page = i/per + 1
+		}
+	}
+	page = max(1, min(page, (len(items)+per-1)/per))
+	start := min((page-1)*per, len(items))
+	return items[start:min(start+per, len(items))], page
 }
 
 func importStatusText(s string) string {

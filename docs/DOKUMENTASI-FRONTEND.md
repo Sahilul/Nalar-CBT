@@ -429,7 +429,7 @@ Kelas atau kumpulan peserta. Bisa bertingkat, ditampilkan menjorok sesuai kedala
 | GET | `/group/:id/anggota` | group.view | Daftar anggota |
 | POST | `/group/:id/anggota` | group.update | `ids` |
 | POST | `/group/:id/anggota/hapus` | group.update | `ids` |
-| GET | `/group/:id/anggota/calon` | group.update | JSON `students[]`, `more` |
+| GET | `/group/:id/anggota/calon` | group.update | `q`, `major`, `page`, `per` → JSON `students[]`, `total`, `page`, `per_page` |
 | POST | `/group/:id/anggota/impor/cek` | group.update | `raw` → potongan HTML hasil pencocokan |
 
 ### 6.3 Sesi
@@ -1011,7 +1011,7 @@ bagian Lainnya.
 | POST | `/setting/logo` | setting.update | `file` → `url` |
 | GET, POST | `/setting/shortcuts` | setting.shortcut | Daftar dan tambah |
 | POST | `/setting/shortcuts/delete` | setting.shortcut | `id` |
-| GET | `/devices` | setting.device | `devices[]`, `total`, `page`, `per_page` |
+| GET | `/devices` | setting.device | `q`, `state` (`wait` atau `ok`), `page`, `per` → `devices[]`, `total`, `page`, `per_page` |
 | POST | `/devices/verify` | setting.device | `id`, `verified` |
 | POST | `/devices/delete` | setting.device | `id` |
 | GET | `/devices/qr` | setting.device | Gambar QR alamat aplikasi ujian |

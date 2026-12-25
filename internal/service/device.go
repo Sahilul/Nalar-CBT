@@ -40,13 +40,29 @@ func NewDeviceService(q *gen.Queries) *DeviceService {
 	return &DeviceService{q: q}
 }
 
-// List mengembalikan daftar perangkat dengan paginasi.
-func (s *DeviceService) List(ctx context.Context, limit, offset int32) ([]DeviceRow, int64, error) {
-	rows, err := s.q.ListDevices(ctx, gen.ListDevicesParams{Limit: limit, Offset: offset})
+// DeviceFilter menyaring daftar perangkat. Verified nil berarti semua.
+type DeviceFilter struct {
+	Q        string
+	Verified *bool
+}
+
+// List mengembalikan perangkat dengan filter dan paginasi.
+func (s *DeviceService) List(ctx context.Context, f DeviceFilter, page, perPage int) ([]DeviceRow, int64, error) {
+	page, perPage = normPage(page, perPage)
+	q, verified := textOrNull(f.Q), pgtype.Bool{}
+	if f.Verified != nil {
+		verified = pgtype.Bool{Bool: *f.Verified, Valid: true}
+	}
+	rows, err := s.q.ListDevices(ctx, gen.ListDevicesParams{
+		Limit:    int32(perPage),              //nolint:gosec // dibatasi normPage
+		Offset:   int32((page - 1) * perPage), //nolint:gosec // dibatasi normPage
+		Q:        q,
+		Verified: verified,
+	})
 	if err != nil {
 		return nil, 0, err
 	}
-	total, err := s.q.CountDevices(ctx)
+	total, err := s.q.CountDevices(ctx, gen.CountDevicesParams{Q: q, Verified: verified})
 	if err != nil {
 		return nil, 0, err
 	}

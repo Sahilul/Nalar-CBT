@@ -75,6 +75,43 @@ test.describe('alur admin', () => {
     await page.keyboard.press('Control+V');
     await expect(page.locator('[data-role=dev-q]')).toHaveValue(alamat);
   });
+
+  test('pencarian perangkat dikirim ke server dari halaman pertama', async ({ page }) => {
+    test.skip(!ADMIN_PASS, 'ADMIN_PASS belum diisi');
+    // 60 perangkat tiruan: server hanya mengirim satu halaman per permintaan.
+    const semua = Array.from({ length: 60 }, (_, i) => ({
+      id: `d${i + 1}`, student_name: `Peserta ${i + 1}`, exam_no: `P${i + 1}`, os: 'Android', name: 'HP', ip: '10.0.0.1',
+      verified: false, last_seen_at: '2026-12-10T01:00:00Z',
+    }));
+    await page.route(/\/devices\?/, (route) => {
+      const u = new URL(route.request().url());
+      const hit = semua.filter((d) => d.student_name.includes(u.searchParams.get('q')));
+      const per = Number(u.searchParams.get('per')), awal = (Number(u.searchParams.get('page')) - 1) * per;
+      return route.fulfill({ json: { ok: true, devices: hit.slice(awal, awal + per), total: hit.length } });
+    });
+    await adminLogin(page);
+    await expect(page.locator('text=Mulai dari nol')).toBeVisible();
+    await page.goto(`${BASE}/dapur/setting/perangkat`);
+    const info = page.locator('[data-pager-bar] [data-role=info]');
+    await expect(info).toHaveText('Menampilkan 1 sampai 25 dari 60');
+    await page.getByRole('button', { name: '3', exact: true }).click();
+    await expect(info).toHaveText('Menampilkan 51 sampai 60 dari 60');
+    await page.locator('[data-role=dev-q]').fill('Peserta 57');
+    await expect(info).toHaveText('Menampilkan 1 sampai 1 dari 1');
+    await expect(page.locator('[data-role=devices]')).toContainText('Peserta 57');
+  });
+
+  test('daftar yang dimuat utuh dipotong per halaman', async ({ page }) => {
+    test.skip(!ADMIN_PASS, 'ADMIN_PASS belum diisi');
+    await adminLogin(page);
+    await expect(page.locator('text=Mulai dari nol')).toBeVisible();
+    await page.goto(`${BASE}/dapur/acuan-ui`);
+    const daftar = page.locator('[data-client-rows]').first();
+    await expect(daftar.locator('[data-row]:visible')).toHaveCount(25);
+    await daftar.getByRole('button', { name: '3', exact: true }).click();
+    await expect(daftar.locator('[data-row]:visible')).toHaveCount(10);
+    await expect(daftar.locator('[data-role=info]')).toHaveText('Menampilkan 51 sampai 60 dari 60');
+  });
 });
 
 test.describe('alur peserta lewat API', () => {

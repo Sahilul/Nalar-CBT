@@ -40,7 +40,7 @@ UPDATE exam_tokens SET used_count = used_count + 1 WHERE id = $1;
 SELECT t.*, COALESCE(u.name, '') AS created_by_name
 FROM exam_tokens t
 LEFT JOIN users u ON u.id = t.created_by
-ORDER BY t.starts_at DESC
+ORDER BY t.starts_at DESC, t.id
 LIMIT $1 OFFSET $2;
 
 -- name: CountExamTokens :one

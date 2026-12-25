@@ -2103,19 +2103,22 @@
 
   function pageDevices() {
     var devTb = $("[data-role=devices]"), devQ = $("[data-role=dev-q]"), devState = $("[data-role=dev-state]");
-    var dvList = [], dvSt = { page: 1, per: 25 };
+    var dvSt = { page: 1, per: 25 }, dvSeq = 0, dvTimer = null;
     function loadDevices() {
-      get(ADM + "/devices").then(function (j) {
-        dvList = j.devices || [];
-        drawDevices();
+      var my = ++dvSeq, q = devQ.value.trim(), st = devState.value;
+      get(ADM + "/devices?page=" + dvSt.page + "&per=" + (dvSt.per >= 5000 ? "all" : dvSt.per) + "&q=" + encodeURIComponent(q) + "&state=" + st).then(function (j) {
+        if (my !== dvSeq) return; // hasil pencarian lama, abaikan
+        var list = j.devices || [], total = j.total || 0;
+        // Baris terakhir di halaman ini baru dihapus: mundur ke halaman yang masih berisi.
+        if (!list.length && total) { dvSt.page = Math.ceil(total / dvSt.per); loadDevices(); return; }
+        drawDevices(list, total, q || st);
       }).catch(function (e) { loadErr("Daftar perangkat tidak bisa dimuat", e, loadDevices, devTb.closest(".overflow-x-auto")); });
     }
-    function drawDevices() {
-      var q = devQ.value.trim().toLowerCase(), st = devState.value;
-      var hit = dvList.filter(function (d) {
-        return (!q || (d.student_name + " " + d.exam_no).toLowerCase().indexOf(q) >= 0) && (!st || d.verified === (st === "ok"));
-      });
-      var list = localPage($("[data-role=pager]"), hit, dvSt, drawDevices);
+    function findDevices() { clearTimeout(dvTimer); dvSt.page = 1; loadDevices(); }
+    function drawDevices(list, total, filtered) {
+      window.NalarUI.drawPager(barOf($("[data-role=pager]")), dvSt.page, total, dvSt.per, list.length,
+        function (p) { dvSt.page = p; loadDevices(); },
+        function (v) { dvSt.per = v === "all" ? 5000 : Number(v); findDevices(); });
       devTb.innerHTML = list.length ? list.map(function (d) {
         var id = ' data-id="' + esc(d.id) + '"';
         return "<tr><td><strong>" + esc(d.student_name) + '</strong><span class="mon-sub font-mono">' + esc(d.exam_no) + '</span></td><td class="col-wide">' +
@@ -2123,10 +2126,10 @@
           "</td><td>" + (d.verified ? '<span class="badge badge-ok">Terverifikasi</span>' : '<span class="badge badge-warn">Menunggu</span>') + "</td><td class=\"text-right\">" + rowActs(
             (d.verified ? rowAct("Batalkan", "verify", "", "", id + ' data-v="false"') : rowAct("Verifikasi", "verify", "fill", "", id + ' data-v="true"')) +
             rowAct("", "del-device", "danger", "trash", id + ' aria-label="Hapus perangkat ' + esc(d.student_name) + '" title="Hapus"')) + "</td></tr>";
-      }).join("") : '<tr><td colspan="6" class="py-8! text-center text-slate-600">' + (dvList.length ? "Tidak ada perangkat yang cocok." : "Belum ada perangkat. Perangkat tercatat setelah siswa masuk ke aplikasi ujian.") + "</td></tr>";
+      }).join("") : '<tr><td colspan="6" class="py-8! text-center text-slate-600">' + (filtered ? "Tidak ada perangkat yang cocok." : "Belum ada perangkat. Perangkat tercatat setelah siswa masuk ke aplikasi ujian.") + "</td></tr>";
     }
-    [devQ, devState].forEach(function (el) { el.addEventListener("input", function () { dvSt.page = 1; drawDevices(); }); });
-    devState.addEventListener("change", function () { dvSt.page = 1; drawDevices(); });
+    devQ.addEventListener("input", function () { clearTimeout(dvTimer); dvTimer = setTimeout(findDevices, 250); });
+    devState.addEventListener("change", findDevices);
     devTb.addEventListener("click", function (e) {
       var b = e.target.closest("[data-act]");
       if (!b) return;

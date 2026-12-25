@@ -1,8 +1,8 @@
 package server
 
 import (
-	"context"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -10,6 +10,7 @@ import (
 
 	"nalar/internal/http/authmw"
 	"nalar/internal/paths"
+	"nalar/internal/service"
 	"nalar/internal/web"
 )
 
@@ -17,8 +18,12 @@ import (
 // dimuat static/pages.js dari API JSON yang sudah ada.
 func (a *App) registerOpsPages(admin fiber.Router) {
 	admin.Get("/token", a.adminPage("token.view", "token", func(c *fiber.Ctx, sess web.SessionView, groups []web.NavGroup, can web.CanFunc) error {
-		d, err := a.tokenPageData(c.UserContext())
+		st, err := a.tokens.State(c.UserContext())
 		if err != nil {
+			return err
+		}
+		d := tokenPageData(st)
+		if err := a.tokenHistory(c, st, &d); err != nil {
 			return err
 		}
 		return renderHTML(c, web.TokenPage(sess, groups, can, d, c.Query("ok"), c.Query("err"), a.csrfOf(c)))
@@ -130,11 +135,8 @@ func (a *App) csrfOf(c *fiber.Ctx) string {
 // clockText memformat jam token untuk halaman Token (08.15).
 func clockText(t time.Time) string { return t.Local().Format("15.04") }
 
-func (a *App) tokenPageData(ctx context.Context) (web.TokenPageData, error) {
-	st, err := a.tokens.State(ctx)
-	if err != nil {
-		return web.TokenPageData{}, err
-	}
+// tokenPageData mengisi token aktif dan hitung mundurnya, tanpa riwayat.
+func tokenPageData(st service.TokenState) web.TokenPageData {
 	d := web.TokenPageData{IntervalMin: st.IntervalMin}
 	if st.Active != nil {
 		d.Active = st.Active.Value
@@ -146,10 +148,18 @@ func (a *App) tokenPageData(ctx context.Context) (web.TokenPageData, error) {
 	if st.Previous != nil && st.GraceUntil != nil {
 		d.Previous, d.GraceText = st.Previous.Value, clockText(*st.GraceUntil)
 	}
-	logs, _, err := a.tokens.History(ctx, 200, 0)
+	return d
+}
+
+// tokenHistory mengisi satu halaman riwayat token.
+func (a *App) tokenHistory(c *fiber.Ctx, st service.TokenState, d *web.TokenPageData) error {
+	d.Page, _ = strconv.Atoi(c.Query("page", "1"))
+	d.Page, d.PerPage = max(d.Page, 1), web.ParsePerPage(c.Query("per"), 25)
+	logs, total, err := a.tokens.History(c.UserContext(), int32(d.PerPage), pageOffset(d.Page, d.PerPage)) //nolint:gosec // dibatasi ParsePerPage
 	if err != nil {
-		return d, err
+		return err
 	}
+	d.Total = total
 	for _, l := range logs {
 		row := web.TokenLogRow{Token: l.Value, Kind: l.Kind, CreatedBy: l.CreatedByName, Status: l.Status, UsedCount: l.UsedCount,
 			StartsAt: web.WaktuRingkas(l.StartsAt), EndsAt: "-"}
@@ -171,15 +181,16 @@ func (a *App) tokenPageData(ctx context.Context) (web.TokenPageData, error) {
 		}
 		d.Logs = append(d.Logs, row)
 	}
-	return d, nil
+	return nil
 }
 
 // handleTokenState: token aktif untuk hitung mundur di halaman Token.
 func (a *App) handleTokenState(c *fiber.Ctx) error {
-	d, err := a.tokenPageData(c.UserContext())
+	st, err := a.tokens.State(c.UserContext())
 	if err != nil {
 		return err
 	}
+	d := tokenPageData(st)
 	return c.JSON(fiber.Map{
 		"active":      d.Active,
 		"interval":    d.IntervalMin,

@@ -16,7 +16,9 @@ WHERE (sqlc.narg('q')::text IS NULL OR s.name ILIKE '%' || sqlc.narg('q')::text 
         SELECT 1 FROM event_room_members rm JOIN event_rooms er ON er.id = rm.room_id
         WHERE rm.student_id = s.id AND er.event_id = sqlc.narg('event_id')::uuid))
   AND (sqlc.narg('session_id')::uuid IS NULL OR s.session_id = sqlc.narg('session_id')::uuid)
-ORDER BY s.name
+  AND (sqlc.narg('not_group_id')::uuid IS NULL OR NOT EXISTS (
+        SELECT 1 FROM group_members gm WHERE gm.student_id = s.id AND gm.group_id = sqlc.narg('not_group_id')::uuid))
+ORDER BY s.name, s.exam_no
 LIMIT $1 OFFSET $2;
 
 -- name: CountStudents :one
@@ -30,7 +32,9 @@ WHERE (sqlc.narg('q')::text IS NULL OR s.name ILIKE '%' || sqlc.narg('q')::text 
   AND (sqlc.narg('event_id')::uuid IS NULL OR EXISTS (
         SELECT 1 FROM event_room_members rm JOIN event_rooms er ON er.id = rm.room_id
         WHERE rm.student_id = s.id AND er.event_id = sqlc.narg('event_id')::uuid))
-  AND (sqlc.narg('session_id')::uuid IS NULL OR s.session_id = sqlc.narg('session_id')::uuid);
+  AND (sqlc.narg('session_id')::uuid IS NULL OR s.session_id = sqlc.narg('session_id')::uuid)
+  AND (sqlc.narg('not_group_id')::uuid IS NULL OR NOT EXISTS (
+        SELECT 1 FROM group_members gm WHERE gm.student_id = s.id AND gm.group_id = sqlc.narg('not_group_id')::uuid));
 
 -- name: GetStudent :one
 SELECT s.id, s.exam_no, s.name, s.major_id, m.name AS major_name,

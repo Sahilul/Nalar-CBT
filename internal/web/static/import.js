@@ -23,6 +23,7 @@
     var p = panel(f);
     p.hidden = false;
     p.innerHTML = html;
+    p.querySelectorAll("[data-client-rows]").forEach(window.NalarUI.clientRows);
     var h = p.querySelector("[tabindex='-1']");
     if (h) h.focus();
   }
@@ -58,14 +59,13 @@
 
   function issueTable(list, caption) {
     if (!list || !list.length) return "";
-    var max = 200, rows = list.slice(0, max).map(function (x) {
-      return "<tr><td class=\"imp-t-row\">" + esc(x.row) + "</td><td><span class=\"imp-tag is-" + esc(x.kind) + "\">" +
+    var rows = list.map(function (x) {
+      return "<tr data-row><td class=\"imp-t-row\">" + esc(x.row) + "</td><td><span class=\"imp-tag is-" + esc(x.kind) + "\">" +
         esc(KIND[x.kind] || x.kind) + "</span></td><td>" + esc(x.message) + "</td></tr>";
     }).join("");
-    var more = list.length > max ? "<p class=\"imp-more\">dan " + fmt(list.length - max) + " baris lainnya</p>" : "";
-    return "<div class=\"imp-table\"><table><caption class=\"sr-only\">" + esc(caption) + "</caption>" +
+    return "<div data-client-rows><div class=\"imp-table\"><table><caption class=\"sr-only\">" + esc(caption) + "</caption>" +
       "<thead><tr><th scope=\"col\">Baris</th><th scope=\"col\">Jenis</th><th scope=\"col\">Keterangan</th></tr></thead><tbody>" +
-      rows + "</tbody></table></div>" + more;
+      rows + "</tbody></table></div><div class=\"mt-3\">" + window.NalarUI.pagerBarHTML() + "</div></div>";
   }
 
   function stat(num, label, tone) {

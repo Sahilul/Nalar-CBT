@@ -93,12 +93,20 @@ type ImportValidationView struct {
 	Bad        int
 	Overwrite  int
 	Map        []ImportMapCell
-	Items      []ImportItemView
+	Items      []ImportItemView // satu halaman dari nomor yang lolos saringan
 	FileErrors []ImportIssueView
+	Page       int
+	PerPage    int
+	Total      int64
 }
 
 func (v ImportValidationView) base() string {
 	return paths.Admin + "/banksoal/" + v.BankID + "/import/validasi/" + v.Token
+}
+
+// listURL adalah alamat daftar dengan saringan dan jumlah baris terpilih.
+func (v ImportValidationView) listURL(filter string) string {
+	return addQuery(v.base()+"?saring="+filter, "per", perValue(v.PerPage))
 }
 
 func (v ImportValidationView) saveCount() int { return v.Ready + v.Warn }
@@ -154,7 +162,7 @@ templ importValidationBody(v ImportValidationView, csrf string) {
 	if len(v.Map) > 0 {
 		<nav class="mt-4 flex flex-wrap gap-2" aria-label="Peta nomor">
 			for _, m := range v.Map {
-				<a href={ templ.SafeURL(v.base() + "?saring=semua#no-" + fmtInt(m.Number)) } class={ importMapClass(m.Status) } title={ m.Title }>{ fmtInt(m.Number) }</a>
+				<a href={ templ.SafeURL(v.listURL("semua") + "&nomor=" + fmtInt(m.Number) + "#no-" + fmtInt(m.Number)) } class={ importMapClass(m.Status) } title={ m.Title }>{ fmtInt(m.Number) }</a>
 			}
 		</nav>
 	}
@@ -172,6 +180,11 @@ templ importValidationBody(v ImportValidationView, csrf string) {
 			@importItemCard(it)
 		}
 	</div>
+	if v.Total > 0 {
+		<div class="list-foot">
+			@pagerSized(v.Page, v.Total, v.PerPage, v.base()+"?saring="+v.Filter)
+		</div>
+	}
 }
 
 templ importSaveButton(v ImportValidationView) {
@@ -186,7 +199,7 @@ func importConfirm(v ImportValidationView) string {
 }
 
 templ importFilterTab(v ImportValidationView, key, label string, n int) {
-	<a href={ templ.SafeURL(v.base() + "?saring=" + key) } class="ex-tab" aria-selected={ boolAttr(v.Filter == key) }>
+	<a href={ templ.SafeURL(v.listURL(key)) } class="ex-tab" aria-selected={ boolAttr(v.Filter == key) }>
 		{ label }
 		<span class="tab-count">{ fmtInt(n) }</span>
 	</a>

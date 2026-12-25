@@ -2,11 +2,14 @@ package server
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 
 	"nalar/internal/http/authmw"
+	"nalar/internal/service"
+	"nalar/internal/web"
 )
 
 // registerDeviceRoutes mendaftarkan rute verifikasi perangkat peserta.
@@ -16,14 +19,20 @@ func (a *App) registerDeviceRoutes(admin fiber.Router) {
 	admin.Post("/devices/delete", a.requirePerm("setting.device"), a.handleDeviceDelete)
 }
 
-// handleDeviceList menampilkan daftar perangkat terdaftar.
+// handleDeviceList mengembalikan satu halaman perangkat. Pencarian dan status
+// disaring di sini supaya berlaku untuk semua halaman.
 func (a *App) handleDeviceList(c *fiber.Ctx) error {
 	page, _ := strconv.Atoi(c.Query("page", "1"))
 	if page < 1 {
 		page = 1
 	}
-	const perPage = 50
-	rows, total, err := a.devices.List(c.UserContext(), perPage, pageOffset(page, perPage))
+	perPage := web.ParsePerPage(c.Query("per"), 25)
+	f := service.DeviceFilter{Q: strings.TrimSpace(c.Query("q"))}
+	if st := c.Query("state"); st != "" {
+		ok := st == "ok"
+		f.Verified = &ok
+	}
+	rows, total, err := a.devices.List(c.UserContext(), f, page, perPage)
 	if err != nil {
 		return apiErr(c, fiber.StatusInternalServerError, "SERVER", "Gagal memuat perangkat")
 	}

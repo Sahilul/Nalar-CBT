@@ -440,6 +440,9 @@
     enhance: scan,
     refresh: function (sel) { if (sel && sel._ddRefresh) sel._ddRefresh(); },
     renderPager: renderPager,
+    pagerBarHTML: pagerBarHTML,
+    drawPager: drawPager,
+    clientRows: rowFilter,
     confirm: function (message, o) { o = o || {}; o.message = message; return dialog(o); },
     alert: function (message, o) { o = o || {}; o.message = message; o.alert = true; o.okText = o.okText || "Tutup"; return dialog(o); },
     prompt: function (message, value, o) { o = o || {}; o.message = message; o.prompt = true; o.value = value; o.okText = o.okText || "Simpan"; return dialog(o); },
@@ -544,16 +547,31 @@
     return "Menampilkan " + from + " sampai " + (from + shown - 1) + " dari " + total;
   }
 
-  // Tabel yang dimuat utuh ([data-client-rows]: Group, Anggota, Referensi, Token):
-  // input[data-row-filter] menyaring tbody tr[data-row], lalu hasilnya dipotong
-  // per halaman di footer [data-pager-bar]. [data-row-empty] tampil bila
-  // pencarian tidak menemukan apa pun.
+  // pagerBarHTML: footer yang sama dengan pagerBar (ops.templ) untuk isi yang
+  // dirakit di JS. perPage false = tanpa pilihan jumlah baris.
+  function pagerBarHTML(perPage) {
+    return '<div class="pager" data-pager-bar><span data-role="info" aria-live="polite"></span>' +
+      '<div class="flex flex-wrap items-center gap-x-4 gap-y-2">' +
+      (perPage === false ? "" : '<label class="flex items-center gap-2" data-role="per-wrap" hidden><span>Per halaman</span>' +
+        '<select class="field field-sm w-24" aria-label="Baris per halaman" data-role="per"><option value="25">25</option><option value="50">50</option><option value="100">100</option><option value="all">Semua</option></select></label>') +
+      '<nav class="flex flex-wrap items-center gap-1.5" data-role="pager" aria-label="Halaman"></nav></div></div>';
+  }
+  // drawPager mengisi info dan nomor halaman satu footer sekaligus.
+  function drawPager(bar, page, total, perPage, shown, onPage, onPer) {
+    bar.querySelector("[data-role=info]").textContent = pagerInfo(page, perPage, shown, total);
+    renderPager(bar.querySelector("[data-role=pager]"), page, total, perPage, onPage, onPer);
+  }
+
+  // Daftar yang dimuat utuh ([data-client-rows]: Group, Anggota, Referensi, ruang
+  // event): input[data-row-filter] menyaring [data-row] (baris tabel atau kartu),
+  // lalu hasilnya dipotong per halaman di footer [data-pager-bar].
+  // [data-row-empty] tampil bila pencarian tidak menemukan apa pun.
   function rowFilter(card) {
     if (!card) return;
     var st = card._cp || (card._cp = { page: 1, per: 25 });
     var inp = card.querySelector("[data-row-filter]");
     var q = inp ? inp.value.trim().toLowerCase() : "";
-    var rows = Array.prototype.slice.call(card.querySelectorAll("tbody tr[data-row]"));
+    var rows = Array.prototype.slice.call(card.querySelectorAll("[data-row]"));
     var hits = rows.filter(function (r) { return !q || r.textContent.toLowerCase().indexOf(q) >= 0; });
     var pages = Math.max(1, Math.ceil(hits.length / st.per));
     if (st.page > pages) st.page = pages;
@@ -561,18 +579,17 @@
     rows.forEach(function (r) { r.hidden = true; });
     hits.slice(start, end).forEach(function (r) { r.hidden = false; });
     // Centang di baris yang tersembunyi (saringan atau halaman lain) dilepas
-    // supaya aksi massal hanya mengenai baris yang terlihat.
+    // supaya aksi massal hanya mengenai baris yang terlihat. Pengecualian:
+    // data-client-rows="keep" (langkah cek nomor ujian) memakai semua halaman.
     var unchecked = 0;
-    rows.forEach(function (r) {
+    if (card.getAttribute("data-client-rows") !== "keep") rows.forEach(function (r) {
       if (!r.hidden) return;
       r.querySelectorAll("input[type=checkbox][name=ids]:checked").forEach(function (c) { c.checked = false; unchecked++; });
     });
     if (unchecked) syncSelection(card);
     var bar = card.querySelector("[data-pager-bar]");
     if (bar) {
-      var info = bar.querySelector("[data-role=info]");
-      if (info) info.textContent = pagerInfo(st.page, st.per, Math.min(end, hits.length) - start, hits.length);
-      renderPager(bar.querySelector("[data-role=pager]"), st.page, hits.length, st.per,
+      drawPager(bar, st.page, hits.length, st.per, Math.min(end, hits.length) - start,
         function (p) { st.page = p; rowFilter(card); },
         function (v) { st.per = v === "all" ? 5000 : Number(v); st.page = 1; rowFilter(card); });
     }

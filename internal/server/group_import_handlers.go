@@ -53,26 +53,20 @@ func (a *App) groupNameByID(c *fiber.Ctx, id uuid.UUID) (string, error) {
 	return "", nil
 }
 
-// maxGroupCandidates membatasi hasil pencarian di modal Tambah anggota.
-const maxGroupCandidates = 100
-
-// handleGroupCandidates mengembalikan peserta yang belum menjadi anggota group
-// untuk modal Tambah (JSON), disaring nama/nomor ujian dan jurusan.
+// handleGroupCandidates mengembalikan satu halaman peserta yang belum menjadi
+// anggota group untuk modal Tambah (JSON), disaring nama/nomor ujian dan jurusan.
 func (a *App) handleGroupCandidates(c *fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
 		return fiber.ErrBadRequest
 	}
-	members, err := a.master.GroupMembers(c.UserContext(), id)
-	if err != nil {
-		return err
+	page, _ := strconv.Atoi(c.Query("page", "1"))
+	if page < 1 {
+		page = 1
 	}
-	inGroup := make(map[uuid.UUID]bool, len(members))
-	for _, m := range members {
-		inGroup[m.ID] = true
-	}
-	f := service.StudentFilter{Q: strings.TrimSpace(c.Query("q")), MajorID: c.Query("major")}
-	rows, total, err := a.students.List(c.UserContext(), f, 1, maxGroupCandidates+len(members))
+	perPage := web.ParsePerPage(c.Query("per"), 25)
+	f := service.StudentFilter{Q: strings.TrimSpace(c.Query("q")), MajorID: c.Query("major"), NotGroupID: id.String()}
+	rows, total, err := a.students.List(c.UserContext(), f, page, perPage)
 	if err != nil {
 		return err
 	}
@@ -83,15 +77,11 @@ func (a *App) handleGroupCandidates(c *fiber.Ctx) error {
 		Major  string `json:"major"`
 		Active bool   `json:"active"`
 	}
-	out := make([]cand, 0, maxGroupCandidates)
+	out := make([]cand, 0, len(rows))
 	for _, r := range rows {
-		if inGroup[r.ID] || len(out) == maxGroupCandidates {
-			continue
-		}
 		out = append(out, cand{ID: r.ID.String(), ExamNo: r.ExamNo, Name: r.Name, Major: r.MajorName, Active: r.IsActive})
 	}
-	more := total > int64(len(rows)) || len(out) == maxGroupCandidates
-	return c.JSON(fiber.Map{"students": out, "more": more})
+	return c.JSON(fiber.Map{"students": out, "total": total, "page": page, "per_page": perPage})
 }
 
 // handleGroupImportCheck mencocokkan nomor ujian tempelan dengan data peserta

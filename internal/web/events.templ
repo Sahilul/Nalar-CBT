@@ -113,10 +113,15 @@ templ eventDetailBody(v EventDetailView, can CanFunc, errMsg string, csrf string
 	if len(v.Rooms) == 0 {
 		@emptyPanel("Belum ada ruang", "Tambah ruang dulu, lalu isi pesertanya. Ruang dipakai di kartu ujian, daftar hadir, dan berita acara.")
 	} else {
-		<div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-			for _, r := range v.Rooms {
-				@roomCard(r, can, csrf)
-			}
+		<div data-client-rows>
+			<div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+				for _, r := range v.Rooms {
+					@roomCard(r, can, csrf)
+				}
+			</div>
+			<div class="list-foot">
+				@pagerBar()
+			</div>
 		</div>
 	}
 }
@@ -124,7 +129,7 @@ templ eventDetailBody(v EventDetailView, can CanFunc, errMsg string, csrf string
 // roomCard adalah satu ruang: bulatan kursi terisi dan kosong, lalu tombol
 // untuk membuka daftar pesertanya.
 templ roomCard(r RoomFormView, can CanFunc, csrf string) {
-	<section class="card-key flex flex-col gap-3 p-5">
+	<section class="card-key flex flex-col gap-3 p-5" data-row>
 		<div class="flex items-start justify-between gap-3">
 			<h2 class="sec-title pt-2">{ r.Name }</h2>
 			if can("event.update") {

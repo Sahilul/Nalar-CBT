@@ -146,7 +146,7 @@ const listExamTokens = `-- name: ListExamTokens :many
 SELECT t.id, t.token, t.kind, t.created_by, t.starts_at, t.ends_at, t.replaced_at, t.revoked_at, t.used_count, COALESCE(u.name, '') AS created_by_name
 FROM exam_tokens t
 LEFT JOIN users u ON u.id = t.created_by
-ORDER BY t.starts_at DESC
+ORDER BY t.starts_at DESC, t.id
 LIMIT $1 OFFSET $2
 `
 

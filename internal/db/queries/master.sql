@@ -4,7 +4,7 @@ SELECT id, code, name FROM religions ORDER BY id;
 -- name: ListMajors :many
 SELECT id, code, name, created_at, updated_at FROM majors
 WHERE (sqlc.narg('q')::text IS NULL OR name ILIKE '%' || sqlc.narg('q')::text || '%' OR code ILIKE '%' || sqlc.narg('q')::text || '%')
-ORDER BY name
+ORDER BY name, id
 LIMIT $1 OFFSET $2;
 
 -- name: CountMajors :one
@@ -27,7 +27,7 @@ SELECT s.id, s.code, s.name, s.created_at, s.updated_at,
        COALESCE((SELECT array_agg(sc.user_id) FROM subject_correctors sc WHERE sc.subject_id = s.id), '{}')::uuid[] AS corrector_ids
 FROM subjects s
 WHERE (sqlc.narg('q')::text IS NULL OR s.name ILIKE '%' || sqlc.narg('q')::text || '%' OR s.code ILIKE '%' || sqlc.narg('q')::text || '%')
-ORDER BY s.name
+ORDER BY s.name, s.id
 LIMIT $1 OFFSET $2;
 
 -- name: CountSubjects :one

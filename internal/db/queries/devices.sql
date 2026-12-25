@@ -4,11 +4,16 @@ SELECT d.id, d.student_id, s.exam_no, s.name AS student_name,
        d.verified_at, d.last_seen_at
 FROM devices d
 JOIN students s ON s.id = d.student_id
-ORDER BY d.last_seen_at DESC
+WHERE (sqlc.narg('q')::text IS NULL OR s.name ILIKE '%' || sqlc.narg('q')::text || '%' OR s.exam_no ILIKE '%' || sqlc.narg('q')::text || '%')
+  AND (sqlc.narg('verified')::boolean IS NULL OR d.verified = sqlc.narg('verified')::boolean)
+ORDER BY d.last_seen_at DESC, d.id
 LIMIT $1 OFFSET $2;
 
 -- name: CountDevices :one
-SELECT count(*)::bigint FROM devices;
+SELECT count(*)::bigint FROM devices d
+JOIN students s ON s.id = d.student_id
+WHERE (sqlc.narg('q')::text IS NULL OR s.name ILIKE '%' || sqlc.narg('q')::text || '%' OR s.exam_no ILIKE '%' || sqlc.narg('q')::text || '%')
+  AND (sqlc.narg('verified')::boolean IS NULL OR d.verified = sqlc.narg('verified')::boolean);
 
 -- name: GetDeviceByStudentDevice :one
 SELECT * FROM devices WHERE student_id = $1 AND device_id = $2;

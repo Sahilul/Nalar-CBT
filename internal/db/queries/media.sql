@@ -39,7 +39,7 @@ WHERE ($1::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR m.folder_id = 
   -- Unggahan jawaban peserta tidak ditampilkan di pemilih media guru.
   AND (NOT sqlc.arg('hide_answers')::boolean OR m.folder_id IS NULL
        OR m.folder_id NOT IN (SELECT f.id FROM media_folders f WHERE f.parent_id IS NULL AND f.name = 'Jawaban Peserta'))
-ORDER BY m.created_at DESC
+ORDER BY m.created_at DESC, m.id
 LIMIT $3 OFFSET $4;
 
 -- name: CountMedias :one

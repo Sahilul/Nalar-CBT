@@ -434,7 +434,7 @@ func (q *Queries) ListGuru(ctx context.Context) ([]ListGuruRow, error) {
 const listMajors = `-- name: ListMajors :many
 SELECT id, code, name, created_at, updated_at FROM majors
 WHERE ($3::text IS NULL OR name ILIKE '%' || $3::text || '%' OR code ILIKE '%' || $3::text || '%')
-ORDER BY name
+ORDER BY name, id
 LIMIT $1 OFFSET $2
 `
 
@@ -507,7 +507,7 @@ SELECT s.id, s.code, s.name, s.created_at, s.updated_at,
        COALESCE((SELECT array_agg(sc.user_id) FROM subject_correctors sc WHERE sc.subject_id = s.id), '{}')::uuid[] AS corrector_ids
 FROM subjects s
 WHERE ($3::text IS NULL OR s.name ILIKE '%' || $3::text || '%' OR s.code ILIKE '%' || $3::text || '%')
-ORDER BY s.name
+ORDER BY s.name, s.id
 LIMIT $1 OFFSET $2
 `
 

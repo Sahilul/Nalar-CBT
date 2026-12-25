@@ -71,7 +71,7 @@ templ groupMemberModals(groupID, groupName string, majors []SelectOption, csrf s
 					<table class="min-w-full text-left">
 						<thead>
 							<tr>
-								<th class="w-10"><input type="checkbox" class="chk" aria-label="Centang semua hasil" data-gm-all/></th>
+								<th class="w-10"><input type="checkbox" class="chk" aria-label="Centang semua peserta di halaman ini" data-gm-all/></th>
 								<th>No ujian</th>
 								<th>Nama</th>
 								<th>Jurusan</th>
@@ -82,7 +82,9 @@ templ groupMemberModals(groupID, groupName string, majors []SelectOption, csrf s
 						</tbody>
 					</table>
 				</div>
-				<p class="mt-2 text-sm text-slate-600" data-gm-more hidden>Hanya 100 hasil pertama yang tampil. Persempit pencarian untuk menemukan peserta lain.</p>
+				<div class="mt-3">
+					@pagerBar()
+				</div>
 				<div data-gm-ids></div>
 				<div class="imp-actions items-center">
 					<p class="mr-auto font-bold" aria-live="polite"><span class="font-mono font-bold text-slate-900" data-gm-n>0</span> dipilih</p>
@@ -156,12 +158,12 @@ templ MemberCheckPanel(v MemberCheckView, csrf string) {
 			<p class="mt-1 text-sm">Periksa salah ketik, atau tambahkan pesertanya dulu di menu Peserta.</p>
 		</div>
 	}
-	<form method="post" action={ templ.SafeURL(v.Action) } data-gm-confirm>
+	<form method="post" action={ templ.SafeURL(v.Action) } data-gm-confirm data-client-rows="keep">
 		@csrfField(csrf)
 		if len(v.Rows) == 0 {
 			<p class="mt-4 bg-slate-100 p-6 text-center">Tidak ada nomor ujian yang cocok dengan data peserta. Ubah daftar lalu cek lagi.</p>
 		} else {
-			<p class="mt-4 text-sm text-slate-600">Hilangkan centang pada peserta yang tidak ikut, lalu tambahkan.</p>
+			<p class="mt-4 text-sm text-slate-600">Hilangkan centang pada peserta yang tidak ikut, lalu tambahkan. Centang paling atas berlaku untuk semua halaman.</p>
 			<div class="gm-scroll gm-check mt-2">
 				<table class="min-w-full text-left">
 					<thead>
@@ -176,7 +178,7 @@ templ MemberCheckPanel(v MemberCheckView, csrf string) {
 					</thead>
 					<tbody>
 						for _, r := range v.Rows {
-							<tr class={ templ.KV("text-slate-600", r.Member) }>
+							<tr class={ templ.KV("text-slate-600", r.Member) } data-row>
 								<td>
 									if r.Member {
 										<input type="checkbox" class="chk" checked disabled aria-label={ r.Name + " " + v.HereText }/>
@@ -209,6 +211,9 @@ templ MemberCheckPanel(v MemberCheckView, csrf string) {
 						}
 					</tbody>
 				</table>
+			</div>
+			<div class="mt-3">
+				@pagerBar()
 			</div>
 		}
 		<div class="imp-actions">

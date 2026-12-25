@@ -40,7 +40,7 @@ type Querier interface {
 	CountBankQuestionsOfTypes(ctx context.Context, arg CountBankQuestionsOfTypesParams) (int32, error)
 	// Hasil (attempt dinilai) dari jadwal yang memakai bank ini setelah waktu tertentu.
 	CountBankResultsSince(ctx context.Context, arg CountBankResultsSinceParams) (int64, error)
-	CountDevices(ctx context.Context) (int64, error)
+	CountDevices(ctx context.Context, arg CountDevicesParams) (int64, error)
 	// Peserta jadwal event (anggota group target) yang belum ditempatkan di ruang
 	// mana pun pada event itu. Kartunya tidak bisa dicetak dari menu Kartu ujian.
 	CountEventStudentsWithoutRoom(ctx context.Context, eventID uuid.UUID) (int64, error)
