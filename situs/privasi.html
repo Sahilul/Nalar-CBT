@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kebijakan privasi, Nalar CBT</title>
+<meta name="description" content="Data apa yang disimpan Nalar CBT, di mana disimpan, dan kapan Nalar menghubungi layanan lain.">
+<link rel="canonical" href="https://nalarcbt.id/privasi.html">
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="gambar/logo.svg" type="image/svg+xml">
+<link rel="preload" href="huruf/atkinson-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="gaya.css">
+</head>
+<body>
+<a class="lompat" href="#isi">Langsung ke isi</a>
+
+<header class="kop">
+  <div class="kop-isi">
+    <a class="merek" href="./"><img src="gambar/logo.svg" width="40" height="40" alt=""><span>Nalar CBT</span></a>
+  </div>
+</header>
+
+<main id="isi" class="naskah tepi">
+  <div class="lebar">
+    <h1>Kebijakan privasi</h1>
+    <p>Berlaku sejak 25 Desember 2026, untuk aplikasi Nalar CBT dan situs nalarcbt.id. <a href="#english" lang="en">English summary</a></p>
+
+    <h2>Data disimpan di server sekolah</h2>
+    <p>Nalar dipasang di server atau PC milik sekolah. Pembuat Nalar tidak menerima data itu dan tidak bisa membukanya. Sekolah yang memasang Nalar menentukan siapa yang boleh melihat data dan kapan data dihapus.</p>
+    <p>Yang disimpan di sana:</p>
+    <ul>
+      <li>Data siswa yang diisi sekolah: nama, nomor ujian, kelas, jurusan, agama, dan foto bila diunggah.</li>
+      <li>Password siswa. Password ini tersimpan dalam bentuk yang bisa dibaca admin karena dicetak di kartu ujian. Jangan memakai password yang dipakai di tempat lain.</li>
+      <li>Jawaban, nilai, dan catatan selama ujian, misalnya kapan siswa keluar dari halaman ujian.</li>
+      <li>Perangkat yang dipakai siswa: jenis perangkat, sistem operasi, dan alamat IP.</li>
+      <li>Akun guru dan admin, serta log kegiatan mereka beserta alamat IP dan jenis browser.</li>
+    </ul>
+    <p>Browser siswa menyimpan tanda login, nomor perangkat, ukuran huruf, dan jawaban yang belum terkirim. Tidak ada iklan atau pelacak.</p>
+
+    <h2>Kapan Nalar menghubungi layanan lain</h2>
+    <ul>
+      <li><b>Mencari versi baru.</b> Di PC Windows, Nalar menghubungi GitHub hanya saat tombol cari versi baru ditekan. GitHub menerima alamat IP PC itu. Data ujian tidak ikut terkirim.</li>
+      <li><b>Koreksi AI.</b> Fitur ini mati sampai admin mengisi penyedia AI dan menyalakannya. Yang dikirim ke penyedia itu adalah teks soal, jawaban rujukan, pedoman penilaian, dan jawaban siswa, termasuk gambarnya bila diizinkan. Nama dan nomor ujian tidak dikirim. Kebijakan privasi penyedia yang dipilih sekolah ikut berlaku.</li>
+      <li><b>Pemasangan di server Linux.</b> Perintah pasang dan update mengunduh program dari internet. Perintah <code>nalar</code> bisa menanyakan alamat IP server ke api.ipify.org. Bila domain dipasang, sertifikat HTTPS diminta untuk domain itu.</li>
+    </ul>
+
+    <h2>Menghapus data</h2>
+    <p>Admin sekolah bisa menghapus data ujian lewat menu Backup dan data. Di PC Windows, data ikut terhapus bila pilihan itu dipilih saat Nalar dilepas. Siswa atau orang tua yang ingin melihat atau menghapus data perlu menghubungi sekolahnya.</p>
+
+    <h2>Situs nalarcbt.id</h2>
+    <p>Situs ini tidak memasang cookie atau alat statistik. Situs ditayangkan lewat GitHub Pages, dan GitHub mencatat alamat IP pengunjung sesuai <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">kebijakan privasi GitHub</a>.</p>
+
+    <h2>Pertanyaan</h2>
+    <p>Tulis di <a href="https://github.com/Sahilul/Nalar-CBT/issues">GitHub Issues</a>. Halaman itu terbuka untuk umum, jadi jangan menulis data siswa di sana.</p>
+
+    <section id="english" lang="en">
+      <h2>English summary</h2>
+      <p>Nalar CBT runs on a server or PC owned by the school. All exam data stays there, and the developer cannot access it. This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. These are the cases:</p>
+      <ul>
+        <li>On Windows, checking for a new version contacts GitHub, only when the button is pressed.</li>
+        <li>AI grading is off by default. When an administrator turns it on, question texts, grading guides and student answers go to the AI provider that the school chose, without names or exam numbers.</li>
+        <li>On Linux servers, the install and update commands download the program, may ask api.ipify.org for the server's IP address, and request an HTTPS certificate when a domain is set.</li>
+      </ul>
+    </section>
+  </div>
+</main>
+
+<footer class="kaki tepi">
+  <div class="lebar kaki-isi">
+    <ul>
+      <li><a href="./">Halaman utama</a></li>
+      <li><a href="code-signing-policy.html">Code signing policy</a></li>
+      <li><a href="https://github.com/Sahilul/Nalar-CBT">Kode sumber</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>
