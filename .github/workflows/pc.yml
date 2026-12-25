@@ -1,9 +1,28 @@
 name: PC Windows
 
+# Menguji varian PC setiap kodenya berubah. Dipakai juga oleh Rilis PC.
 on:
   push:
-    branches: [varian-pc]
+    branches: [main]
+    paths:
+      - "cmd/**"
+      - "internal/**"
+      - "windows/**"
+      - "scripts/pc/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/pc.yml"
+  pull_request:
+    paths:
+      - "cmd/**"
+      - "internal/**"
+      - "windows/**"
+      - "scripts/pc/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/pc.yml"
   workflow_call:
+  workflow_dispatch:
 
 concurrency:
   group: pc-${{ github.ref }}
@@ -178,8 +197,6 @@ jobs:
     defaults:
       run:
         shell: pwsh
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -191,16 +208,10 @@ jobs:
       - name: Uji installer
         run: ./scripts/pc/uji-installer.ps1 -Setup "$PWD\hasil\setup" -Alat "$PWD\hasil\alat" -Gambar "$PWD\gambar"
 
-      # Sementara, untuk melihat tampilan panel selama pengembangan.
-      - name: Simpan gambar
+      - uses: actions/upload-artifact@v4
         if: always()
-        run: |
-          if (-not (Test-Path gambar)) { exit 0 }
-          git config user.name github-actions
-          git config user.email github-actions@users.noreply.github.com
-          $cabang = 'gambar-uji-${{ matrix.os }}'
-          git checkout --orphan $cabang
-          git rm -rfq --cached .
-          git add -f gambar
-          git commit -qm 'Hasil uji ${{ github.sha }}'
-          git push -fq origin $cabang
+        with:
+          name: gambar-${{ matrix.os }}
+          path: gambar
+          if-no-files-found: ignore
+          retention-days: 7

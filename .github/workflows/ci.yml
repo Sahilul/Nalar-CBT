@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, varian-pc]
+    branches: [main]
     # CI yang lulus di main memicu Rilis. Perubahan halaman situs saja tidak
     # perlu membuat rilis aplikasi baru.
     paths-ignore:
