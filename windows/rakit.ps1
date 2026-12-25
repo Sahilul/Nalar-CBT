@@ -1,5 +1,5 @@
 # Merakit Nalar-CBT-Setup.exe. Dijalankan di Windows yang punya Go, .NET SDK,
-# Visual Studio dengan Windows SDK, dan Inno Setup 6.
+# Visual Studio (untuk Visual C++ runtime), MinGW (windres), dan Inno Setup 6.
 param(
   [string]$Versi,
   [string]$Hasil = "$PSScriptRoot/../dist/setup",
@@ -21,10 +21,10 @@ try {
   $angka = $wib.ToString('yyyy.M.d') + '.0'
   Write-Host "Versi $Versi"
 
-  $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
   if (-not $TanpaKomponen) {
     & "$PSScriptRoot/ambil.ps1"
     # Paket PostgreSQL tidak membawa Visual C++ runtime.
+    $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
     $crt = Get-ChildItem "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
     if (-not $crt) { throw 'Visual C++ runtime tidak ditemukan' }
     Copy-Item "$crt/vcruntime140.dll", "$crt/vcruntime140_1.dll", "$crt/msvcp140.dll" "$isi/pgsql/bin/"
@@ -37,9 +37,6 @@ try {
 
   # Nama produk dan versi di Properties > Details. go build ikut memuat berkas
   # .syso yang ada di folder paketnya.
-  $rc = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/10.*/x64/rc.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
-  $cvtres = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/cvtres.exe" | Sort-Object FullName | Select-Object -Last 1
-  if (-not $rc -or -not $cvtres) { throw 'rc.exe atau cvtres.exe tidak ditemukan' }
   $koma = $angka.Replace('.', ',')
   Set-Content "$akar/dist/versi.rc" @"
 1 VERSIONINFO
@@ -67,10 +64,8 @@ BEGIN
   END
 END
 "@
-  & $rc /nologo /fo "$akar/dist/versi.res" "$akar/dist/versi.rc"
-  Cek 'rc'
-  & $cvtres /nologo /machine:x64 "/out:$akar/cmd/pc/versi_windows_amd64.syso" "$akar/dist/versi.res"
-  Cek 'cvtres'
+  windres --target=pe-x86-64 -i "$akar/dist/versi.rc" -o "$akar/cmd/pc/versi_windows_amd64.syso"
+  Cek 'windres'
 
   $env:CGO_ENABLED = '0'
   go build -trimpath -tags "$Tag" -ldflags "-s -w -X main.version=$Versi -X main.waktu=$waktu" -o "$isi/nalar-pc.exe" ./cmd/pc
