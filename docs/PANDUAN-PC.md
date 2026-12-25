@@ -29,7 +29,9 @@ dulu penuh adalah WiFi, jadi cek batas jumlah perangkat di tiap access point.
 2. Jalankan. Windows bisa menampilkan peringatan "Windows protected your PC"
    karena installer ini belum punya tanda tangan digital. Klik **More info**,
    lalu **Run anyway**. Pastikan berkasnya diunduh dari alamat di atas.
-3. Ikuti langkahnya sampai selesai. Database disiapkan otomatis.
+3. Ikuti langkahnya sampai selesai. Sebelum memasang, installer menampilkan apa
+   saja yang ditambahkan di PC: dua layanan Windows, satu aturan firewall,
+   program, folder data, dan ikon Pengelola. Database disiapkan otomatis.
 4. **Pengelola Nalar CBT** terbuka. Klik **Buka halaman admin**, lalu isi data
    sekolah dan akun admin.
 

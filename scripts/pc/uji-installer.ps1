@@ -43,6 +43,34 @@ function Potret($nama) {
     $g.Save("$Gambar\$nama.png")
   } catch { Write-Host "potret $nama gagal: $_" }
 }
+Add-Type @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class Jendela {
+  delegate bool Tiap(IntPtr h, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kelas, string judul);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr induk, Tiap f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint pesan, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint pesan, IntPtr w, StringBuilder l);
+  public static IntPtr Cari(string kelas) { return FindWindow(kelas, null); }
+  // WM_GETTEXT dipakai karena GetWindowText tidak membaca kotak isian program lain.
+  public static Dictionary<IntPtr, string> Terlihat(IntPtr induk) {
+    var hasil = new Dictionary<IntPtr, string>();
+    EnumChildWindows(induk, (h, l) => {
+      var teks = new StringBuilder(8192);
+      if (IsWindowVisible(h)) { SendMessage(h, 0x000D, (IntPtr)teks.Capacity, teks); hasil[h] = teks.ToString(); }
+      return true;
+    }, IntPtr.Zero);
+    return hasil;
+  }
+  // WM_COMMAND ke induknya: BM_CLICK bisa diabaikan bila jendelanya tidak aktif.
+  public static void Klik(IntPtr h) { PostMessage(GetParent(h), 0x0111, IntPtr.Zero, h); }
+}
+'@
 function Langkah($nama, [scriptblock]$isi) {
   Write-Host "== $nama"
   try { $hasil = (& $isi | Out-String).Trim() } catch {
@@ -62,12 +90,40 @@ function Langkah($nama, [scriptblock]$isi) {
   $ringkas.Add("$nama`: $hasil")
 }
 
+Langkah 'Pemberitahuan sebelum memasang' {
+  Start-Process "$Setup\baru\Nalar-CBT-Setup.exe"
+  $isi = ''
+  for ($i = 0; $i -lt 60 -and -not $isi; $i++) {
+    Start-Sleep 1
+    $w = [Jendela]::Cari('TWizardForm')
+    if ($w -eq [IntPtr]::Zero) { continue }
+    $teks = [Jendela]::Terlihat($w)
+    if ($teks.Values -contains '&Pasang') { $isi = $teks.Values | Where-Object { $_ -match '^Yang ditambahkan' } }
+    else { $teks.GetEnumerator() | Where-Object Value -eq '&Maju' | ForEach-Object { [Jendela]::Klik($_.Key) } }
+  }
+  Potret 'siap-memasang'
+  Get-Process 'Nalar-CBT-Setup*' | Stop-Process -Force
+  Pastikan $isi "daftar perubahan tidak tampil: $($teks.Values -join ' | ')"
+  foreach ($k in '"Nalar CBT"', '"Nalar CBT - Database"', 'firewall', $program, $data, 'Settings > Apps') {
+    Pastikan $isi.Contains($k) "$k tidak disebut: $isi"
+  }
+  Pastikan (-not (Get-Service NalarCBT, NalarDB -ErrorAction SilentlyContinue) -and -not (Test-Path $program)) 'PC berubah sebelum tombol Pasang diklik'
+  $isi
+}
 Langkah 'Pasang baru' { Pasang 'baru' }
 Langkah 'Status setelah dipasang' {
   $s = Status
   Pastikan ($s.sehat -and $s.keadaan -eq 'menyala') "status: $($s | ConvertTo-Json -Compress)"
   Pastikan ($s.alamat -match '^http://\d+\.\d+\.\d+\.\d+' -and $s.alamat -notmatch '127\.0') "alamat siswa: $($s.alamat)"
   "versi $($s.versi), alamat $($s.alamat), jaringan $($s.jaringan.Count)"
+}
+Langkah 'Nama produk dan versi' {
+  foreach ($b in $nalar, "$program\Pengelola Nalar CBT.exe", "$Setup\baru\Nalar-CBT-Setup.exe") {
+    $v = (Get-Item $b).VersionInfo
+    Pastikan ("$($v.ProductName)".Trim() -eq 'Nalar CBT' -and "$($v.ProductVersion)".Trim()) "$b`: nama '$($v.ProductName)', versi '$($v.ProductVersion)'"
+    "$([IO.Path]::GetFileName($b)): $("$($v.ProductVersion)".Trim())"
+  }
+  Pastikan ((Get-Item $nalar).VersionInfo.ProductVersion -eq (Status).versi) 'versi nalar-pc.exe berbeda dengan yang dilaporkannya'
 }
 Langkah 'Akun dan izin' {
   foreach ($n in 'NalarDB', 'NalarCBT') {

@@ -2143,10 +2143,13 @@
     });
     $("[data-act=copy-url]").addEventListener("click", function () {
       var el = $("[data-role=exam-url]");
-      navigator.clipboard.writeText(el.textContent).then(function () { note("Alamat disalin."); }, function () {
+      function pick() {
         getSelection().selectAllChildren(el);
-        note("Alamat sudah dipilih. Tekan Ctrl+C untuk menyalin.");
-      });
+        note(document.execCommand("copy") ? "Alamat disalin." : "Alamat sudah dipilih. Tekan Ctrl+C untuk menyalin.");
+      }
+      // navigator.clipboard hanya ada di https dan localhost, tidak di http://IP.
+      if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).then(function () { note("Alamat disalin."); }, pick);
+      else pick();
     });
     loadDevices();
   }

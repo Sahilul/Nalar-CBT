@@ -4,6 +4,7 @@
 *.exe
 *.test
 *.out
+*.syso
 
 # Go
 /vendor/

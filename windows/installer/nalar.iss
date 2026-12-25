@@ -39,6 +39,7 @@ Name: "id"; MessagesFile: "compiler:Default.isl,Indonesian.isl"
 [Messages]
 WelcomeLabel2=Installer ini memasang server ujian [name/ver] di PC ini. Siswa mengerjakan dari HP atau laptop lewat WiFi atau kabel jaringan sekolah.%n%nPC ini cukup menyala dan tersambung ke jaringan yang sama dengan siswa. Internet tidak dibutuhkan saat ujian.
 ReadyLabel1=Nalar CBT siap dipasang di PC ini.
+ReadyLabel2a=Baca dulu apa saja yang ditambahkan, lalu klik Pasang.
 PreparingDesc=Bila Nalar sudah terpasang, datanya dicadangkan dulu.
 FinishedLabel=Nalar CBT sudah terpasang dan menyala. Buka Pengelola Nalar CBT, lalu halaman admin, untuk mengisi data sekolah dan akun admin.
 FinishedLabelNoIcons=Nalar CBT sudah terpasang dan menyala.
@@ -108,6 +109,25 @@ begin
   if (Kode <> 0) and (Pesan = '') then
     Pesan := Format('nalar-pc.exe berhenti dengan kode %d.', [Kode]);
   Result := Kode;
+end;
+
+procedure InitializeWizard;
+begin
+  WizardForm.ReadyMemo.WordWrap := True;
+  WizardForm.ReadyMemo.ScrollBars := ssVertical;
+end;
+
+{ Isinya harus sama dengan yang dikerjakan pasangLayanan di internal/pc. }
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result :=
+    'Yang ditambahkan di PC ini:' + NewLine + NewLine +
+    '- Dua layanan Windows, "Nalar CBT" dan "Nalar CBT - Database". Keduanya menyala sendiri setiap kali PC dihidupkan. Selama menyala, PC tidak tidur sendiri.' + NewLine +
+    '- Aturan firewall "Nalar CBT", supaya HP dan laptop di jaringan sekolah bisa membuka Nalar di PC ini.' + NewLine +
+    '- Program di ' + ExpandConstant('{app}') + '.' + NewLine +
+    '- Data ujian di ' + ExpandConstant('{commonappdata}\Nalar CBT') + '.' + NewLine +
+    '- Ikon Pengelola Nalar CBT di desktop dan menu Start.' + NewLine + NewLine +
+    'Untuk melepasnya, buka Settings > Apps di Windows. Data ujian tetap disimpan, kecuali Anda memilih menghapusnya.';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

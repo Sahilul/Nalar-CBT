@@ -58,6 +58,23 @@ test.describe('alur admin', () => {
     await page.goto(`${BASE}/dapur/hasil`);
     await expect(page.locator('body')).toContainText('Hasil');
   });
+
+  test('alamat ujian bisa disalin di halaman tanpa https', async ({ page }) => {
+    test.skip(!ADMIN_PASS, 'ADMIN_PASS belum diisi');
+    // Seperti di http://IP: browser tidak menyediakan navigator.clipboard.
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'clipboard', { value: undefined });
+    });
+    await adminLogin(page);
+    await expect(page.locator('text=Mulai dari nol')).toBeVisible();
+    await page.goto(`${BASE}/dapur/setting/perangkat`);
+    const alamat = await page.locator('[data-role=exam-url]').innerText();
+    await page.click('[data-act=copy-url]');
+    await expect(page.getByText('Alamat disalin.')).toBeVisible();
+    await page.locator('[data-role=dev-q]').focus();
+    await page.keyboard.press('Control+V');
+    await expect(page.locator('[data-role=dev-q]')).toHaveValue(alamat);
+  });
 });
 
 test.describe('alur peserta lewat API', () => {
