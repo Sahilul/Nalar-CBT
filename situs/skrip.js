@@ -367,6 +367,24 @@
   $("jumlah").addEventListener("change", function (e) { pilihSiswa(+e.target.value); });
   pilihSiswa(+document.querySelector("[name=siswa]:checked").value);
 
+  // Tempat memasang. Tautan #linux dan #windows ikut mengganti pilihannya.
+  function pilihTempat(v) {
+    document.querySelectorAll("[name=tempat]").forEach(function (r) { r.checked = r.value === v; });
+    document.querySelectorAll("[data-tempat]").forEach(function (d) { d.hidden = d.dataset.tempat !== v; });
+  }
+  function tempatDariAlamat(alamat) {
+    if (alamat === "#linux" || alamat === "#windows") pilihTempat(alamat.slice(1));
+  }
+  $("tempat").addEventListener("change", function (e) { pilihTempat(e.target.value); });
+  pilihTempat(document.querySelector("[name=tempat]:checked").value);
+  tempatDariAlamat(location.hash);
+  // hashchange tidak terpicu bila tautan yang sama diklik dua kali.
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest('a[href^="#"]');
+    if (a) tempatDariAlamat(a.getAttribute("href"));
+  });
+  window.addEventListener("hashchange", function () { tempatDariAlamat(location.hash); });
+
   // Salin perintah
   var tbSalin = $("salin"), kembali = 0;
   tbSalin.addEventListener("click", function () {

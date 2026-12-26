@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nalar CBT, aplikasi ujian sekolah di server sendiri</title>
-<meta name="description" content="Aplikasi ujian berbasis komputer untuk sekolah. Siswa mengerjakan dari browser HP atau laptop, pengawas memantau langsung. Dipasang di server sendiri dengan satu perintah.">
+<meta name="description" content="Aplikasi ujian berbasis komputer untuk sekolah. Siswa mengerjakan dari browser HP atau laptop, pengawas memantau langsung. Bisa dipasang di server Linux atau PC Windows.">
 <link rel="canonical" href="https://nalarcbt.id/">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="id_ID">
 <meta property="og:url" content="https://nalarcbt.id/">
 <meta property="og:title" content="Nalar CBT, aplikasi ujian sekolah di server sendiri">
-<meta property="og:description" content="Siswa mengerjakan dari browser HP atau laptop, pengawas memantau langsung. Dipasang dengan satu perintah.">
+<meta property="og:description" content="Siswa mengerjakan dari browser HP atau laptop, pengawas memantau langsung. Bisa dipasang di server Linux atau PC Windows.">
 <meta property="og:image" content="https://nalarcbt.id/gambar/bagikan.jpg">
 <meta name="theme-color" content="#2563eb">
 <link rel="icon" href="gambar/logo.svg" type="image/svg+xml">
@@ -42,10 +42,11 @@
   <div class="lebar buka-teks">
     <h1 id="judul">Ujian sekolah di server milik sendiri</h1>
     <p class="pengantar">Siswa mengerjakan dari browser HP atau laptop, dan pengawas memantau langsung. Sekolah mana pun boleh memasang Nalar CBT tanpa biaya lisensi.</p>
-    <div class="aksi">
-      <a class="tb tb-terang" href="#pasang">Pasang di server</a>
-      <a class="tb tb-luar" href="https://github.com/Sahilul/Nalar-CBT">Lihat kode di GitHub</a>
+    <div class="sistem">
+      <a href="#linux"><b>Linux</b>Pasang di server atau VPS</a>
+      <a href="#windows"><b>Windows</b>Pasang di PC sekolah</a>
     </div>
+    <p class="buka-kode"><a href="https://github.com/Sahilul/Nalar-CBT">Lihat kode di GitHub</a></p>
   </div>
 
   <div class="lebar panggung">
@@ -330,36 +331,68 @@
 
 <section class="pasang tepi" id="pasang" aria-labelledby="pasang-j">
   <div class="lebar">
-    <h2 id="pasang-j">Pasang dengan satu perintah</h2>
-    <div class="perintah">
-      <code id="perintah">curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>Sahilul/<wbr><span class="utuh">Nalar-CBT/</span><wbr>main/<wbr>installer/<wbr>pasang.sh <span class="utuh">| sudo bash</span></code>
-      <button type="button" class="tb" id="salin">Salin perintah</button>
+    <h2 id="pasang-j">Nalar mau dipasang di mana?</h2>
+    <p class="pasang-ket">Pasang sekali di satu tempat. Siswa dan guru cukup membukanya lewat browser, dari perangkat apa saja.</p>
+    <fieldset class="tempat" id="tempat">
+      <legend class="sr">Tempat memasang Nalar</legend>
+      <label id="linux"><input type="radio" name="tempat" value="linux" checked><span class="bulat">A</span><span><b>Server Linux</b>Untuk ujian lewat internet, siswa bisa di mana saja</span></label>
+      <label id="windows"><input type="radio" name="tempat" value="windows"><span class="bulat">B</span><span><b>PC Windows</b>Untuk ujian lewat WiFi sekolah, tanpa internet</span></label>
+    </fieldset>
+
+    <div class="cara" data-tempat="linux">
+      <h3>Pasang di server Linux dengan satu perintah</h3>
+      <div class="perintah">
+        <code id="perintah">curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>Sahilul/<wbr><span class="utuh">Nalar-CBT/</span><wbr>main/<wbr>installer/<wbr>pasang.sh <span class="utuh">| sudo bash</span></code>
+        <button type="button" class="tb" id="salin">Salin perintah</button>
+      </div>
+      <p class="sr" role="status" id="salin-status"></p>
+      <div class="cara-isi">
+        <div>
+          <h4>Yang disiapkan</h4>
+          <dl class="siap">
+            <div><dt>Server</dt><dd>VPS yang belum berisi situs lain</dd></div>
+            <div><dt>Sistem</dt><dd>Disarankan Ubuntu 24.04</dd></div>
+            <div><dt>Memori</dt><dd>Minimal 1&nbsp;GB</dd></div>
+            <div><dt>Sisa disk</dt><dd>Sekitar 5&nbsp;GB</dd></div>
+          </dl>
+        </div>
+        <div>
+          <h4>Langkahnya</h4>
+          <ol class="urutan">
+            <li><p><b>Tempel perintah di atas di terminal server.</b> Tunggu sampai alamat situsnya muncul.</p></li>
+            <li><p><b>Buka alamat itu dan isi Setup awal.</b> Isinya data sekolah dan akun admin.</p></li>
+            <li><p><b>Pasang domain dengan mengetik <code>nalar domain</code>.</b> Lakukan sebelum ujian sungguhan supaya password terkirim lewat HTTPS.</p></li>
+          </ol>
+        </div>
+      </div>
+      <p class="cara-kaki">Sudah memakai Dokploy atau Kubernetes? Caranya ada di <a href="https://github.com/Sahilul/Nalar-CBT/blob/main/docs/PANDUAN-DEPLOY.md">panduan server</a>.</p>
     </div>
-    <p class="sr" role="status" id="salin-status"></p>
-    <div class="pasang-isi">
-      <ol class="urutan">
-        <li><p><b>Siapkan VPS Linux yang belum berisi situs lain.</b> Disarankan Ubuntu 24.04 dengan memori minimal 1&nbsp;GB dan sisa disk sekitar 5&nbsp;GB.</p></li>
-        <li><p><b>Tempel perintah di atas di terminal server.</b> Tunggu sampai alamat situsnya muncul.</p></li>
-        <li><p><b>Buka alamat itu dan isi Setup awal.</b> Isinya data sekolah dan akun admin.</p></li>
-        <li><p><b>Pasang domain dengan mengetik <code>nalar domain</code>.</b> Lakukan sebelum ujian sungguhan supaya password terkirim lewat HTTPS.</p></li>
-      </ol>
-      <div class="pasang-lain">
-        <h3>Sebelum mulai</h3>
-        <p>Perintah di atas untuk server Linux. Siswa dan guru cukup membuka Nalar lewat browser, dari perangkat apa saja.</p>
-        <p>Sudah memakai Dokploy atau Kubernetes? Caranya ada di <a href="https://github.com/Sahilul/Nalar-CBT/blob/main/docs/PANDUAN-DEPLOY.md">panduan server</a>.</p>
+
+    <div class="cara" data-tempat="windows">
+      <h3>Pasang di satu PC Windows dengan installer</h3>
+      <div class="perintah">
+        <p><b>Nalar-CBT-Setup.exe</b>Belum pernah dicoba di PC sekolah, baru diuji otomatis di Windows Server. Coba dulu dengan satu kelas sebelum ujian sungguhan.</p>
+        <a class="tb" href="https://github.com/Sahilul/Nalar-CBT/releases/latest/download/Nalar-CBT-Setup.exe">Unduh installer</a>
       </div>
-    </div>
-    <div class="pasang-pc" id="windows">
-      <div>
-        <h3>Installer Windows, masih beta</h3>
-        <p>Untuk sekolah yang ujiannya lewat WiFi atau kabel jaringan di sekolah. Nalar dipasang di satu PC, lalu siswa membuka alamat PC itu dari browser. Internet tidak dibutuhkan saat ujian.</p>
-        <a class="tb tb-terang" href="https://github.com/Sahilul/Nalar-CBT/releases/latest/download/Nalar-CBT-Setup.exe">Unduh installer Windows</a>
+      <div class="cara-isi">
+        <div>
+          <h4>Yang disiapkan</h4>
+          <dl class="siap">
+            <div><dt>Sistem</dt><dd>Windows 10 versi 1809 atau lebih baru, 64-bit</dd></div>
+            <div><dt>Jaringan</dt><dd>PC dan siswa di WiFi atau kabel jaringan yang sama</dd></div>
+            <div><dt>Sisa disk</dt><dd>Minimal 5&nbsp;GB</dd></div>
+          </dl>
+        </div>
+        <div>
+          <h4>Langkahnya</h4>
+          <ol class="urutan">
+            <li><p><b>Jalankan installer yang sudah diunduh.</b> Installer ini belum bertanda tangan digital, jadi Windows bisa menampilkan peringatan. Klik <span lang="en">More info</span>, lalu <span lang="en">Run anyway</span>.</p></li>
+            <li><p><b>Klik Buka halaman admin di Pengelola Nalar CBT.</b> Isi data sekolah dan akun admin.</p></li>
+            <li><p><b>Bagikan alamat atau QR dari Pengelola ke siswa.</b> Minta pengurus jaringan membuat alamat PC ini tetap, supaya tidak berubah saat router dimatikan.</p></li>
+          </ol>
+        </div>
       </div>
-      <div>
-        <p>Butuh Windows 10 versi 1809 atau lebih baru, 64-bit.</p>
-        <p>Installer ini sudah diuji otomatis di Windows Server, tetapi belum di PC sekolah. Coba dulu dengan satu kelas sebelum dipakai ujian sungguhan.</p>
-        <p>Cara pasang dan cara mencobanya ada di <a href="https://github.com/Sahilul/Nalar-CBT/blob/main/docs/PANDUAN-PC.md">panduan PC Windows</a>.</p>
-      </div>
+      <p class="cara-kaki">Cara mencobanya sebelum hari ujian ada di <a href="https://github.com/Sahilul/Nalar-CBT/blob/main/docs/PANDUAN-PC.md">panduan PC Windows</a>.</p>
     </div>
   </div>
 </section>

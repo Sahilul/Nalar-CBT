@@ -210,14 +210,6 @@ h3 {
   border-color: var(--di-tinta);
   background: var(--di-tinta);
 }
-.tb-luar {
-  border-color: #fff;
-  background: transparent;
-}
-.tb-luar:hover {
-  border-color: #fff;
-  background: var(--tinta-tua);
-}
 
 /* Kop */
 .kop {
@@ -297,12 +289,51 @@ h3 {
   font-size: clamp(1.125rem, 1.6vw, 1.3125rem);
   text-wrap: pretty;
 }
-.aksi {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
-  margin-top: 32px;
+/* Satu lembar dibagi dua: sistem yang didukung sekaligus tombol memasang */
+.sistem {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  max-width: 680px;
+  margin: 32px auto 0;
+  border-radius: 4px;
+  background: #fff;
+  text-align: left;
+}
+.sistem a {
+  padding: 16px 24px 18px;
+  border-radius: 4px;
+  color: var(--pensil);
+  line-height: 1.35;
+  text-decoration: none;
+  transition: background-color 0.15s;
+}
+.sistem a + a {
+  border-left: 2px solid var(--tinta);
+  border-radius: 0 4px 4px 0;
+}
+.sistem a:hover {
+  background: var(--alas);
+}
+.sistem a:active {
+  background: var(--garis);
+}
+.sistem b {
+  display: block;
+  color: var(--tinta-tua);
+  font-size: clamp(1.75rem, 2.6vw, 2.125rem);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.buka-kode {
+  margin-top: 10px;
+}
+.buka-kode a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #fff;
+  font-weight: 700;
 }
 .panggung {
   display: grid;
@@ -1536,26 +1567,83 @@ main > section .fin h2,
   background: var(--tinta);
   color: #fff;
 }
-.pasang a {
-  color: #fff;
+.pasang-ket {
+  max-width: 38em;
+  margin-top: 16px;
+  font-size: clamp(1.125rem, 1.6vw, 1.3125rem);
+  text-wrap: pretty;
+}
+
+/* Pilihan yang aktif menyatu dengan lembar putih di bawahnya */
+.tempat {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 36px;
+}
+.tempat label {
+  position: relative;
+  display: flex;
+  gap: 16px;
+  padding: 18px 24px 20px;
+  border: 2px solid #fff;
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  line-height: 1.35;
+  scroll-margin-top: 236px;
+  transition: background-color 0.15s;
+}
+.tempat label:hover {
+  background: var(--tinta-tua);
+}
+.tempat label:has(input:checked) {
+  background: #fff;
+  color: var(--pensil);
+}
+.tempat input {
+  position: absolute;
+  opacity: 0;
+}
+.tempat b {
+  display: block;
+  font-size: clamp(1.25rem, 2vw, 1.625rem);
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.cara {
+  padding: clamp(24px, 3vw, 40px);
+  border-radius: 0 0 4px 4px;
+  background: #fff;
+  color: var(--pensil);
+}
+.cara:not([hidden]) + .cara {
+  margin-top: 12px;
 }
 .perintah {
   display: flex;
   align-items: stretch;
-  margin-top: 36px;
-  border: 3px solid #fff;
-  background: #fff;
-  color: var(--pensil);
+  margin-top: 20px;
+  border: 2px solid var(--pensil);
 }
-.perintah code {
+.perintah code,
+.perintah p {
   flex: 1;
   min-width: 0;
   align-self: center;
-  padding: 18px 22px;
+  padding: 16px 20px;
+}
+.perintah code {
   font-family: var(--mono);
   font-size: clamp(1rem, 1.15vw, 1.0625rem);
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+.perintah p b {
+  display: block;
+  font-family: var(--mono);
+  font-size: 19px;
 }
 .utuh {
   white-space: nowrap;
@@ -1570,11 +1658,34 @@ main > section .fin h2,
 .perintah .tb:hover {
   background: #33353e;
 }
-.pasang-isi {
+.cara-isi {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  gap: 48px clamp(32px, 6vw, 96px);
-  margin-top: 48px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 36px clamp(32px, 5vw, 72px);
+  margin-top: 36px;
+}
+.cara h4 {
+  margin-bottom: 12px;
+  color: var(--tinta-tua);
+  font-size: 18px;
+}
+.siap div {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 14px;
+  border-top: 1px solid var(--garis);
+}
+.siap dt {
+  color: var(--abu);
+}
+.siap dd {
+  font-weight: 700;
+}
+.cara-kaki {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 2px solid var(--tinta);
 }
 .urutan {
   counter-reset: urut;
@@ -1583,8 +1694,8 @@ main > section .fin h2,
   counter-increment: urut;
   display: flex;
   gap: 20px;
-  padding-block: 18px;
-  border-top: 2px solid #fff;
+  padding-block: 14px;
+  border-top: 1px solid var(--garis);
 }
 .urutan li::before {
   content: counter(urut);
@@ -1593,8 +1704,8 @@ main > section .fin h2,
   place-items: center;
   width: 44px;
   height: 44px;
-  background: #fff;
-  color: var(--tinta-tua);
+  background: var(--tinta);
+  color: #fff;
   font-family: var(--mono);
   font-size: 24px;
   font-weight: 700;
@@ -1606,28 +1717,6 @@ main > section .fin h2,
 }
 .urutan code {
   font-family: var(--mono);
-}
-.pasang-lain p {
-  margin-top: 12px;
-}
-.pasang-pc {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  gap: 32px clamp(32px, 6vw, 96px);
-  margin-top: 56px;
-  padding-top: 40px;
-  border-top: 2px solid #fff;
-}
-.pasang-pc h3 + p {
-  max-width: 34em;
-  margin-top: 12px;
-}
-.pasang-pc p + p {
-  margin-top: 12px;
-}
-.pasang-pc .tb {
-  margin-top: 24px;
-  color: var(--tinta-tua);
 }
 
 /* Halaman teks: kebijakan privasi dan code signing policy */
@@ -1866,8 +1955,7 @@ main > section .fin h2,
     order: 2;
   }
   .tipe-isi,
-  .pasang-isi,
-  .pasang-pc {
+  .cara-isi {
     grid-template-columns: 1fr;
   }
   .lembar {
@@ -1943,8 +2031,39 @@ main > section .fin h2,
   .kop .tb span {
     display: none;
   }
-  .aksi .tb {
-    width: 100%;
+  .sistem a {
+    padding: 14px 16px 16px;
+  }
+  .tempat {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .tempat label {
+    padding: 16px 18px;
+    border-radius: 0;
+  }
+  .tempat label:first-of-type {
+    border-radius: 4px 4px 0 0;
+  }
+  /* Pilihan kedua ada di bawah yang pertama, judul bagian tetap terlihat */
+  .tempat label + label {
+    scroll-margin-top: 340px;
+  }
+  .cara {
+    padding: 24px 18px;
+  }
+  .perintah code,
+  .perintah p {
+    padding: 16px 14px;
+  }
+  .perintah code {
+    font-size: 15px;
+  }
+  .siap div {
+    grid-template-columns: 5em minmax(0, 1fr);
+  }
+  .urutan li {
+    gap: 14px;
   }
   .hp-layar {
     height: 620px;
