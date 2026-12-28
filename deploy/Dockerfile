@@ -11,7 +11,19 @@ ENV CGO_ENABLED=0 GOOS=linux
 # Cache modul dan cache kompilasi Go disimpan di mesin build (BuildKit), jadi
 # deploy berikutnya hanya mengompilasi paket yang berubah.
 COPY go.mod go.sum ./
+
+# Tanda | membuat Go beralih ke repo asal modul saat koneksi ke proxy putus;
+# tanda koma hanya beralih pada 404 dan 410.
+ENV GOPROXY="https://proxy.golang.org|direct"
+
+# Modul yang sudah terunduh tetap di cache, jadi percobaan ulang hanya
+# mengambil sisanya.
 RUN --mount=type=cache,target=/go/pkg/mod \
+    for jeda in 5 15 30 60; do \
+      go mod download && exit 0; \
+      echo "Unduhan modul gagal, diulang dalam ${jeda} detik"; \
+      sleep "$jeda"; \
+    done; \
     go mod download
 
 COPY . .
